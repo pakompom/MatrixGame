@@ -42,7 +42,7 @@ int main(int, char**) {
         first.translate(key(first, true, SDL_SCANCODE_RETURN, SDLK_RETURN));
         first.translate(key(first, true, SDL_SCANCODE_RETURN, SDLK_RETURN, true));
         first.translate(key(first, true, SDL_SCANCODE_KP_ENTER, SDLK_KP_ENTER));
-        first.translate(key(first, false, SDL_SCANCODE_RETURN, SDLK_RETURN));
+        CHECK(!first.translate(key(first, false, SDL_SCANCODE_RETURN, SDLK_RETURN)));
         CHECK(first.input().pressed(K::Enter));
         first.translate(key(first, false, SDL_SCANCODE_KP_ENTER, SDLK_KP_ENTER));
         CHECK(!first.input().pressed(K::Enter));

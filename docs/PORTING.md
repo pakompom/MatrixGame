@@ -89,6 +89,13 @@ native Cocoa/Win32/X11 windows. Wayland hosts can lend an SDL window; directly
 wrapping an arbitrary Wayland surface is not implemented. Native handles and
 window/drawable dimensions remain available for later renderer integration.
 
+`MatrixFormEvents` connects those events to the existing `CForm` interface.
+It converts pointer coordinates to drawable pixels and accumulates fractional
+scroll steps before calling the game's wheel handler. Close/resize and Unicode
+text/composition events remain with the owner; the legacy form has no handlers
+for those event types. The window harness uses the real form registry and frame
+clock, with a diagnostic form that does not render.
+
 Creation, event translation, and destruction belong on the main thread. A host
 window must outlive its wrapper. The host forwards events to `Window::translate`;
 the library does not install filters or consume the process event queue. It

@@ -503,7 +503,7 @@ void CFormMatrixGame::MouseMove(int x, int y) {
 void CFormMatrixGame::MouseKey(ButtonStatus status, int key, int x, int y) {
     DTRACE();
 
-    if (status == B_DOWN)
+    if (status == B_DOWN || status == B_DOUBLE)
     {
         Input::onKeyDown(key);
     }
@@ -1682,7 +1682,10 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
 }
 
 void CFormMatrixGame::SystemEvent(ESysEvent se) {
-    if (se == SYSEV_DEACTIVATING) Input::clear();
+    if (se == SYSEV_DEACTIVATING) {
+        Input::clear();
+        g_MatrixMap->m_VKeyDown = 0;
+    }
     DTRACE();
     if (se == SYSEV_DEACTIVATING) {
         if (FLAG(g_MatrixMap->m_Flags, MMFLAG_VIDEO_RESOURCES_READY)) {

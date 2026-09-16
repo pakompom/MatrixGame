@@ -169,6 +169,9 @@ std::optional<Event> Window::translate(const SDL_Event& event) {
                 if (key == Input::Unknown) return std::nullopt;
                 impl_->keys.set(key, down);
             }
+            // Multiple physical keys can share a binding (Return/keypad Enter).
+            // Release that binding only when its final physical key is up.
+            if (!down && impl_->keys.pressed(key)) return std::nullopt;
             return KeyEvent{key, down, event.key.repeat};
         }
         case SDL_EVENT_TEXT_INPUT: return TextEvent{event.text.text ? event.text.text : ""};
