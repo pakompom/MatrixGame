@@ -1,11 +1,20 @@
 #include "Test.hpp"
 #include <MatrixPlatform/File.hpp>
+#include <MatrixPlatform/Paths.hpp>
 #include <array>
 #include <chrono>
 #include <fstream>
 
 int main() {
     using namespace Matrix::IO;
+    const auto locations = userDirectories("SpaceRangersHD");
+    CHECK(locations.data.is_absolute() && locations.cache.is_absolute());
+    CHECK(locations.data.filename() == "SpaceRangersHD");
+#ifdef __APPLE__
+    CHECK(locations.data.parent_path().filename() == "Application Support");
+    CHECK(locations.cache.parent_path().filename() == "Caches");
+#endif
+    rejects<std::invalid_argument>([] { userDirectories("../escape"); });
     const auto root = fs::temp_directory_path() / ("matrix-io-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     fs::create_directories(root / "DATA");
     const auto path = root / "DATA" / pathFromUtf8("Карта-\xf0\x9f\xa4\x96.dat");

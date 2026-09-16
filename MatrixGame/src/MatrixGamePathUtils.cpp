@@ -1,34 +1,15 @@
 // MatrixGame - SR2 Planetary battles engine
 // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
-// Licensed under GPLv2 or any later version
-// Refer to the LICENSE file included
-
+// Licensed under GPLv2 or any later version; see LICENSE.
 #include "MatrixGamePathUtils.hpp"
-#include "windows.h"
-#include <utils.hpp>
-#include <shlobj.h>
+#include <MatrixPlatform/Paths.hpp>
+#include <MatrixPlatform/File.hpp>
+#include <MatrixPlatform/Text.hpp>
 
-std::wstring PathToOutputFiles(const wchar_t *dest)
-{
-    std::wstring path{};
-
-    if (path.empty()) {
-        ITEMIDLIST *pidl;
-
-        HRESULT hRes = SHGetSpecialFolderLocation(NULL, CSIDL_PERSONAL, &pidl);
-        if (hRes == NOERROR) {
-            wchar_t lpPath[MAX_PATH];
-            SHGetPathFromIDListW(pidl, lpPath);
-
-            path = utils::format(L"%ls\\SpaceRangersHD", lpPath);
-            CreateDirectoryW(path.c_str(), NULL);
-            path += L"\\";
-            path += dest;
-        }
-        else {
-            path = utils::format(L".\\%ls", dest);
-        }
-    }
-
-    return path;
+std::wstring PathToOutputFiles(const wchar_t* destination) {
+    const auto locations = Matrix::IO::userDirectories("SpaceRangersHD");
+    const auto path = std::wstring_view(destination) == L"Cache" ? locations.cache :
+        locations.data / Matrix::IO::pathFromUtf8(Matrix::Text::toUtf8(destination));
+    std::filesystem::create_directories(path);
+    return Matrix::Text::fromUtf8(Matrix::IO::pathToUtf8(path));
 }
