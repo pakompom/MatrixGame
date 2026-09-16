@@ -52,6 +52,7 @@ target_link_libraries(
         ${DIRECTX9_LIBRARIES}
         MatrixLib
         MatrixGameResources
+        MatrixInput
         "$<$<C_COMPILER_ID:MSVC>:legacy_stdio_definitions>"
 )
 

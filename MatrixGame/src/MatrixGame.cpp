@@ -8,6 +8,7 @@
 #include "CStorage.hpp"
 #include "RobotConfiguration.hpp"
 #include "CFile.hpp"
+#include "input.hpp"
 
 #include "MatrixGame.h"
 #include "MatrixFormGame.hpp"
@@ -174,6 +175,7 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
                 const wchar *lang, const wchar *txt_start, const wchar *txt_win, const wchar *txt_loss,
                 const wchar *planet)
 {
+    Input::clear();
     MatrixRandom::seed(seed);
     static_init();
 

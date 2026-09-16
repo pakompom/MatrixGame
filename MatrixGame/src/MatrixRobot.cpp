@@ -928,7 +928,7 @@ void CMatrixRobotAI::LogicTakt(int ms) {
     // ORDERS PROCESSING/////////////////////////////////////////////////////
 
     if (this == (CMatrixRobotAI *)g_MatrixMap->GetPlayerSide()
-                        ->GetArcadedObject() /* && !Input::is_down(VK_RBUTTON)*/) {
+                        ->GetArcadedObject() /* && !Input::is_down(Input::Key::MouseRight)*/) {
         if (isKeyPressed(KA_UNIT_LEFT) || isKeyPressed(KA_UNIT_LEFT_ALT))
         {
             RotateRobotLeft();

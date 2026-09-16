@@ -527,11 +527,11 @@ void CFormMatrixGame::MouseKey(ButtonStatus status, int key, int x, int y) {
 
     DCP();
 
-    if (status == B_UP && key == VK_MBUTTON) {
+    if (status == B_UP && key == Input::Key::MouseMiddle) {
         g_MatrixMap->MouseCam(false);
         return;
     }
-    if (status == B_DOWN && key == VK_MBUTTON) {
+    if (status == B_DOWN && key == Input::Key::MouseMiddle) {
         g_MatrixMap->MouseCam(true);
         // SetCursorPos(g_ScreenX/2, g_ScreenY/2);
 
@@ -543,7 +543,7 @@ void CFormMatrixGame::MouseKey(ButtonStatus status, int key, int x, int y) {
     m_Action = 0;
 
     /*
-        if(Input::isVKeyPressed(VK_CONTROL) && down && key==VK_RBUTTON){
+        if(Input::isVKeyPressed(Input::Key::Control) && down && key==Input::Key::MouseRight){
             D3DXVECTOR3 vpos,vdir;
             g_MatrixMap->CalcPickVector(CPoint(x,y), vdir);
             g_MatrixMap->UnitPickWorld(g_MatrixMap->GetFrustumCenter(),vdir,&m_LastWorldX,&m_LastWorldY);
@@ -552,7 +552,7 @@ void CFormMatrixGame::MouseKey(ButtonStatus status, int key, int x, int y) {
     */
     DCP();
 
-    if (status == B_UP && key == VK_LBUTTON) {
+    if (status == B_UP && key == Input::Key::MouseLeft) {
         DCP();
         CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
         if (CMultiSelection::m_GameSelection) {
@@ -652,23 +652,23 @@ void CFormMatrixGame::MouseKey(ButtonStatus status, int key, int x, int y) {
 
     if (g_IFaceList->m_InFocus == INTERFACE) {
         DCP();
-        if (status == B_UP && key == VK_LBUTTON) {
+        if (status == B_UP && key == Input::Key::MouseLeft) {
             g_IFaceList->OnMouseLBUp();
         }
-        else if ((status == B_DOWN || status == B_DOUBLE) && key == VK_LBUTTON) {
+        else if ((status == B_DOWN || status == B_DOUBLE) && key == Input::Key::MouseLeft) {
             g_IFaceList->OnMouseLBDown();
         }
-        if (status == B_DOWN && key == VK_RBUTTON) {
+        if (status == B_DOWN && key == Input::Key::MouseRight) {
             g_IFaceList->OnMouseRBDown();
         }
     }
     else if (g_IFaceList->m_InFocus == UNKNOWN) {  // or something else
         DCP();
-        if (status == B_DOWN && key == VK_RBUTTON) {
+        if (status == B_DOWN && key == Input::Key::MouseRight) {
             DCP();
             g_MatrixMap->GetPlayerSide()->OnRButtonDown(CPoint(x, y));
         }
-        else if (status == B_DOWN && key == VK_LBUTTON) {
+        else if (status == B_DOWN && key == Input::Key::MouseLeft) {
             DCP();
             if (CMultiSelection::m_GameSelection == NULL &&
                 !g_MatrixMap->GetPlayerSide()->IsArcadeMode() &&
@@ -693,20 +693,20 @@ void CFormMatrixGame::MouseKey(ButtonStatus status, int key, int x, int y) {
             }
             g_MatrixMap->GetPlayerSide()->OnLButtonDown(CPoint(x, y));
         }
-        else if (status == B_UP && key == VK_RBUTTON) {
+        else if (status == B_UP && key == Input::Key::MouseRight) {
             DCP();
             g_MatrixMap->GetPlayerSide()->OnRButtonUp(CPoint(x, y));
         }
-        else if (status == B_UP && key == VK_LBUTTON) {
+        else if (status == B_UP && key == Input::Key::MouseLeft) {
             DCP();
             CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
             ps->OnLButtonUp(CPoint(x, y));
         }
-        else if (status == B_DOUBLE && key == VK_LBUTTON) {
+        else if (status == B_DOUBLE && key == Input::Key::MouseLeft) {
             DCP();
             g_MatrixMap->GetPlayerSide()->OnLButtonDouble(CPoint(x, y));
         }
-        else if (status == B_DOUBLE && key == VK_RBUTTON) {
+        else if (status == B_DOUBLE && key == Input::Key::MouseRight) {
             DCP();
             g_MatrixMap->GetPlayerSide()->OnRButtonDouble(CPoint(x, y));
         }
@@ -739,7 +739,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
         return;
     }
 
-    if (vk == VK_F9 && down)
+    if (vk == Input::Key::F9 && down)
     {
         make_screenshot();
         return;
@@ -752,7 +752,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
     }
 #endif
 
-    if (vk == VK_RETURN && down)
+    if (vk == Input::Key::Enter && down)
     {
         if (g_MatrixMap->m_DialogModeName && (g_MatrixMap->m_DialogModeHints.size() > 1 ||
                                               wcscmp(g_MatrixMap->m_DialogModeName, TEMPLATE_DIALOG_MENU) != 0)) {
@@ -761,7 +761,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
         }
     }
 
-    if (vk == VK_E && down) {
+    if (vk == Input::Key::E && down) {
         if (g_MatrixMap->m_DialogModeName && wcscmp(g_MatrixMap->m_DialogModeName, TEMPLATE_DIALOG_MENU) == 0) {
             if (g_MatrixMap->m_DialogModeHints.size() > 1) {}
             else {
@@ -770,7 +770,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
             }
         }
     }
-    if (vk == VK_S && down) {
+    if (vk == Input::Key::S && down) {
         if (g_MatrixMap->m_DialogModeName && wcscmp(g_MatrixMap->m_DialogModeName, TEMPLATE_DIALOG_MENU) == 0) {
             if (g_MatrixMap->m_DialogModeHints.size() > 1) {}
             else {
@@ -779,7 +779,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
             }
         }
     }
-    if (vk == VK_R && down) {
+    if (vk == Input::Key::R && down) {
         if (g_MatrixMap->m_DialogModeName && wcscmp(g_MatrixMap->m_DialogModeName, TEMPLATE_DIALOG_MENU) == 0) {
             if (g_MatrixMap->m_DialogModeHints.size() > 1) {}
             else {
@@ -789,7 +789,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
         }
     }
 
-    if (vk == VK_ESCAPE && down) {
+    if (vk == Input::Key::Escape && down) {
         if (FLAG(g_MatrixMap->m_Flags, MMFLAG_FULLAUTO)) {
             g_ExitState = 1;
             SETFLAG(g_Flags, GFLAG_EXITLOOP);
@@ -817,14 +817,14 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
 
 #ifdef _TRACE
         // TODO: check this SHIFTs, not sure if this part works
-        if (Input::isVKeyPressed(VK_LSHIFT))
+        if (Input::isVKeyPressed(Input::Key::LeftShift))
         {
             g_ExitState = 2;
             // SETFLAG(g_Flags, GFLAG_EXITLOOP);
             g_MatrixMap->EnterDialogMode(TEMPLATE_DIALOG_LOOSE);
             return;
         }
-        if (Input::isVKeyPressed(VK_RSHIFT))
+        if (Input::isVKeyPressed(Input::Key::RightShift))
         {
             g_ExitState = 3;
             // SETFLAG(g_Flags, GFLAG_EXITLOOP);
@@ -854,7 +854,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
         }
 
         CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
-        if (vk == VK_PAUSE) {
+        if (vk == Input::Key::Pause) {
             g_MatrixMap->Pause(!g_MatrixMap->IsPaused());
             return;
         }
@@ -1013,9 +1013,9 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
                         //"Н"elp - Вызов подкрепления
                         bld->Maintenance();
                     }
-                    else if (vk >= VK_0 && vk <= VK_9 && ps->m_ConstructPanel->IsActive() &&
+                    else if (vk >= Input::Key::Digit0 && vk <= Input::Key::Digit9 && ps->m_ConstructPanel->IsActive() &&
                              ps->m_ConstructPanel->m_FocusedElement) {
-                        int key = vk - VK_0;
+                        int key = vk - Input::Key::Digit0;
 
                         ERobotUnitType type = MRT_EMPTY;
                         ERobotUnitKind kind = RUK_UNKNOWN;
@@ -1215,7 +1215,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
             }
         }
 
-        if (vk >= VK_0 && vk <= VK_9 && !ps->IsArcadeMode() && !ps->m_ConstructPanel->IsActive()) {
+        if (vk >= Input::Key::Digit0 && vk <= Input::Key::Digit9 && !ps->IsArcadeMode() && !ps->m_ConstructPanel->IsActive()) {
             if (CMultiSelection::m_GameSelection) {
                 CMultiSelection::m_GameSelection->End(false);
             }
@@ -1227,7 +1227,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
 
             g_IFaceList->ResetOrderingMode();
 
-            if (Input::isVKeyPressed(VK_CONTROL)) {
+            if (Input::isVKeyPressed(Input::Key::Control)) {
                 CMatrixMapStatic *o = CMatrixMapStatic::GetFirstLogic();
                 while (o) {
                     if (o->IsRobot() && ((CMatrixRobotAI *)o)->GetCtrlGroup() == vk) {
@@ -1328,7 +1328,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
         if (!down)
         {
 #if (defined _DEBUG) && !(defined _RELDEBUG)
-            if (vk == VK_SPACE) {
+            if (vk == Input::Key::Space) {
                 if (sel) {
                     sel->Kill();
                 }
@@ -1349,11 +1349,11 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
 // BUTTON PRESSED
 #if (defined _DEBUG) && !(defined _RELDEBUG)
 
-        if (vk == VK_Q) {
+        if (vk == Input::Key::Q) {
             g_MatrixMap->DumpLogic();
             g_MatrixMap->m_DI.T(L"LogicDump", L"LogicDump", 1000);
         }
-        else if (/*vk == VK_T*/ 0) {
+        else if (/*vk == Input::Key::T*/ 0) {
             SSpecialBot sb;
             ZeroMemory(&sb, sizeof(SSpecialBot));
 
@@ -1408,7 +1408,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
                 }
             }
         }
-        else if (/*vk == VK_Y*/ 0) {
+        else if (/*vk == Input::Key::Y*/ 0) {
             SSpecialBot sb;
             ZeroMemory(&sb, sizeof(SSpecialBot));
 
@@ -1464,7 +1464,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
             }
         }
 
-        // if(vk == VK_R) {
+        // if(vk == Input::Key::R) {
         //    CMatrixSideUnit* s = g_MatrixMap->GetPlayerSide();
         //    if(s){
         //        s->AddTitan(1000);
@@ -1473,32 +1473,32 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
         //        s->AddPlasma(1000);
         //    }
         //}
-        // if(vk == VK_RBRACKET){
+        // if(vk == Input::Key::RightBracket){
         //    if(g_IFaceList){
         //        g_IFaceList->SlideFocusedInterfaceRight();
         //    }
         //}
 
-        // if(vk == VK_LBRACKET){
+        // if(vk == Input::Key::LeftBracket){
         //    if(g_IFaceList){
         //        g_IFaceList->SlideFocusedInterfaceLeft();
         //    }
         //}
 
-        if (vk == VK_F11) {
+        if (vk == Input::Key::F11) {
             D3DResource::Dump(D3DRESTYPE_VB);
             // CCache::Dump();
         }
-        if (vk == VK_DELETE) {
+        if (vk == Input::Key::Delete) {
             if (path)
                 path->Kill();
             path = 0;
         }
-        if (vk == VK_E) {
+        if (vk == Input::Key::E) {
             g_MatrixMap->m_Minimap.AddEvent(g_MatrixMap->m_TraceStopPos.x, g_MatrixMap->m_TraceStopPos.y, 0xFF00FF00,
                                             0xFF000000);
         }
-        if (vk == VK_F) {
+        if (vk == Input::Key::F) {
             g_MatrixMap->ResetMaintenanceTime();
             if (IS_TRACE_STOP_OBJECT(g_MatrixMap->m_TraceStopObj) && g_MatrixMap->m_TraceStopObj->IsBuilding()) {
                 g_MatrixMap->m_TraceStopObj->AsBuilding()->Maintenance();
@@ -1506,7 +1506,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
         }
 #endif
 #if (defined _DEBUG) && !(defined _RELDEBUG)
-        if (vk == VK_F3) {
+        if (vk == Input::Key::F3) {
             static bool prev = false;
             static D3DXVECTOR3 prevp;
             D3DXVECTOR3 newp, p1, p2;
@@ -1555,14 +1555,14 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
             // static int to = 100000;
             // static D3DXVECTOR3 ptfrom;
 
-            // bool fShift=Input::isVKeyPressed(VK_SHIFT);
+            // bool fShift=Input::isVKeyPressed(Input::Key::Shift);
 
-            if (vk == VK_F7) {
+            if (vk == Input::Key::F7) {
                 // ptfrom = g_MatrixMap->m_Camera.GetFrustumCenter();
                 // g_MatrixMap->CalcVisTemp(from, to, ptfrom);
                 g_MatrixMap->CalcVis();
             }
-            // if (vk == VK_F8)
+            // if (vk == Input::Key::F8)
             //{
             //    if (fShift) --to; else ++to;
             //    if (to < from) to = from;
@@ -1572,7 +1572,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
 
             //    g_MatrixMap->CalcVisTemp(from, to, ptfrom);
             //}
-            // if (vk == VK_F6)
+            // if (vk == Input::Key::F6)
             //{
             //    if (fShift) --from; else ++from;
             //    if (from > to) from = to;
@@ -1584,13 +1584,13 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
             //    g_MatrixMap->CalcVisTemp(from, to, ptfrom);
             //}
         }
-        // if (vk == VK_F8)
+        // if (vk == Input::Key::F8)
         //{
         //    D3DXVECTOR3 p;
         //    g_MatrixMap->TraceLand(&p, g_MatrixMap->m_Camera.GetFrustumCenter(), g_MatrixMap->m_MouseDir);
         //    CHelper::Create(10000,888)->Line(g_MatrixMap->m_Camera.GetFrustumCenter(), p);
         //}
-        if (vk == VK_F6) {
+        if (vk == Input::Key::F6) {
             const D3DXVECTOR3 &cam = g_MatrixMap->m_Camera.GetFrustumCenter();
             int gx = TruncFloat(cam.x / (GLOBAL_SCALE * MAP_GROUP_SIZE));
             int gy = TruncFloat(cam.y / (GLOBAL_SCALE * MAP_GROUP_SIZE));
@@ -1618,7 +1618,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
             }
         }
 
-        if (vk == VK_F5 && IS_TRACE_STOP_OBJECT(g_MatrixMap->m_TraceStopObj)) {
+        if (vk == Input::Key::F5 && IS_TRACE_STOP_OBJECT(g_MatrixMap->m_TraceStopObj)) {
             if (g_MatrixMap->m_TraceStopObj->IsRobot()) {
                 g_MatrixMap->m_TraceStopObj->AsRobot()->m_PosX = 4110.0f;
                 g_MatrixMap->m_TraceStopObj->AsRobot()->m_PosY = 2295.0f;
@@ -1633,7 +1633,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
                         NULL);
             }
         }
-        if (vk == VK_K && IS_TRACE_STOP_OBJECT(g_MatrixMap->m_TraceStopObj)) {
+        if (vk == Input::Key::K && IS_TRACE_STOP_OBJECT(g_MatrixMap->m_TraceStopObj)) {
             CMatrixMapStatic *f = g_MatrixMap->m_TraceStopObj;
             if (f->GetObjectType() == OBJECT_TYPE_FLYER || f->GetObjectType() == OBJECT_TYPE_ROBOTAI) {
                 CMatrixMapStatic::SortBegin();
@@ -1657,7 +1657,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
                     killed = f->Damage(WEAPON_BIGBOOM, f->GetGeoCenter(), D3DXVECTOR3(0, 0, 0), 0, NULL);
             }
         }
-        if (vk == VK_SPACE) {
+        if (vk == Input::Key::Space) {
             D3DXVECTOR3 pos = g_MatrixMap->m_TraceStopPos;
             pos.z += 10.0f;
 
@@ -1682,6 +1682,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
 }
 
 void CFormMatrixGame::SystemEvent(ESysEvent se) {
+    if (se == SYSEV_DEACTIVATING) Input::clear();
     DTRACE();
     if (se == SYSEV_DEACTIVATING) {
         if (FLAG(g_MatrixMap->m_Flags, MMFLAG_VIDEO_RESOURCES_READY)) {

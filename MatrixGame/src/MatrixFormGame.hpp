@@ -56,7 +56,7 @@ public:
      * Executed when mouse button is pressed.
      *
      * @param status ButtonStatus: button is either released, pressed down, double clicked or scrolled if it's wheel.
-     * @param key Virtual key, see VK_ in "Winuser.h"
+     * @param key Stable binding identifier, see Matrix::Input::Key
      * @param x Cursor X position
      * @param y Cursor Y position
      */
@@ -73,7 +73,7 @@ public:
      * This function gets called before the frame it is going to affect.
      *
      * @param down Is key down?
-     * @param vk Virtual key, see VK_ in "Winuser.h"
+     * @param vk Stable binding identifier, see Matrix::Input::Key
      */
     virtual void Keyboard(bool down, uint8_t vk);
     virtual void SystemEvent(ESysEvent se);

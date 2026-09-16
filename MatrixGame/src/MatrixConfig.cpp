@@ -3,6 +3,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <MatrixPlatform/Input.hpp>
 #include <new>
 #include <algorithm>
 
@@ -16,10 +17,10 @@ struct SKeyCodes {
     int code;
 };
 
-static SKeyCodes keycodes[] = {{L"KEY_LMB", VK_LBUTTON},
-                               {L"KEY_RMB", VK_RBUTTON},
+static SKeyCodes keycodes[] = {{L"KEY_LMB", Matrix::Input::Key::MouseLeft},
+                               {L"KEY_RMB", Matrix::Input::Key::MouseRight},
 
-                               {L"KEY_ESC", VK_ESCAPE},
+                               {L"KEY_ESC", Matrix::Input::Key::Escape},
                                {L"KEY_F1", 0x70},
                                {L"KEY_F2", 0x71},
                                {L"KEY_F3", 0x72},
@@ -33,40 +34,40 @@ static SKeyCodes keycodes[] = {{L"KEY_LMB", VK_LBUTTON},
                                {L"KEY_F11", 0x7A},
                                {L"KEY_F12", 0x7B},
 
-                               {L"KEY_PAUSE", VK_PAUSE},
+                               {L"KEY_PAUSE", Matrix::Input::Key::Pause},
 
-                               {L"KEY_SLOCK", VK_SCROLL},
-                               {L"KEY_CLOCK", VK_CAPITAL},
-                               {L"KEY_NLOCK", VK_NUMLOCK},
+                               {L"KEY_SLOCK", Matrix::Input::Key::ScrollLock},
+                               {L"KEY_CLOCK", Matrix::Input::Key::CapsLock},
+                               {L"KEY_NLOCK", Matrix::Input::Key::NumLock},
 
                                {L"KEY_TILDA", -1},             // ?
                                {L"KEY_RSLASH", -1},            // ?
-                               {L"KEY_LSLASH", VK_OEM_5},      // ?
-                               {L"KEY_COMMA", VK_OEM_COMMA},   // ?
-                               {L"KEY_COLON", VK_OEM_PERIOD},  // ?
+                               {L"KEY_LSLASH", Matrix::Input::Key::Backslash},      // ?
+                               {L"KEY_COMMA", Matrix::Input::Key::Comma},   // ?
+                               {L"KEY_COLON", Matrix::Input::Key::Period},  // ?
                                {L"KEY_SEMICOLON", -1},         // ?
                                {L"KEY_APOSTROF", -1},          // ?
-                               {L"KEY_LBRACKET", VK_OEM_4},    // ?
-                               {L"KEY_RBRACKET", VK_OEM_6},    // ?
-                               {L"KEY_MINUS", VK_OEM_MINUS},   // ?
-                               {L"KEY_EQUAL", VK_OEM_PLUS},    // ?
+                               {L"KEY_LBRACKET", Matrix::Input::Key::LeftBracket},    // ?
+                               {L"KEY_RBRACKET", Matrix::Input::Key::RightBracket},    // ?
+                               {L"KEY_MINUS", Matrix::Input::Key::Minus},   // ?
+                               {L"KEY_EQUAL", Matrix::Input::Key::Plus},    // ?
 
-                               {L"KEY_PADSLASH", VK_DIVIDE},
-                               {L"KEY_PADSTAR", VK_MULTIPLY},
-                               {L"KEY_PADMINUS", VK_SUBTRACT},
-                               {L"KEY_PADPLUS", VK_ADD},
+                               {L"KEY_PADSLASH", Matrix::Input::Key::PadDivide},
+                               {L"KEY_PADSTAR", Matrix::Input::Key::PadMultiply},
+                               {L"KEY_PADMINUS", Matrix::Input::Key::PadSubtract},
+                               {L"KEY_PADPLUS", Matrix::Input::Key::PadAdd},
                                {L"KEY_PADENTER", -1},  // ?
-                               {L"KEY_PADDEL", VK_SEPARATOR},
-                               {L"KEY_PAD0", VK_NUMPAD0},
-                               {L"KEY_PAD1", VK_NUMPAD1},
-                               {L"KEY_PAD2", VK_NUMPAD2},
-                               {L"KEY_PAD3", VK_NUMPAD3},
-                               {L"KEY_PAD4", VK_NUMPAD4},
-                               {L"KEY_PAD5", VK_NUMPAD5},
-                               {L"KEY_PAD6", VK_NUMPAD6},
-                               {L"KEY_PAD7", VK_NUMPAD7},
-                               {L"KEY_PAD8", VK_NUMPAD8},
-                               {L"KEY_PAD9", VK_NUMPAD9},
+                               {L"KEY_PADDEL", Matrix::Input::Key::PadSeparator},
+                               {L"KEY_PAD0", Matrix::Input::Key::Pad0},
+                               {L"KEY_PAD1", Matrix::Input::Key::Pad1},
+                               {L"KEY_PAD2", Matrix::Input::Key::Pad2},
+                               {L"KEY_PAD3", Matrix::Input::Key::Pad3},
+                               {L"KEY_PAD4", Matrix::Input::Key::Pad4},
+                               {L"KEY_PAD5", Matrix::Input::Key::Pad5},
+                               {L"KEY_PAD6", Matrix::Input::Key::Pad6},
+                               {L"KEY_PAD7", Matrix::Input::Key::Pad7},
+                               {L"KEY_PAD8", Matrix::Input::Key::Pad8},
+                               {L"KEY_PAD9", Matrix::Input::Key::Pad9},
 
                                {L"KEY_1", 0x31},
                                {L"KEY_2", 0x32},
@@ -79,36 +80,36 @@ static SKeyCodes keycodes[] = {{L"KEY_LMB", VK_LBUTTON},
                                {L"KEY_9", 0x39},
                                {L"KEY_0", 0x30},
 
-                               {L"KEY_LEFT", VK_LEFT},
-                               {L"KEY_RIGHT", VK_RIGHT},
-                               {L"KEY_UP", VK_UP},
-                               {L"KEY_DOWN", VK_DOWN},
+                               {L"KEY_LEFT", Matrix::Input::Key::Left},
+                               {L"KEY_RIGHT", Matrix::Input::Key::Right},
+                               {L"KEY_UP", Matrix::Input::Key::Up},
+                               {L"KEY_DOWN", Matrix::Input::Key::Down},
 
-                               {L"KEY_BACKSPACE", VK_BACK},
-                               {L"KEY_TAB", VK_TAB},
-                               {L"KEY_ENTER", VK_RETURN},
-                               {L"KEY_SPACE", VK_SPACE},
+                               {L"KEY_BACKSPACE", Matrix::Input::Key::Backspace},
+                               {L"KEY_TAB", Matrix::Input::Key::Tab},
+                               {L"KEY_ENTER", Matrix::Input::Key::Enter},
+                               {L"KEY_SPACE", Matrix::Input::Key::Space},
 
-                               {L"KEY_INSERT", VK_INSERT},
-                               {L"KEY_DELETE", VK_DELETE},
-                               {L"KEY_HOME", VK_HOME},
-                               {L"KEY_END", VK_END},
-                               {L"KEY_PGUP", VK_PRIOR},
-                               {L"KEY_PGDN", VK_NEXT},
+                               {L"KEY_INSERT", Matrix::Input::Key::Insert},
+                               {L"KEY_DELETE", Matrix::Input::Key::Delete},
+                               {L"KEY_HOME", Matrix::Input::Key::Home},
+                               {L"KEY_END", Matrix::Input::Key::End},
+                               {L"KEY_PGUP", Matrix::Input::Key::PageUp},
+                               {L"KEY_PGDN", Matrix::Input::Key::PageDown},
 
-                               {L"KEY_SHIFT", VK_SHIFT},
-                               {L"KEY_LSHIFT", VK_LSHIFT},
-                               {L"KEY_RSHIFT", VK_RSHIFT},
-                               {L"KEY_ALT", VK_MENU},
-                               {L"KEY_LALT", VK_LMENU},
-                               {L"KEY_RALT", VK_RMENU},
-                               {L"KEY_CTRL", VK_CONTROL},
-                               {L"KEY_LCTRL", VK_LCONTROL},
-                               {L"KEY_RCTRL", VK_RCONTROL},
+                               {L"KEY_SHIFT", Matrix::Input::Key::Shift},
+                               {L"KEY_LSHIFT", Matrix::Input::Key::LeftShift},
+                               {L"KEY_RSHIFT", Matrix::Input::Key::RightShift},
+                               {L"KEY_ALT", Matrix::Input::Key::Alt},
+                               {L"KEY_LALT", Matrix::Input::Key::LeftAlt},
+                               {L"KEY_RALT", Matrix::Input::Key::RightAlt},
+                               {L"KEY_CTRL", Matrix::Input::Key::Control},
+                               {L"KEY_LCTRL", Matrix::Input::Key::LeftControl},
+                               {L"KEY_RCTRL", Matrix::Input::Key::RightControl},
 
-                               {L"KEY_LWIN", VK_LWIN},
-                               {L"KEY_RWIN", VK_RWIN},
-                               {L"KEY_MENU", VK_APPS},
+                               {L"KEY_LWIN", Matrix::Input::Key::LeftMeta},
+                               {L"KEY_RWIN", Matrix::Input::Key::RightMeta},
+                               {L"KEY_MENU", Matrix::Input::Key::Menu},
 
                                {L"KEY_Q", 0x51},
                                {L"KEY_W", 0x57},
@@ -244,44 +245,44 @@ void CMatrixConfig::SetDefaults(void) {
     m_CamInRobotForward0 = 10.0f;
     m_CamInRobotForward1 = 30.0f;
 
-    m_KeyActions[KA_ROTATE_LEFT] = VK_HOME;
-    m_KeyActions[KA_ROTATE_RIGHT] = VK_END;
-    m_KeyActions[KA_ROTATE_UP] = VK_PRIOR;
-    m_KeyActions[KA_ROTATE_DOWN] = VK_NEXT;
+    m_KeyActions[KA_ROTATE_LEFT] = Matrix::Input::Key::Home;
+    m_KeyActions[KA_ROTATE_RIGHT] = Matrix::Input::Key::End;
+    m_KeyActions[KA_ROTATE_UP] = Matrix::Input::Key::PageUp;
+    m_KeyActions[KA_ROTATE_DOWN] = Matrix::Input::Key::PageDown;
 
-    m_KeyActions[KA_SCROLL_UP_ALT] = VK_UP;        // 0x57;
-    m_KeyActions[KA_SCROLL_DOWN_ALT] = VK_DOWN;    // 0x53;
-    m_KeyActions[KA_SCROLL_LEFT_ALT] = VK_LEFT;    // 0x41;
-    m_KeyActions[KA_SCROLL_RIGHT_ALT] = VK_RIGHT;  // 0x44;
+    m_KeyActions[KA_SCROLL_UP_ALT] = Matrix::Input::Key::Up;        // 0x57;
+    m_KeyActions[KA_SCROLL_DOWN_ALT] = Matrix::Input::Key::Down;    // 0x53;
+    m_KeyActions[KA_SCROLL_LEFT_ALT] = Matrix::Input::Key::Left;    // 0x41;
+    m_KeyActions[KA_SCROLL_RIGHT_ALT] = Matrix::Input::Key::Right;  // 0x44;
 
-    m_KeyActions[KA_SCROLL_UP] = VK_UP;
-    m_KeyActions[KA_SCROLL_DOWN] = VK_DOWN;
-    m_KeyActions[KA_SCROLL_LEFT] = VK_LEFT;
-    m_KeyActions[KA_SCROLL_RIGHT] = VK_RIGHT;
+    m_KeyActions[KA_SCROLL_UP] = Matrix::Input::Key::Up;
+    m_KeyActions[KA_SCROLL_DOWN] = Matrix::Input::Key::Down;
+    m_KeyActions[KA_SCROLL_LEFT] = Matrix::Input::Key::Left;
+    m_KeyActions[KA_SCROLL_RIGHT] = Matrix::Input::Key::Right;
 
     m_KeyActions[KA_UNIT_FORWARD] = 0x57; // W
     m_KeyActions[KA_UNIT_BACKWARD] = 0x53; // S
     m_KeyActions[KA_UNIT_LEFT] = 0x41; // A
     m_KeyActions[KA_UNIT_RIGHT] = 0x44; // D
 
-    m_KeyActions[KA_UNIT_FORWARD_ALT] = VK_UP;
-    m_KeyActions[KA_UNIT_BACKWARD_ALT] = VK_DOWN;
-    m_KeyActions[KA_UNIT_LEFT_ALT] = VK_LEFT;
-    m_KeyActions[KA_UNIT_RIGHT_ALT] = VK_RIGHT;
+    m_KeyActions[KA_UNIT_FORWARD_ALT] = Matrix::Input::Key::Up;
+    m_KeyActions[KA_UNIT_BACKWARD_ALT] = Matrix::Input::Key::Down;
+    m_KeyActions[KA_UNIT_LEFT_ALT] = Matrix::Input::Key::Left;
+    m_KeyActions[KA_UNIT_RIGHT_ALT] = Matrix::Input::Key::Right;
 
-    m_KeyActions[KA_FIRE] = VK_LBUTTON;
-    m_KeyActions[KA_AUTO] = VK_RBUTTON;
+    m_KeyActions[KA_FIRE] = Matrix::Input::Key::MouseLeft;
+    m_KeyActions[KA_AUTO] = Matrix::Input::Key::MouseRight;
 
-    m_KeyActions[KA_SHIFT] = VK_SHIFT;
-    m_KeyActions[KA_CTRL] = VK_CONTROL;
+    m_KeyActions[KA_SHIFT] = Matrix::Input::Key::Shift;
+    m_KeyActions[KA_CTRL] = Matrix::Input::Key::Control;
 
-    m_KeyActions[KA_ROTATE_LEFT_ALT] = VK_OEM_4;  // [{ key
-    m_KeyActions[KA_ROTATE_RIGHT_ALT] = VK_OEM_6; // ]} key
+    m_KeyActions[KA_ROTATE_LEFT_ALT] = Matrix::Input::Key::LeftBracket;  // [{ key
+    m_KeyActions[KA_ROTATE_RIGHT_ALT] = Matrix::Input::Key::RightBracket; // ]} key
 
-    m_KeyActions[KA_MINIMAP_ZOOMIN] = VK_OEM_PLUS;   // + key
-    m_KeyActions[KA_MINIMAP_ZOOMOUT] = VK_OEM_MINUS; // - key
+    m_KeyActions[KA_MINIMAP_ZOOMIN] = Matrix::Input::Key::Plus;   // + key
+    m_KeyActions[KA_MINIMAP_ZOOMOUT] = Matrix::Input::Key::Minus; // - key
 
-    m_KeyActions[KA_CAM_SETDEFAULT] = VK_OEM_5; // \| key
+    m_KeyActions[KA_CAM_SETDEFAULT] = Matrix::Input::Key::Backslash; // \| key
 
     m_KeyActions[KA_AUTOORDER_CAPTURE] = 0x43;  // C
     m_KeyActions[KA_AUTOORDER_ATTACK] = 0x55;   // U
@@ -295,12 +296,12 @@ void CMatrixConfig::SetDefaults(void) {
     m_KeyActions[KA_ORDER_REPAIR] = 0x52;   // R
     m_KeyActions[KA_ORDER_ATTACK] = 0x41;   // A
     m_KeyActions[KA_ORDER_CANCEL] = 0x58;   // X
-    m_KeyActions[KA_ORDER_ROBOT_SWITCH1] = VK_OEM_COMMA;   // , key
-    m_KeyActions[KA_ORDER_ROBOT_SWITCH2] = VK_OEM_PERIOD;  // . key
+    m_KeyActions[KA_ORDER_ROBOT_SWITCH1] = Matrix::Input::Key::Comma;   // , key
+    m_KeyActions[KA_ORDER_ROBOT_SWITCH2] = Matrix::Input::Key::Period;  // . key
 
     m_KeyActions[KA_UNIT_BOOM] = 0x45;           // E
-    m_KeyActions[KA_UNIT_ENTER] = VK_RETURN;     // (! if not dialog mode)
-    m_KeyActions[KA_UNIT_ENTER_ALT] = VK_SPACE;  // (! if not dialog mode)
+    m_KeyActions[KA_UNIT_ENTER] = Matrix::Input::Key::Enter;     // (! if not dialog mode)
+    m_KeyActions[KA_UNIT_ENTER_ALT] = Matrix::Input::Key::Space;  // (! if not dialog mode)
 
     m_KeyActions[KA_BUILD_ROBOT] = 0x42;   // B
     m_KeyActions[KA_BUILD_TURRET] = 0x54;  // T

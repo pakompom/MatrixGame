@@ -229,7 +229,7 @@ void CDevConsole::Keyboard(uint8_t vk, bool down)
     if (down)
     {
         SETFLAG(m_Flags, DCON_CURSOR);
-        if (vk == VK_BACK)
+        if (vk == Input::Key::Backspace)
         {
             if (m_CurPos > 0)
             {
@@ -237,36 +237,36 @@ void CDevConsole::Keyboard(uint8_t vk, bool down)
                 m_Text.erase(m_CurPos, 1);
             }
         }
-        else if (vk == VK_DELETE)
+        else if (vk == Input::Key::Delete)
         {
             if (m_CurPos < m_Text.length())
             {
                 m_Text.erase(m_CurPos, 1);
             }
         }
-        else if (vk == VK_LEFT)
+        else if (vk == Input::Key::Left)
         {
             if (m_CurPos > 0)
             {
                 --m_CurPos;
             }
         }
-        else if (vk == VK_RIGHT)
+        else if (vk == Input::Key::Right)
         {
             if (m_CurPos < m_Text.length())
             {
                 ++m_CurPos;
             }
         }
-        else if (vk == VK_HOME)
+        else if (vk == Input::Key::Home)
         {
             m_CurPos = 0;
         }
-        else if (vk == VK_END)
+        else if (vk == Input::Key::End)
         {
             m_CurPos = m_Text.length();
         }
-        else if (vk == VK_RETURN)
+        else if (vk == Input::Key::Enter)
         {
             std::wstring cmd;
             std::wstring params;
@@ -301,7 +301,7 @@ void CDevConsole::Keyboard(uint8_t vk, bool down)
                 ++i;
             }
         }
-        else if (vk == VK_ESCAPE)
+        else if (vk == Input::Key::Escape)
         {
             if (m_Text.length() == 0)
             {
@@ -313,7 +313,7 @@ void CDevConsole::Keyboard(uint8_t vk, bool down)
                 m_CurPos = 0;
             }
         }
-        else if (vk == VK_SHIFT)
+        else if (vk == Input::Key::Shift)
         {
             SETFLAG(m_Flags, DCON_SHIFT);
         }
@@ -336,7 +336,7 @@ void CDevConsole::Keyboard(uint8_t vk, bool down)
     }
     else
     {
-        if (vk == VK_SHIFT)
+        if (vk == Input::Key::Shift)
         {
             RESETFLAG(m_Flags, DCON_SHIFT);
         }

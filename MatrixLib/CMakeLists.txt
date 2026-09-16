@@ -102,6 +102,7 @@ target_link_libraries(
     PUBLIC
         LIBPNG
         MatrixBitmap
+        MatrixInput
         ${DIRECTX9_LIBRARIES}
 )
 

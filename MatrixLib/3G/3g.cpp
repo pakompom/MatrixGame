@@ -3,6 +3,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include "../../MatrixGame/src/input.hpp"
 #include "Texture.hpp"
 #include "3g.hpp"
 #include "Helper.hpp"
@@ -37,7 +38,7 @@ D3DCAPS9 g_D3DDCaps;
 ATOM g_WndA = 0;
 HWND g_Wnd = 0;
 bool g_WndExtern = false;
-DWORD g_WndOldProg = 0;
+WNDPROC g_WndOldProg = nullptr;
 std::wstring g_WndClassName;
 int g_ScreenX = 0, g_ScreenY = 0;
 D3DPRESENT_PARAMETERS g_D3Dpp;
@@ -272,7 +273,7 @@ void L3GInitAsEXE(HINSTANCE hinst, CBlockPar& bpcfg, const wchar* sysname, const
             ERROR_S(L"CreateDevice failed: D3DERR_OUTOFVIDEOMEMORY");
     }
 
-    SetWindowLongPtr(g_Wnd, GWL_WNDPROC, uintptr_t((WNDPROC)L3G_WndProc));
+    SetWindowLongPtr(g_Wnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(L3G_WndProc));
 
     IDirect3DSurface9 *surf;
     g_D3DD->GetRenderTarget(0, &surf);
@@ -363,11 +364,9 @@ void L3GInitAsDLL(
     g_D3D = (IDirect3D9 *)FDirect3D;
     g_D3DD = (IDirect3DDevice9 *)FD3DDevice;
 
-    g_WndOldProg = GetWindowLong(g_Wnd, GWL_WNDPROC);
-    if (g_WndOldProg == 0)
-        ERROR_E;
-    if (SetWindowLongPtr(g_Wnd, GWL_WNDPROC, uintptr_t((WNDPROC)L3G_WndProc)) == 0)
-        ERROR_E;
+    g_WndOldProg = reinterpret_cast<WNDPROC>(SetWindowLongPtr(
+        g_Wnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(L3G_WndProc)));
+    if (!g_WndOldProg) ERROR_E;
 
     /*IDirect3DSurface9 * surf;
     g_D3DD->GetRenderTarget(0,&surf);
@@ -428,10 +427,12 @@ void L3GDeinit() {
         UnregisterClass(utils::from_wstring(g_WndClassName).c_str(), g_HInst);
         g_WndA = 0;
     }
-    if (g_WndExtern) {
-        SetWindowLong(g_Wnd, GWL_WNDPROC, g_WndOldProg);
-    }
+    if (g_WndExtern && g_Wnd && g_WndOldProg)
+        SetWindowLongPtr(g_Wnd, GWLP_WNDPROC, reinterpret_cast<LONG_PTR>(g_WndOldProg));
+    g_WndOldProg = nullptr;
     g_WndExtern = false;
+    g_Wnd = nullptr;
+    Input::clear();
 }
 
 bool processInput(UINT message, WPARAM wParam, LPARAM lParam);
@@ -528,6 +529,15 @@ bool processInput(UINT message, WPARAM wParam, LPARAM lParam)
     int16_t hi_wparam = HIWORD(wParam);
 
     bool propagate = false;
+    auto key = static_cast<std::uint8_t>(wParam);
+    if (message == WM_KEYDOWN || message == WM_KEYUP || message == WM_SYSKEYDOWN || message == WM_SYSKEYUP) {
+        if (key == Input::Key::Shift)
+            key = static_cast<std::uint8_t>(MapVirtualKeyW((lParam >> 16) & 0xff, MAPVK_VSC_TO_VK_EX));
+        else if (key == Input::Key::Control)
+            key = (lParam & (1 << 24)) ? Input::Key::RightControl : Input::Key::LeftControl;
+        else if (key == Input::Key::Alt)
+            key = (lParam & (1 << 24)) ? Input::Key::RightAlt : Input::Key::LeftAlt;
+    }
 
     switch (message)
     {
@@ -538,37 +548,37 @@ bool processInput(UINT message, WPARAM wParam, LPARAM lParam)
             g_FormCur->MouseMove(mouse_x, mouse_y);
             break;
         case WM_LBUTTONDOWN:
-            g_FormCur->MouseKey(B_DOWN, VK_LBUTTON, mouse_x, mouse_y);
+            g_FormCur->MouseKey(B_DOWN, Matrix::Input::Key::MouseLeft, mouse_x, mouse_y);
             break;
         case WM_LBUTTONDBLCLK:
-            g_FormCur->MouseKey(B_DOUBLE, VK_LBUTTON, mouse_x, mouse_y);
+            g_FormCur->MouseKey(B_DOUBLE, Matrix::Input::Key::MouseLeft, mouse_x, mouse_y);
             break;
         case WM_RBUTTONDOWN:
-            g_FormCur->MouseKey(B_DOWN, VK_RBUTTON, mouse_x, mouse_y);
+            g_FormCur->MouseKey(B_DOWN, Matrix::Input::Key::MouseRight, mouse_x, mouse_y);
             break;
         case WM_RBUTTONDBLCLK:
-            g_FormCur->MouseKey(B_DOUBLE, VK_RBUTTON, mouse_x, mouse_y);
+            g_FormCur->MouseKey(B_DOUBLE, Matrix::Input::Key::MouseRight, mouse_x, mouse_y);
             break;
         case WM_MBUTTONDOWN:
-            g_FormCur->MouseKey(B_DOWN, VK_MBUTTON, mouse_x, mouse_y);
+            g_FormCur->MouseKey(B_DOWN, Matrix::Input::Key::MouseMiddle, mouse_x, mouse_y);
             break;
         case WM_LBUTTONUP:
-            g_FormCur->MouseKey(B_UP, VK_LBUTTON, mouse_x, mouse_y);
+            g_FormCur->MouseKey(B_UP, Matrix::Input::Key::MouseLeft, mouse_x, mouse_y);
             break;
         case WM_RBUTTONUP:
-            g_FormCur->MouseKey(B_UP, VK_RBUTTON, mouse_x, mouse_y);
+            g_FormCur->MouseKey(B_UP, Matrix::Input::Key::MouseRight, mouse_x, mouse_y);
             break;
         case WM_MBUTTONUP:
-            g_FormCur->MouseKey(B_UP, VK_MBUTTON, mouse_x, mouse_y);
+            g_FormCur->MouseKey(B_UP, Matrix::Input::Key::MouseMiddle, mouse_x, mouse_y);
             break;
         case WM_KEYDOWN:
         case WM_SYSKEYDOWN:
-            g_FormCur->Keyboard(true, wParam);
+            g_FormCur->Keyboard(true, key);
             propagate = true;
             break;
         case WM_KEYUP:
         case WM_SYSKEYUP:
-            g_FormCur->Keyboard(false, wParam);
+            g_FormCur->Keyboard(false, key);
             propagate = true;
             break;
         default:
@@ -593,6 +603,7 @@ LRESULT CALLBACK L3G_WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
         // case WM_ACTIVATE:
         case WM_ACTIVATEAPP:
         {
+            if (!wParam) Input::clear();
             if (FLAG(g_Flags, GFLAG_KEEPALIVE))
             {
                 // don't minimize or pause the game when keepalive flag is set
@@ -647,6 +658,8 @@ LRESULT CALLBACK L3G_WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
         }
     }
 
+    if (g_WndExtern && g_WndOldProg)
+        return CallWindowProc(g_WndOldProg, hWnd, message, wParam, lParam);
     return DefWindowProc(hWnd, message, wParam, lParam);
 }
 
