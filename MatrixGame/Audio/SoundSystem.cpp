@@ -1,3 +1,6 @@
+// MatrixGame - SR2 Planetary battles engine
+// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+// Licensed under GPLv2 or any later version; see LICENSE.
 #include "SoundSystem.hpp"
 #include "DiagnosticFile.hpp"
 #include "random.hpp"
@@ -68,7 +71,8 @@ void SoundSystem::add(const SoundDefinition& definition, std::optional<ESound> k
 void SoundSystem::clear() noexcept {
     voices_.clear();
     ambient_.clear();
-    positionTime_ = collectTime_ = 0;
+    // This may be called mid-battle. Preserve the clock so the next new sound
+    // is not aged from time zero; a new SoundSystem owns a new run's clock.
 }
 bool SoundSystem::advance(std::int64_t now) {
     // A new map or explicit time reset must not age previous-frame timers.

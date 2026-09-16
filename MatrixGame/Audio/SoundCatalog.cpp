@@ -1,6 +1,10 @@
+// MatrixGame - SR2 Planetary battles engine
+// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+// Licensed under GPLv2 or any later version; see LICENSE.
 #include "SoundCatalog.hpp"
 #include <MatrixPlatform/Text.hpp>
 #include <array>
+#include <algorithm>
 #include <cmath>
 #include <limits>
 #include <stdexcept>

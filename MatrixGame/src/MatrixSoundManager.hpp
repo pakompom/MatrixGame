@@ -14,7 +14,7 @@ public:
     static bool IsSoundPlay(uint32_t id);
 
     static void Init();
-    static void Clear();
+    static void Clear() noexcept;
     static void LayerOff(ESoundLayer sl);
     static void SureLoaded(ESound snd);
 

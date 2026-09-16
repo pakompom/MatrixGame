@@ -1,4 +1,5 @@
 // MatrixGame - SR2 Planetary battles engine
+// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
 // Licensed under GPLv2 or any later version; see LICENSE.
 #include "MatrixSoundManager.hpp"
 #include "MatrixGameDll.hpp"
@@ -39,7 +40,7 @@ void CSound::Init() {
     backend = std::move(nextBackend);
     sound = std::move(nextSound);
 }
-void CSound::Clear() { sound.reset(); backend.reset(); }
+void CSound::Clear() noexcept { sound.reset(); backend.reset(); }
 void CSound::SureLoaded(ESound snd) { if (sound) sound->catalog().get(snd); }
 bool CSound::IsSoundPlay(uint32_t id) { return sound && sound->playing(id); }
 void CSound::LayerOff(ESoundLayer layer) { if (sound) sound->stopLayer(layer); }

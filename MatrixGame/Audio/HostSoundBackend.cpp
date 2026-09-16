@@ -9,6 +9,7 @@ HostSoundBackend::HostSoundBackend(const SMGDRangersInterface& callbacks) : call
         throw std::invalid_argument("Incomplete host sound callbacks");
 }
 SoundHandle HostSoundBackend::create(std::wstring_view path, int group, bool loop) {
+    if (path.find(L'\0') != std::wstring_view::npos) throw std::invalid_argument("Embedded null in host sound path");
     const auto units = Text::toUtf16(path);
     // The historical callback accepts mutable text. Lend a private, terminated
     // copy so an accidental host write cannot mutate a configuration string.

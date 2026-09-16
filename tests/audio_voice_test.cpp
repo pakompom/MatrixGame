@@ -79,6 +79,8 @@ int main() {
         CHECK(backend.records.begin()->second.path == path && path.front() == L'З');
         CHECK(backend.records.begin()->second.loop);
         CHECK(backend.records.begin()->first > 0xffffffffULL || sizeof(void*) == 4);
+        rejects<std::invalid_argument>([&] { voices.play(std::wstring_view(L"bad\0path", 8), false, 1, 0); });
+        CHECK(voices.playing(id) && backend.records.size() == 1);
     }
     CHECK(backend.records.empty() && !backend.badHandle);
 }

@@ -1,3 +1,6 @@
+// MatrixGame - SR2 Planetary battles engine
+// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
+// Licensed under GPLv2 or any later version; see LICENSE.
 // Original game sound identifiers and layer order. No platform types.
 #pragma once
 #include <cstdint>

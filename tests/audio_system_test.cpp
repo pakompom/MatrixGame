@@ -66,7 +66,7 @@ int main() {
         CHECK(near(backend.records.at(handle).volume, .5f));
         sound.advance(400);
         CHECK(backend.records.empty() && sound.positionCount() == 0);
-        sound.clear();
+        sound.clear(); sound.advance(0);
         sound.add(S_DOORS_CLOSE, {40, 0, 0});
         sound.advance(300);
         const auto renewedHandle = backend.records.begin()->first;
@@ -76,12 +76,12 @@ int main() {
         CHECK(near(backend.records.begin()->second.volume, 1));
         sound.advance(600); CHECK(near(backend.records.begin()->second.volume, .5f));
         sound.advance(700); CHECK(backend.records.empty());
-        sound.clear();
+        sound.clear(); sound.advance(0);
         sound.add(S_DOORS_CLOSE, {40, 0, 0});
         sound.advance(100); sound.advance(0); // Rewinding the game clock does not age a voice.
         CHECK(backend.records.size() == 1);
         sound.advance(100); CHECK(near(backend.records.begin()->second.volume, 1));
-        sound.clear();
+        sound.clear(); sound.advance(0);
         auto oneShot = sound.catalog().get(S_DOORS_CLOSE);
         sound.addOneShot(oneShot, {40, 0, 0});
         CHECK(!backend.records.begin()->second.loop);
@@ -93,6 +93,11 @@ int main() {
         CHECK(sound.positionCount() == 2);
         for (auto& [_, record] : backend.records) record.playing = false;
         sound.advance(1200); CHECK(sound.positionCount() == 0); // All empty cells are removed.
+        sound.advance(10000);
+        sound.clear(); // Clearing mid-run must not reset the update clock.
+        sound.add(S_DOORS_CLOSE, {40, 0, 0});
+        sound.advance(10100);
+        CHECK(backend.records.size() == 1 && near(backend.records.begin()->second.volume, 1));
         sound.play(S_DOORS_CLOSE);
     }
     CHECK(backend.records.empty() && !backend.badHandle);

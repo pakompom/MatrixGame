@@ -7,6 +7,7 @@
 
 #include "CStorage.hpp"
 #include "RobotConfiguration.hpp"
+#include "MatrixSoundManager.hpp"
 #include "CFile.hpp"
 #include "input.hpp"
 
@@ -772,6 +773,9 @@ void CGame::SafeFree() {
     }
     catch (...) {
     }
+
+    // Map construction/destruction may fail before it releases the sound owner.
+    CSound::Clear();
 
     try {
         FormChange(NULL);
