@@ -6,6 +6,7 @@
 // MatrixGame.cpp : Defines the entry point for the application.
 
 #include "CStorage.hpp"
+#include "RobotConfiguration.hpp"
 #include "CFile.hpp"
 
 #include "MatrixGame.h"
@@ -187,40 +188,9 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
     g_LoadProgress = &lp;
     DCP();
 
-    CStorage stor_cfg(g_MatrixHeap);
-    bool stor_cfg_present = false;
-    std::wstring stor_cfg_name;
-    std::wstring conf_file{FILE_CONFIGURATION_LOCATION}; // generate the .dat file path
-
-    if (lang != nullptr)
-    {
-        conf_file += lang;
-        conf_file += L"\\";
-    }
-    conf_file += FILE_CONFIGURATION;
-
-    if (CFile::FileExist(stor_cfg_name, conf_file.c_str())) {
-        stor_cfg.Load(conf_file.c_str());
-        stor_cfg_present = true;
-    }
-
+    RobotConfiguration configuration(lang);
     g_MatrixData = HNew(g_MatrixHeap) CBlockPar{};
-    if (stor_cfg_present)
-    {
-        stor_cfg.RestoreBlockPar(L"da", *g_MatrixData);
-        // stor_cfg.RestoreBlockPar(L"if", *g_MatrixData);
-        // g_MatrixData->SaveInTextFile(L"bbb.txt");
-
-        if (CFile::FileExist(stor_cfg_name, L"cfg\\robots\\cfg.txt"))
-        {
-            CBlockPar *bpc = g_MatrixData->BlockGet(L"Config");
-            bpc->LoadFromTextFile(L"cfg\\robots\\cfg.txt");
-        }
-    }
-    else
-    {
-        g_MatrixData->LoadFromTextFile(L"cfg\\robots\\data.txt");
-    }
+    configuration.restoreData(*g_MatrixData);
 
     // init menu replaces
     // TODO: extract texts automatically from cfg.
@@ -384,19 +354,7 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
 
     DCP();
     CBlockPar bpi;
-    if (stor_cfg_present)
-    {
-        stor_cfg.RestoreBlockPar(L"if", bpi);
-    }
-    else
-    {
-        bpi.LoadFromTextFile(IF_PATH);
-
-        // CStorage stor(g_CacheHeap);
-        // stor.StoreBlockPar(L"if", bpi);
-        // stor.StoreBlockPar(L"da", *g_MatrixData);
-        // stor.Save(FILE_CONFIGURATION, true);
-    }
+    configuration.restoreInterface(bpi);
 
     g_ConfigHistory = HNew(g_MatrixHeap) CHistory;
     CInterface *pInterface = NULL;

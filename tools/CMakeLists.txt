@@ -1,0 +1,5 @@
+add_executable(MatrixInspectAssets inspect_assets.cpp)
+target_link_libraries(MatrixInspectAssets PRIVATE MatrixBitmap)
+add_executable(MatrixInspectConfig inspect_config.cpp)
+target_link_libraries(MatrixInspectConfig PRIVATE MatrixGameResources)
+add_subdirectory(map_inspector)

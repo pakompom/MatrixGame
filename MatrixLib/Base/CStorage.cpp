@@ -4,6 +4,7 @@
 #include "CRC32.hpp"
 #include <MatrixPlatform/Binary.hpp>
 #include <zlib.h>
+#include <unordered_set>
 
 namespace Base {
 namespace {
@@ -269,21 +270,25 @@ void CStorage::StoreBlockPar(const wchar *root, const CBlockPar &bp) {
     }
 }
 
-void CStorage::RestoreBlockPar(const wchar *root, CBlockPar &bp) {
-    CDataBuf *propkey = GetBuf(root, L"0", ST_WCHAR);
-    CDataBuf *propval = GetBuf(root, L"1", ST_WCHAR);
-
-    for (std::uint32_t i = 0; i < propkey->GetArraysCount(); ++i) {
-        bp.ParAdd(propkey->GetAsWStr(i), propval->GetAsWStr(i));
-    }
-
-    propkey = GetBuf(root, L"2", ST_WCHAR);
-    propval = GetBuf(root, L"3", ST_WCHAR);
-
-    for (std::uint32_t i = 0; i < propkey->GetArraysCount(); ++i) {
-        CBlockPar *bp1 = bp.BlockAdd(propkey->GetAsWStr(i));
-        RestoreBlockPar(propval->GetAsWStr(i).c_str(), *bp1);
-    }
+void CStorage::RestoreBlockPar(const wchar* root, CBlockPar& target) {
+    require(root != nullptr);
+    std::unordered_set<std::wstring> active;
+    const auto restore = [&](auto&& self, const std::wstring& table, CBlockPar& block) -> void {
+        require(active.size() < 256 && active.insert(table).second);
+        auto* keys = GetBuf(table.c_str(), L"0", ST_WCHAR);
+        auto* values = GetBuf(table.c_str(), L"1", ST_WCHAR);
+        auto* childNames = GetBuf(table.c_str(), L"2", ST_WCHAR);
+        auto* childTables = GetBuf(table.c_str(), L"3", ST_WCHAR);
+        require(keys && values && childNames && childTables);
+        require(keys->GetArraysCount() == values->GetArraysCount());
+        require(childNames->GetArraysCount() == childTables->GetArraysCount());
+        for (std::uint32_t i = 0; i < keys->GetArraysCount(); ++i)
+            block.ParAdd(keys->GetAsWStr(i), values->GetAsWStr(i));
+        for (std::uint32_t i = 0; i < childNames->GetArraysCount(); ++i)
+            self(self, childTables->GetAsWStr(i), *block.BlockAdd(childNames->GetAsWStr(i)));
+        active.erase(table);
+    };
+    restore(restore, std::wstring(root), target);
 }
 
 }  // namespace Base

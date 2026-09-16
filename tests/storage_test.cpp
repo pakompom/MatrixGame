@@ -51,4 +51,8 @@ int main() {
     CBlockPar recovered; tree.RestoreBlockPar(L"root", recovered);
     CHECK(recovered.ParGet(L"name") == L"Карта");
     CHECK(recovered.BlockGet(L"child")->ParGet(L"key") == L"value");
+    CBlockPar invalid;
+    rejects<CException>([&] { tree.RestoreBlockPar(L"missing", invalid); });
+    tree.GetBuf(L"root", L"3", ST_WCHAR)->SetWStr(0, L"root");
+    rejects<CException>([&] { tree.RestoreBlockPar(L"root", invalid); }); // cycle
 }

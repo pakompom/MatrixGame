@@ -33,7 +33,7 @@ Windows retains `Documents/SpaceRangersHD` and its `Cache` subdirectory.
 To inspect a real package without extracting or modifying it:
 
 ```
-build/native-debug/MatrixInspectAssets /path/to/game/DATA/robots.pkg --verify
+build/native-debug/tools/MatrixInspectAssets /path/to/game/DATA/robots.pkg --verify
 ```
 
 The package reader validates fixed 158-byte directory records and decodes ZL02
@@ -64,6 +64,19 @@ Navigation loads check counts and references, decode points and rectangles
 field by field, and release partial state on failure. Repeated loads into the
 same object are tested. The heap retains allocation sizes, alignment, and the
 zero-filled growth expected by navigation arrays on every platform.
+
+The game's resource startup is shared with a native configuration harness. It
+loads compiled `robots.dat`, applies the existing override rule, and falls back
+to text data/interface files when compiled data is absent. A corrupt compiled
+file reports an error. Restore rejects missing columns and cyclic block links.
+
+```
+build/native-debug/tools/MatrixInspectConfig /path/to/game Rus
+```
+
+This loads and releases the actual game and interface configuration twice,
+checks required startup blocks, and verifies that the host directory is unchanged.
+The harness does not initialize a window, audio, or a graphics device.
 
 ## Host ABI
 

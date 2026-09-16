@@ -51,6 +51,7 @@ target_link_libraries(
         winmm
         ${DIRECTX9_LIBRARIES}
         MatrixLib
+        MatrixGameResources
         "$<$<C_COMPILER_ID:MSVC>:legacy_stdio_definitions>"
 )
 
