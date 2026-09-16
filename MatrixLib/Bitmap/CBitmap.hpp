@@ -8,7 +8,9 @@
 #include "BaseDef.hpp"
 #include "CBuf.hpp"
 
+#ifdef _WIN32
 #include <windows.h>
+#endif
 #include <string>
 
 class CBitmap
@@ -85,6 +87,7 @@ private:
     int SaveInPNG(void *buf, int buflen);
 };
 
+#ifdef _WIN32
 class WinBitmap : public CBitmap
 {
 public:
@@ -106,3 +109,4 @@ private:
     HBITMAP m_handle{nullptr};  // Windows-кий bitmap
     HDC m_dc{nullptr};          // Context windows-кого bitmap-а
 };
+#endif

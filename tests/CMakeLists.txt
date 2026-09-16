@@ -26,3 +26,7 @@ add_test(NAME host-abi COMMAND MatrixHostAbiTest $<TARGET_FILE:MatrixHostAbiFixt
 if(MATRIXGAME_ASSET_ROOT)
     add_test(NAME installed-assets COMMAND MatrixInspectAssets "${MATRIXGAME_ASSET_ROOT}/DATA/robots.pkg" --verify)
 endif()
+
+add_executable(MatrixBitmapTest bitmap_test.cpp)
+target_link_libraries(MatrixBitmapTest PRIVATE MatrixBitmap ZLIB::ZLIB)
+add_test(NAME bitmap COMMAND MatrixBitmapTest)

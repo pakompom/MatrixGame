@@ -9,7 +9,8 @@
 #include "CFile.hpp"
 #include "CHeap.hpp"
 
-#include <ddraw.h>
+#include <MatrixPlatform/Binary.hpp>
+#include <limits>
 
 #include <algorithm>
 #include <cmath>
@@ -174,7 +175,9 @@ void BuildByMask(uint32_t m, uint32_t *s, uint32_t *cb, uint32_t *c) {
     }
 }
 
+#ifdef _MSC_VER
 #pragma warning(disable : 4731)
+#endif
 void CBitmap::Make2xSmaller()
 {
     DTRACE();
@@ -356,7 +359,9 @@ void CBitmap::Make2xSmaller(const Base::CPoint &lu, const Base::CPoint &size, CB
         }
     }
 }
+#ifdef _MSC_VER
 #pragma warning(default : 4731)
+#endif
 
 void CBitmap::Tile(const Base::CPoint &pdes, const Base::CPoint &desize, const CBitmap &bmsou,
                    const Base::CPoint &spsou, const Base::CPoint &szsou) {
@@ -715,36 +720,22 @@ void CBitmap::Create16(int lenx, int leny)
 }
 
 void CBitmap::SaveInBMP(Base::CBuf &buf) const {
-    BITMAPFILEHEADER bmFileHeader;
-    BITMAPINFOHEADER bmInfoHeader;
-
-    if (m_Format != BMF_FLAT && m_Format != BMF_PALATE)
-        return;
-    if (m_Format == BMF_PALATE && m_BytePP != 1)
-        return;
-    if (m_BytePP != 1 && m_BytePP != 3 && m_BytePP != 4)
-        return;
-    if ((m_BitPP >> 3) != m_BytePP)
-        return;
-
-    int lPitch = ((m_BytePP * m_Size.x - 1) / 4 + 1) * 4;
-
-    bmFileHeader.bfType = 0x4D42;
-    bmFileHeader.bfSize = sizeof(BITMAPFILEHEADER) + sizeof(BITMAPINFOHEADER) + lPitch * m_Size.y;
-    if (m_Format == BMF_PALATE)
-        bmFileHeader.bfSize += m_AddDataVal[0] * 4;
-    bmFileHeader.bfOffBits = bmFileHeader.bfSize - lPitch * m_Size.y;
-    buf.Add(&bmFileHeader, sizeof(BITMAPFILEHEADER));
-
-    memset(&bmInfoHeader, 0, sizeof(BITMAPINFOHEADER));
-    bmInfoHeader.biSize = sizeof(BITMAPINFOHEADER);
-    bmInfoHeader.biWidth = m_Size.x;
-    bmInfoHeader.biHeight = m_Size.y;
-    bmInfoHeader.biPlanes = 1;
-    bmInfoHeader.biBitCount = (uint16_t)m_BitPP;
-    bmInfoHeader.biCompression = 0;
-    bmInfoHeader.biSizeImage = lPitch * m_Size.y;
-    buf.Add(&bmInfoHeader, sizeof(BITMAPINFOHEADER));
+    if ((m_Format != BMF_FLAT && m_Format != BMF_PALATE) ||
+        (m_BytePP != 1 && m_BytePP != 3 && m_BytePP != 4)) ERROR_S(L"Unsupported BMP format");
+    const std::uint32_t lPitch = (std::uint32_t(m_BytePP * m_Size.x) + 3u) & ~3u;
+    const std::uint32_t offset = 54 + (m_Format == BMF_PALATE ? m_AddDataVal[0] * 4 : 0);
+    buf.Clear();
+    buf.Add<std::uint16_t>(0x4d42);
+    buf.Add<std::uint32_t>(offset + lPitch * m_Size.y);
+    buf.Add<std::uint32_t>(0);
+    buf.Add<std::uint32_t>(offset);
+    buf.Add<std::uint32_t>(40);
+    buf.Add<std::int32_t>(m_Size.x); buf.Add<std::int32_t>(m_Size.y);
+    buf.Add<std::uint16_t>(1); buf.Add<std::uint16_t>(m_BitPP);
+    buf.Add<std::uint32_t>(0); buf.Add<std::uint32_t>(lPitch * m_Size.y);
+    buf.Add<std::uint32_t>(0); buf.Add<std::uint32_t>(0);
+    buf.Add<std::uint32_t>(m_Format == BMF_PALATE ? m_AddDataVal[0] : 0);
+    buf.Add<std::uint32_t>(0);
 
     if (m_Format == BMF_PALATE) {
         buf.Add(m_AddData[0], m_AddDataVal[0] * 4);
@@ -755,7 +746,7 @@ void CBitmap::SaveInBMP(Base::CBuf &buf) const {
     // if((m_BytePP==3 || m_BytePP==4) && m_MColor[0]==0x0ff && m_MColor[1]==0x0ff00 && m_MColor[2]==0x0ff0000)
     // SwapByte(CPoint(0,0),m_Size,0,2);
 
-    int len = m_BytePP * m_Size.x;
+    const uint32_t len = m_BytePP * m_Size.x;
     if (m_MColor[0] == 0x0ff && m_MColor[1] == 0x0ff00 && m_MColor[2] == 0x0ff0000) {
         if (m_BytePP == 3) {
             for (int y = 0; y < m_Size.y; y++, sou -= m_Pitch) {
@@ -816,92 +807,48 @@ void CBitmap::SaveInBMP(const std::wstring_view filename) const {
     buf.SaveInFile(std::wstring{filename});
 }
 
-void CBitmap::SaveInDDSUncompressed(Base::CBuf &buf) const
-{
-    if (m_BytePP != 3 && m_BytePP != 4)
-    {
-        ERROR_S(L"Unsupported format to convert");
-    }
-
-    int sz = m_Size.x * m_Size.y * m_BytePP;
-
-    buf.Clear();
-    buf.Expand(sz + sizeof(DDSURFACEDESC2) + sizeof(uint32_t));
-
-    uint32_t *dds = (uint32_t *)buf.Get();
-    *dds = 0x20534444;  // "DDS "
-
-    DDSURFACEDESC2 *ddsp = (DDSURFACEDESC2 *)(dds + 1);
-    memset(ddsp, 0, sizeof(DDSURFACEDESC2));
-
-    ddsp->dwSize = sizeof(DDSURFACEDESC2);
-    ddsp->dwWidth = m_Size.x;
-    ddsp->dwHeight = m_Size.y;
-    ddsp->dwFlags = DDSD_PIXELFORMAT | DDSD_WIDTH | DDSD_HEIGHT | DDSD_CAPS | DDSD_LINEARSIZE;
-
-    ddsp->dwLinearSize = sz;
-    ddsp->ddpfPixelFormat.dwSize = sizeof(DDPIXELFORMAT);
-    ddsp->ddpfPixelFormat.dwFlags = DDPF_RGB | ((m_BytePP == 4) ? DDPF_ALPHAPIXELS : 0);
-    ddsp->ddpfPixelFormat.dwRGBBitCount = m_BitPP;
-    ddsp->ddpfPixelFormat.dwRBitMask = 0x00FF0000;
-    ddsp->ddpfPixelFormat.dwGBitMask = 0x0000FF00;
-    ddsp->ddpfPixelFormat.dwBBitMask = 0x000000FF;
-    if (m_BytePP == 4)
-        ddsp->ddpfPixelFormat.dwRGBAlphaBitMask = 0xFF000000;
-
-    ddsp->ddsCaps.dwCaps = DDSCAPS_TEXTURE;
-
-    int cnt = m_Size.x * m_Size.y;
-    uint8_t *des = (uint8_t *)(ddsp + 1);
-    uint8_t *sou = (uint8_t *)m_Data;
-    if (m_BytePP == 3)
-    {
-        while (cnt-- > 0)
-        {
-            *(des + 0) = *(sou + 2);
-            *(des + 1) = *(sou + 1);
-            *(des + 2) = *(sou + 0);
-            sou += 3;
-            des += 3;
-        }
-    }
-    else
-    {
-        while (cnt-- > 0)
-        {
-            *(des + 0) = *(sou + 2);
-            *(des + 1) = *(sou + 1);
-            *(des + 2) = *(sou + 0);
-            *(des + 3) = *(sou + 3);
-            sou += 4;
-            des += 4;
+void CBitmap::SaveInDDSUncompressed(Base::CBuf& buf) const {
+    if (m_BytePP != 3 && m_BytePP != 4) ERROR_S(L"Unsupported DDS format");
+    // DDS_HEADER is always 124 bytes, irrespective of DDSURFACEDESC2's pointer ABI.
+    buf.Clear(); buf.Expand(128);
+    auto header = std::span(buf.Buff<std::uint8_t>(), std::size_t(128));
+    std::fill(header.begin(), header.end(), 0);
+    const auto put = [&](std::size_t at, std::uint32_t value) { Matrix::Binary::putLittle(header, at, value); };
+    put(0, 0x20534444); put(4, 124); put(8, 0x100f); // caps, dimensions, pitch, pixel format
+    put(12, m_Size.y); put(16, m_Size.x); put(20, m_Size.x * m_BytePP);
+    put(76, 32); put(80, 0x40 | (m_BytePP == 4 ? 1 : 0));
+    put(88, m_BitPP); put(92, 0x00ff0000); put(96, 0x0000ff00); put(100, 0x000000ff);
+    put(104, m_BytePP == 4 ? 0xff000000 : 0); put(108, 0x1000);
+    buf.Pointer(128);
+    for (int y = 0; y < m_Size.y; ++y) {
+        const auto* row = Data() + std::size_t(y) * m_Pitch;
+        for (int x = 0; x < m_Size.x; ++x) {
+            const auto* pixel = row + x * m_BytePP;
+            buf.Add<std::uint8_t>(pixel[2]); buf.Add<std::uint8_t>(pixel[1]); buf.Add<std::uint8_t>(pixel[0]);
+            if (m_BytePP == 4) buf.Add<std::uint8_t>(pixel[3]);
         }
     }
 }
 
 bool CBitmap::LoadFromPNG(void *buf, int buflen) {
     Clear();
+    if (buflen <= 0) return false;
 
     uint32_t lenx, leny, countcolor, format;
 
-    uint32_t id = FilePNG::ReadStart_Buf(buf, buflen, &lenx, &leny, &countcolor, &format);
+    uintptr_t id = FilePNG::ReadStart_Buf(buf, buflen, &lenx, &leny, &countcolor, &format);
     if (id == 0)
         return false;
 
-    if (format == 1) {
-        CreateGrayscale(lenx, leny);
+    try {
+        if (format == 1) CreateGrayscale(lenx, leny);
+        else if (format == 2) CreateRGB(lenx, leny);
+        else if (format == 3) CreateRGBA(lenx, leny);
+        else ERROR_E;
+    } catch (...) {
+        FilePNG::ReadCancel(id);
+        throw;
     }
-    else if (format == 2) {
-        CreateRGB(lenx, leny);
-    }
-    else if (format == 3) {
-        CreateRGBA(lenx, leny);
-    }
-    else if (format == 4) {
-        CreatePalate(lenx, leny, countcolor);
-    }
-    else
-        ERROR_E;
 
     if (!FilePNG::Read(id, m_Data, m_Pitch, (uint32_t*)m_AddData[0])) {
         Clear();
@@ -912,30 +859,9 @@ bool CBitmap::LoadFromPNG(void *buf, int buflen) {
 }
 
 bool CBitmap::LoadFromPNG(const std::wstring_view filename) {
-    CFile file(filename.data());
-    file.OpenRead();
-    int size = file.Size();
-    if (size < 0)
-        return false;
-    void *buf;
-    if (size <= 32768) {
-        buf = _alloca(size);
-    }
-    else {
-        buf = HAlloc(size, nullptr);
-    }
-    try {
-        file.Read(buf, size);
-        LoadFromPNG(buf, size);
-        if (size > 32768)
-            HFree(buf, nullptr);
-        return true;
-    }
-    catch (...) {
-        if (size > 32768)
-            HFree(buf, nullptr);
-        throw;
-    }
+    CBuf bytes; bytes.LoadFromFile(std::wstring(filename));
+    if (bytes.Len() > INT32_MAX) return false;
+    return LoadFromPNG(bytes.Get(), static_cast<int>(bytes.Len()));
 }
 
 int CBitmap::SaveInPNG(void *buf, int buflen) {
@@ -948,16 +874,14 @@ int CBitmap::SaveInPNG(void *buf, int buflen) {
 }
 
 bool CBitmap::SaveInPNG(CBuf &buf) {
-    int len = m_Pitch * m_Size.y + 100;
-    buf.Len(len);
-    len = SaveInPNG(buf.Get(), buf.Len());
-    if (len > buf.Len()) {
-        buf.Len(len);
-        len = SaveInPNG(buf.Get(), buf.Len());
-    }
-    else
-        buf.Len(len);
-    return len > 0;
+    // Query first so integer overflow and compressed output expansion cannot
+    // leave a partially written CBuf or an incorrect logical length.
+    const int size = SaveInPNG(nullptr, 0);
+    if (size <= 0) { buf.Clear(); return false; }
+    buf.Len(size);
+    const int written = SaveInPNG(buf.Get(), size);
+    if (written != size) { buf.Clear(); return false; }
+    return true;
 }
 
 bool CBitmap::SaveInPNG(const std::wstring_view filename) {
@@ -965,7 +889,7 @@ bool CBitmap::SaveInPNG(const std::wstring_view filename) {
     if (!SaveInPNG(buf))
         return false;
 
-    CFile file(filename.data());
+    CFile file{std::wstring(filename)};
     file.Create();
     file.Write(buf.Get(), buf.Len());
     file.Close();
@@ -973,6 +897,7 @@ bool CBitmap::SaveInPNG(const std::wstring_view filename) {
     return true;
 }
 
+#ifdef _WIN32
 void WinBitmap::Clear()
 {
     if (m_dc)
@@ -1091,3 +1016,5 @@ void WinBitmap::Save(bool save16as32)
     if (b.bmi.bmiHeader.bV4BitCount == 24 || b.bmi.bmiHeader.bV4BitCount == 32)
         SwapByte(CPoint(0, 0), Size(), 0, 2);
 }
+
+#endif

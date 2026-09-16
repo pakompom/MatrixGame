@@ -41,6 +41,12 @@ container. Runtime storage arrays are aligned and independently owned; their
 serialized UTF-16 strings and packed allocation tables retain the original format.
 Storage loads are transactional and reject truncated or invalid payloads.
 
+`--verify-images` decodes every embedded PNG through the same `CBitmap` used by
+the game. Image I/O is independent of DirectX: PNG errors stay inside libpng's
+error boundary, row pitches and transparency are preserved, and decoding does
+not apply implicit gamma correction. BMP and DDS headers use fixed on-disk
+fields, not native Windows structures. Windows GDI helpers remain Windows-only.
+
 ## Host ABI
 
 `MatrixGame/src/MatrixGameDll.hpp` retains `GetRobotInterface` and the original
