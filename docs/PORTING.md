@@ -78,6 +78,41 @@ This loads and releases the actual game and interface configuration twice,
 checks required startup blocks, and verifies that the host directory is unchanged.
 The harness does not initialize a window, audio, or a graphics device.
 
+## Native windows and input
+
+The native presets enable `MATRIXGAME_BUILD_WINDOWING`, which requires an
+installed SDL3 3.2+ CMake package. Set that option to `OFF` for resource-only
+builds. The original Windows/D3D9 build does not acquire an SDL dependency.
+
+`MatrixWindow` creates standalone windows, borrows host SDL windows, and wraps
+native Cocoa/Win32/X11 windows. Wayland hosts can lend an SDL window; directly
+wrapping an arbitrary Wayland surface is not implemented. Native handles and
+window/drawable dimensions remain available for later renderer integration.
+
+Creation, event translation, and destruction belong on the main thread. A host
+window must outlive its wrapper. The host forwards events to `Window::translate`;
+the library does not install filters or consume the process event queue. It
+balances its SDL subsystem reference, restores changed input modes on detach,
+and never destroys a borrowed native window. A close event is a request for the
+owner to handle. See SDL's [window wrapping API](https://wiki.libsdl.org/SDL3/SDL_CreateWindowWithProperties).
+
+Input uses the original numeric binding identifiers without Windows headers.
+Held modifiers are combined correctly, focus loss clears held keys/buttons,
+wheel deltas retain fractional steps, and committed UTF-8 text is separate from
+key presses. Logical window coordinates and drawable pixels are distinct.
+
+On macOS, this harness opens a real Cocoa window without creating a renderer:
+
+```
+build/native-debug/tools/MatrixWindowHarness.app/Contents/MacOS/MatrixWindowHarness --game-root /path/to/game
+```
+
+`--smoke` closes it automatically after startup. GUI tests are labelled `gui` and
+need a graphical session/WindowServer access. `ctest --preset native-debug -LE gui`
+runs only tests that do not need a display. The native tests cover repeated
+creation/destruction, borrowed NSWindow view/delegate preservation, and loading
+and unloading a test dylib without consuming its host's queued events.
+
 ## Host ABI
 
 `MatrixGame/src/MatrixGameDll.hpp` retains `GetRobotInterface` and the original
