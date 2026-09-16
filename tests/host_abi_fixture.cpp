@@ -1,6 +1,9 @@
 // Test plugin only. This target deliberately has a different name from the game.
 #include "MatrixGameDll.hpp"
 #include "RunGate.hpp"
+#include "HostSoundBackend.hpp"
+#include "VoicePool.hpp"
+#include <optional>
 #include <stdexcept>
 #include <MatrixPlatform/Text.hpp>
 
@@ -12,7 +15,8 @@ int MATRIX_CALL support() { return SUPE_OK; }
 int MATRIX_CALL run(RobotInstance instance, RobotWindow window, RobotChar* map, SRobotsSettings* settings,
                    RobotChar*, RobotChar*, RobotChar*, RobotChar*, RobotChar*, SRobotGameState* state) {
     static Matrix::Runtime::RunGate gate;
-    RobotSoundHandle token = 0;
+    std::optional<Matrix::Audio::HostSoundBackend> backend;
+    std::optional<Matrix::Audio::VoicePool> voices;
     return gate.invoke([&] {
         // Validate the actual function-table ABI, including high pointer bits.
         if (!callbacks || !settings || !state || !map) return 101;
@@ -20,14 +24,17 @@ int MATRIX_CALL run(RobotInstance instance, RobotWindow window, RobotChar* map, 
             reinterpret_cast<std::uintptr_t>(window) != settings->FD3DDevice) return 102;
         std::u16string units;
         for (auto* p = map; *p; ++p) units.push_back(static_cast<char16_t>(*p));
-        if (Matrix::Text::fromUtf16(units) != L"Карта \U0001f916") return 103;
-        token = callbacks->m_SoundCreate(map, 7, 1);
-        if (token != settings->FDirect3D) return 104;
+        const auto native = Matrix::Text::fromUtf16(units);
+        if (native != L"Карта \U0001f916") return 103;
+        backend.emplace(*callbacks);
+        voices.emplace(*backend);
+        const auto id = voices->play(native, true, .75f, -.25f);
+        if (!voices->playing(id) || voices->voices().front().handle != settings->FDirect3D) return 104;
         if (settings->m_FSAASamples == -1) throw std::runtime_error("Injected fixture failure");
         callbacks->m_ProgressBar(.5f);
         state->m_Time = 123;
         return 3;
-    }, [&] { if (token) callbacks->m_SoundDestroy(token); });
+    }, [&] { voices.reset(); backend.reset(); });
 }
 SMGDRobotInterface api{initialize, finalize, support, run};
 }

@@ -47,7 +47,7 @@ public:
     static void AddSound(const D3DXVECTOR3 &pos, float attn, float pan0, float pan1, float vol0, float vol1,
                          const wchar_t *name);
 
-    static inline uint32_t Pos2Key(const D3DXVECTOR3 &pos);
+    static uint32_t Pos2Key(const D3DXVECTOR3 &pos);
 
     static void SaveSoundLog();
 };

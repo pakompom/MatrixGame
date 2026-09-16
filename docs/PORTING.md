@@ -154,6 +154,24 @@ runs only tests that do not need a display. The native tests cover repeated
 creation/destruction, borrowed NSWindow view/delegate preservation, and loading
 and unloading a test dylib without consuming its host's queued events.
 
+## Sound
+
+`MatrixAudio` owns the sound catalog, the original 16-channel limit, named sound
+layers, attenuation/panning, position buckets, and ambient timers independently
+of D3D and map globals. The Windows `CSound` facade forwards camera coordinates
+and game time to this shared implementation. The original host sound callbacks
+still provide playback; their table layout is unchanged and paths cross it as
+UTF-16. Resource keys such as `Sound.ButtonClick` remain host-resolved keys.
+
+The voice owner releases each host handle once, rejects incomplete callback
+tables, preserves existing voices when creation fails, and prevents stale IDs
+from stopping replacements. It fixes missing layer ownership, retains fractional
+volume/pan endpoints, handles zero-duration fades, and resets timers per run.
+The configuration inspector also validates all sound definitions and game
+bindings. Native tests cover both sound policy and calls through a loaded dylib.
+There is no standalone native audio-device backend yet; those tests are not an
+audible playback test.
+
 ## Host ABI
 
 `MatrixGame/src/MatrixGameDll.hpp` retains `GetRobotInterface` and the original

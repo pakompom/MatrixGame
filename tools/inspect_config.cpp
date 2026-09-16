@@ -1,5 +1,6 @@
 #include "RobotConfiguration.hpp"
 #include "CFile.hpp"
+#include "SoundCatalog.hpp"
 #include <iostream>
 
 int main(int argc, char** argv) {
@@ -21,8 +22,11 @@ int main(int argc, char** argv) {
                 throw std::runtime_error("Empty game configuration");
             // Core startup consumers require these blocks.
             data.BlockGet(L"Config"); data.BlockGet(L"AIRobotType");
+            const Matrix::Audio::SoundCatalog sounds(*data.BlockGet(L"Sounds"));
+            for (int sound = 0; sound < S_SPECIAL_SLOT; ++sound) sounds.get(static_cast<ESound>(sound));
             std::cout << (config.isCompiled() ? "Compiled" : "Text") << " configuration: "
                       << data.BlockCount() << " data blocks, " << interface.BlockCount() << " interface blocks\n";
+            std::cout << "Sound catalog: " << sounds.size() << " definitions, " << S_SPECIAL_SLOT << " game bindings\n";
         }
         if (Base::CFile::DataRoot() != originalData || Base::CFile::WriteRoot() != originalWrite)
             throw std::runtime_error("Resource startup did not restore the caller's roots");
