@@ -33,16 +33,16 @@ size_t CBuf::StrLen(void) {
         if (*(char *)(m_Buf.data() + i) == 0)
             return len;
     }
-    return 0;
+    ERROR_S(L"Unterminated binary string");
 }
 
 size_t CBuf::WStrLen(void) {
     size_t len = 0;
     for (size_t i = m_Pointer; i + 1 < m_Buf.size(); i += 2, len++) {
-        if (*(wchar *)(m_Buf.data() + i) == 0)
+        if (Matrix::Binary::little<uint16_t>(m_Buf, i) == 0)
             return len;
     }
-    return 0;
+    ERROR_S(L"Unterminated binary string");
 }
 
 size_t CBuf::StrTextLen(void) {
@@ -58,11 +58,32 @@ size_t CBuf::StrTextLen(void) {
 size_t CBuf::WStrTextLen(void) {
     size_t len = 0;
     for (size_t i = m_Pointer; i + 1 < m_Buf.size(); i += 2, len++) {
-        wchar ch = *(wchar *)(m_Buf.data() + i);
+        wchar ch = Matrix::Binary::little<uint16_t>(m_Buf, i);
         if (ch == 0 || ch == 0x0d || ch == 0x0a)
             return len;
     }
     return len;
+}
+
+std::wstring CBuf::WStr() {
+    const auto units = WStrLen();
+    const auto bytes = std::span(m_Buf).subspan(m_Pointer, units * 2);
+    auto text = Matrix::Text::fromUtf16Le(bytes);
+    m_Pointer += (units + 1) * 2;
+    return text;
+}
+
+std::wstring CBuf::WStrText() {
+    if ((m_Buf.size() - m_Pointer) % 2) ERROR_S(L"Truncated UTF-16 text");
+    const auto units = WStrTextLen();
+    auto text = Matrix::Text::fromUtf16Le(std::span(m_Buf).subspan(m_Pointer, units * 2));
+    m_Pointer += units * 2;
+    for (int i = 0; i < 2 && m_Pointer + 1 < m_Buf.size(); ++i) {
+        auto c = Matrix::Binary::little<uint16_t>(m_Buf, m_Pointer);
+        if (c != 0 && c != 13 && c != 10) break;
+        m_Pointer += 2;
+    }
+    return text;
 }
 
 void CBuf::LoadFromFile(const std::wstring &filename)

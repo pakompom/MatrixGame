@@ -148,7 +148,7 @@ bool ParamParser::IsOnlyInt() const {
     const wchar *tstr = c_str();
 
     for (int i = 0; i < tlen; i++)
-        if (tstr[i] < L'0' || tstr[i] > L'9' && tstr[i] != L'-')
+        if ((tstr[i] < L'0' || tstr[i] > L'9') && tstr[i] != L'-')
             return 0;
     return 1;
 }
@@ -367,11 +367,11 @@ CBlockParUnit& CBlockPar::UnitGet(const std::wstring &path)
 
     for (;;) {
         // nameExtractNext
-        if (name_next >= path.length())
+        if (static_cast<size_t>(name_next) >= path.length())
             break;
         name_sme = name_next;
         sme = name_sme;
-        while (sme < path.length()) {
+        while (static_cast<size_t>(sme) < path.length()) {
             ch = path[sme];
             if ((ch == '.') || (ch == '/') || (ch == '\\'))
                 break;
@@ -417,7 +417,7 @@ CBlockParUnit& CBlockPar::UnitGet(const std::wstring &path)
 
         if (ne == nullptr)
             ERROR_S2(L"Path not found: ", path.c_str());
-        if (name_next >= path.length())
+        if (static_cast<size_t>(name_next) >= path.length())
             break;
         if (!ne->isBlock())
             ERROR_S2(L"Path not found: ", path.c_str());
@@ -1057,32 +1057,18 @@ void CBlockPar::LoadFromTextFile(const std::wstring &filename) {
     CFile fi(filename);
     fi.OpenRead();
 
-    word zn;
-    bool fansi = true;
-    int fs = fi.Size();
-    if ((fs >= 2) && !(fs & 1)) {
-        fi.Read(&zn, 2);
-        fansi = zn != 0x0feff;
-        if (fansi)
-            fi.Pointer(0);
+    std::vector<std::uint8_t> bytes(fi.Size());
+    fi.Read(bytes.data(), static_cast<std::uint32_t>(bytes.size()));
+    std::wstring text;
+    if (bytes.size() >= 2 && bytes[0] == 0xff && bytes[1] == 0xfe) {
+        text = Matrix::Text::fromUtf16Le(std::span(bytes).subspan(2));
+    } else {
+        std::string utf8(bytes.begin(), bytes.end());
+        if (utf8.starts_with("\xef\xbb\xbf")) utf8.erase(0, 3);
+        try { text = Matrix::Text::fromUtf8(utf8); }
+        catch (const std::invalid_argument&) { text = Matrix::Text::fromWindows1251(utf8); }
     }
-    fs -= fi.Pointer();
-    if (fs > 0) {
-        if (fansi) {
-            std::string astr;
-            astr.resize(fs);
-            fi.Read(&astr[0], fs);
-            LoadFromText(utils::to_wstring(astr.c_str()));
-        }
-        else {
-            std::wstring wstr;
-            wstr.resize(fs / 2);
-            fi.Read(&wstr[0], fs);
-            LoadFromText(wstr);
-        }
-    }
-
-    fi.Close();
+    LoadFromText(text);
 }
 
 void CBlockPar::SaveInText(CBuf &buf, bool ansi, int level) {

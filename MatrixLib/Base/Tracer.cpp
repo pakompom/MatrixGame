@@ -4,6 +4,7 @@
 // Refer to the LICENSE file included
 
 #include "Tracer.hpp"
+#include <cstring>
 
 
 

@@ -10,6 +10,13 @@
 #include <vector>
 #include <cstdint>
 #include <cstring> // for memset
+#include <algorithm>
+#include <array>
+#include <bit>
+#include <limits>
+#include <type_traits>
+#include <MatrixPlatform/Binary.hpp>
+#include <MatrixPlatform/Text.hpp>
 
 namespace Base {
 
@@ -43,6 +50,7 @@ public:
 
     void Expand(size_t sz)
     {
+        if (sz > m_Buf.max_size() - m_Buf.size()) ERROR_E;
         m_Buf.resize(m_Buf.size() + sz);
     }
 
@@ -58,9 +66,14 @@ public:
     template <class D>
     D Get(void)
     {
+        static_assert(std::is_trivially_copyable_v<D>);
         TestGet(sizeof(D));
+        std::array<uint8_t, sizeof(D)> bytes;
+        memcpy(bytes.data(), m_Buf.data() + m_Pointer, sizeof(D));
+        if constexpr ((std::is_arithmetic_v<D> || std::is_enum_v<D>) && std::endian::native == std::endian::big)
+            std::reverse(bytes.begin(), bytes.end());
         m_Pointer += sizeof(D);
-        return *(D *)(m_Buf.data() + m_Pointer - sizeof(D));
+        return std::bit_cast<D>(bytes);
     }
 
     void Get(void *buf, size_t len)
@@ -76,9 +89,11 @@ public:
 
     template <class D>
     void Add(D zn) {
-        TestAdd(sizeof(D));
-        *(D*)(m_Buf.data() + m_Pointer) = zn;
-        m_Pointer += sizeof(D);
+        static_assert(std::is_trivially_copyable_v<D>);
+        auto bytes = std::bit_cast<std::array<uint8_t, sizeof(D)>>(zn);
+        if constexpr ((std::is_arithmetic_v<D> || std::is_enum_v<D>) && std::endian::native == std::endian::big)
+            std::reverse(bytes.begin(), bytes.end());
+        Add(bytes.data(), bytes.size());
     }
 
     void Add(const void *buf, size_t len) {
@@ -101,9 +116,9 @@ public:
     void WordLoop(uint16_t zn, size_t cnt) {
         if (cnt == 0)
             return;
+        if (cnt > (m_Buf.max_size() - m_Pointer) / 2) ERROR_E;
         TestAdd(cnt * 2);
-        for (size_t i = 0; i < cnt; i++, m_Pointer += 2)
-            *(uint16_t *)(m_Buf.data() + m_Pointer) = zn;
+        for (size_t i = 0; i < cnt; ++i) Add<uint16_t>(zn);
     }
 
     std::string Str(void) {
@@ -129,26 +144,10 @@ public:
             Add(str.c_str(), str.length());
     }
 
-    std::wstring WStr(void) {
-        size_t len = WStrLen();
-        wchar *abuf = (wchar *)(m_Buf.data() + m_Pointer);
-        m_Pointer += ((len + 1) << 1);
-        if (m_Pointer > m_Buf.size())
-            m_Pointer = m_Buf.size();
-        if (len > 0)
-            return std::wstring(abuf, len);
-        else
-            return {};
-    }
-    void WStr(const std::wstring &str) {
-        if (!str.empty())
-            Add(str.c_str(), (str.length() + 1) * 2);
-        else
-            Add<uint16_t>(0);
-    }
-    void WStrNZ(const std::wstring &str) {
-        if (!str.empty())
-            Add(str.c_str(), str.length() * 2);
+    std::wstring WStr();
+    void WStr(const std::wstring& str) { WStrNZ(str); Add<uint16_t>(0); }
+    void WStrNZ(const std::wstring& str) {
+        for (char16_t c : Matrix::Text::toUtf16(str)) Add<uint16_t>(c);
     }
 
     std::string StrText(void) {
@@ -177,26 +176,7 @@ public:
         Add<uint16_t>(0x0a0d);
     }
 
-    std::wstring WStrText(void) {
-        wchar ch;
-        size_t len = WStrTextLen();
-        wchar *abuf = (wchar *)(m_Buf.data() + m_Pointer);
-        m_Pointer += len << 1;
-        if (m_Pointer + 1 < m_Buf.size()) {
-            ch = *(wchar *)(m_Buf.data() + m_Pointer);
-            if (ch == 0 || ch == 0x0d || ch == 0x0a)
-                m_Pointer += 2;
-            if (m_Pointer + 1 < m_Buf.size()) {
-                ch = *(wchar *)(m_Buf.data() + m_Pointer);
-                if (ch == 0 || ch == 0x0d || ch == 0x0a)
-                    m_Pointer += 2;
-            }
-        }
-        if (len > 0)
-            return std::wstring(abuf, len);
-        else
-            return {};
-    }
+    std::wstring WStrText();
     void WStrText(const std::wstring& str)
     {
         WStrNZ(str);
@@ -214,17 +194,15 @@ private:
 
     inline void TestGet(size_t len)
     {
-        if (m_Pointer + len > m_Buf.size())
+        if (m_Pointer > m_Buf.size() || len > m_Buf.size() - m_Pointer)
         {
             ERROR_E;
         }
     }
     void TestAdd(size_t len)
     {
-        if (m_Pointer + len > m_Buf.size())
-        {
-            m_Buf.resize(m_Buf.size() + len);
-        }
+        if (len > m_Buf.max_size() - m_Pointer) ERROR_E;
+        if (m_Pointer + len > m_Buf.size()) m_Buf.resize(m_Pointer + len);
     }
 };
 
