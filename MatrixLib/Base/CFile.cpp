@@ -98,6 +98,7 @@ FileEnvironment::~FileEnvironment() {
 void CFile::StaticInit() { ReleasePackFiles(); }
 fs::path CFile::DataRoot() { return mounts().data; }
 fs::path CFile::WriteRoot() { return mounts().write; }
+bool CFile::HasEnvironment() noexcept { return activeEnvironment != nullptr; }
 void CFile::SetDataRoot(const std::wstring& directory) {
     translated([&] { mounts().data = dataRoot(native(directory)); });
 }

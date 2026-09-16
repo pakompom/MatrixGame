@@ -4,6 +4,7 @@
 // Refer to the LICENSE file included
 
 #include "MatrixLogic.hpp"
+#include "DiagnosticFile.hpp"
 #include "MatrixObject.hpp"
 #include "MatrixObjectBuilding.hpp"
 #include "MatrixRobot.hpp"
@@ -3486,7 +3487,9 @@ bool CMatrixMapLogic::IsLogicVisible(CMatrixMapStatic *ofrom, CMatrixMapStatic *
 }
 
 void CMatrixMapLogic::DumpLogic() {
-    FILE *fi;
+    auto output = Base::OpenDiagnosticFile("#DumpLogic.txt");
+    FILE* fi = output.get();
+    if (!fi) return;
 
     const char *ats[] = {"mlat_None",    "mlat_Defence", "mlat_Attack",   "mlat_Forward",
                          "mlat_Retreat", "mlat_Capture", "mlat_Intercept"};
@@ -3497,9 +3500,6 @@ void CMatrixMapLogic::DumpLogic() {
     const char *rps[] = {"ROBOT_EMPTY_PHASE",  "ROBOT_WAITING_FOR_PARAMS", "ROBOT_MOVING",           "ROBOT_FIRING",
                          "ROP_CAPTURE_MOVING", "ROP_CAPTURE_IN_POSITION",  "ROP_CAPTURE_SETTING_UP", "ROP_CAPTURING",
                         "ROBOT_GETING_LOST"};
-
-    if ((fi = fopen("#DumpLogic.txt", "w+")) == NULL)
-        return;
 
     for (int is = 0; is < m_SideCnt; is++) {
         if (m_Side[is].GetRobotsCnt() <= 0)
@@ -3592,5 +3592,4 @@ void CMatrixMapLogic::DumpLogic() {
         }
     }
 
-    fclose(fi);
 }

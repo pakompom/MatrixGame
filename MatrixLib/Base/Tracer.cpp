@@ -19,11 +19,8 @@ void writedump(const char *txt) {
     buf += txt;
     buf += "\n";
     if (buf.length() > 1000000) {
-        FILE *f = fopen("bug", "a+");
-        fwrite(txt, strlen(txt), 1, f);
-        fwrite(buf.c_str(), buf.length(), 1, f);
-        fclose(f);
-        buf.SetZeroLenNoTream();
+        Base::WriteDiagnosticFile("bug", buf, true);
+        buf.clear();
     }
 }
 #endif
@@ -31,7 +28,7 @@ void writedump(const char *txt) {
 #if defined _DEBUG || defined _TRACE
 
 #ifdef ENABLE_HISTORY
-std::uint8_t CDebugTracer::m_history[HISTORY_SIZE * sizeof(SDebugCallInfo)];
+SDebugCallInfo CDebugTracer::m_history[HISTORY_SIZE];
 int CDebugTracer::m_hist_start;
 int CDebugTracer::m_hist_end;
 #endif
@@ -135,37 +132,26 @@ int g_CheckPointNumber;
 #ifdef ENABLE_HISTORY
 
 void CDebugTracer::SaveHistory(void) throw() {
-    FILE *file;
-
-    file = fopen("debug_history.txt", "a");
-    const char *shapka = "begin history ===============================================\n";
-    fwrite(shapka, strlen(shapka), 1, file);
-
-    int i = m_hist_start;
-
-    if (i == m_hist_end) {
-        const char *e = "empty\n";
-        fwrite(e, strlen(e), 1, file);
-    }
-    else {
-        SDebugCallInfo *di = (SDebugCallInfo *)&m_history;
-        while (i != m_hist_end) {
-            auto mes = utils::format("%s:%i\n", di[i]._file, di[i]._line);
-            fwrite(mes.c_str(), mes.length(), 1, file);
-            ++i;
-            if (i >= HISTORY_SIZE) {
-                i = 0;
+    try {
+        std::string text = "begin history ===============================================\n";
+        int i = m_hist_start;
+        if (i == m_hist_end) text += "empty\n";
+        else {
+            while (i != m_hist_end) {
+                text += m_history[i]._file;
+                text += ':';
+                text += std::to_string(m_history[i]._line);
+                text += '\n';
+                i = (i + 1) % HISTORY_SIZE;
             }
+            text += "end\n";
         }
-        const char *e = "end\n";
-        fwrite(e, strlen(e), 1, file);
-    }
-
-    fclose(file);
+        Base::WriteDiagnosticFile("debug_history.txt", text, true);
+    } catch (...) { /* Preserve the original failure even if a dump cannot be built. */ }
 }
 
 void CDebugTracer::AddHistory() throw() {
-    SDebugCallInfo *di = (SDebugCallInfo *)&m_history;
+    SDebugCallInfo *di = m_history;
 
 #ifdef MSVC7
     di[m_hist_end]._file = m_src_func;
@@ -189,7 +175,7 @@ void CDebugTracer::AddHistory() throw() {
 
 #ifdef HISTORY_PATH_ONLY
 void CDebugTracer::DelLastHistory(void) throw() {
-    --m_hist_end;
+    if (m_hist_end != m_hist_start) m_hist_end = (m_hist_end + HISTORY_SIZE - 1) % HISTORY_SIZE;
 }
 #endif
 

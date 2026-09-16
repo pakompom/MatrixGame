@@ -11,6 +11,7 @@
 #include <utils.hpp>
 
 #include <chrono>
+#include "DiagnosticFile.hpp"
 
 
 
@@ -34,12 +35,7 @@ inline std::uint64_t GetCPUTakt() {
 #define ENABLE_HISTORY
 #define HISTORY_PATH_ONLY
 
-#define SLOG(n, s)                  \
-    {                               \
-        FILE *f = fopen(n, "a");    \
-        fwrite(s, strlen(s), 1, f); \
-        fclose(f);                  \
-    }
+#define SLOG(n, s) Base::WriteDiagnosticFile(n, s, true)
 
 #ifdef _DEBUG
 
@@ -129,8 +125,9 @@ extern int g_CheckPointNumber;
 #define HISTORY_SIZE 1024
 
 struct SDebugCallInfo {
-    const char *_file;
-    int _line;
+    const char *_file = nullptr;
+    int _line = 0;
+    SDebugCallInfo() = default;
     SDebugCallInfo(const char *file, int line) : _file(file), _line(line) {}
 };
 #define DEBUG_CALL_INFO SDebugCallInfo(__FILE__, __LINE__)
@@ -172,7 +169,7 @@ class CDebugTracer {
     bool m_checkpoint;
 
 #ifdef ENABLE_HISTORY
-    static uint8_t m_history[HISTORY_SIZE * sizeof(SDebugCallInfo)];
+    static SDebugCallInfo m_history[HISTORY_SIZE];
     static int m_hist_start;
     static int m_hist_end;
 #endif

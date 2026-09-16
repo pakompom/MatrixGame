@@ -4,6 +4,7 @@
 // Refer to the LICENSE file included
 
 #include "MatrixSoundManager.hpp"
+#include "DiagnosticFile.hpp"
 #include "MatrixGameDll.hpp"
 #include "MatrixMap.hpp"
 
@@ -12,7 +13,7 @@
 #include <map>
 #include <array>
 #include <vector>
-#include <fstream>
+#include <sstream>
 
 #define MAX_SOUNDS 16  // 16 mixed sound for SL_ALL
 
@@ -1172,7 +1173,7 @@ void CSound::SaveSoundLog()
 {
     DTRACE();
 
-    std::ofstream out("log_sounds.txt");
+    std::ostringstream out;
     out << "Sounds:\n";
 
     for (int i = 0; i < MAX_SOUNDS; ++i)
@@ -1188,4 +1189,5 @@ void CSound::SaveSoundLog()
                 g_RangersInterface->m_SoundGetVolume(m_AllSounds[i].id_internal),
                 g_RangersInterface->m_SoundIsPlay(m_AllSounds[i].id_internal));
     }
+    Base::WriteDiagnosticFile("log_sounds.txt", out.str());
 }

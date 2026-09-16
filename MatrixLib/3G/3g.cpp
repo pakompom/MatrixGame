@@ -18,6 +18,7 @@
 #include <utils.hpp>
 #include <fps_counter.hpp>
 #include <stupid_logger.hpp>
+#include "DiagnosticFile.hpp"
 
 #include <fstream>
 #include <chrono>
@@ -108,8 +109,7 @@ void D3DResource::Dump(D3DResType t) {
 
     // MessageBox(g_Wnd, buf.c_str(), "D3D Dump", MB_ICONINFORMATION);
 
-    std::ofstream out("debug_dump.txt");
-    out << buf;
+    Base::WriteDiagnosticFile("debug_dump.txt", buf);
 }
 #endif
 

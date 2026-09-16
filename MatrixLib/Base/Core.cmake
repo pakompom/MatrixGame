@@ -6,6 +6,7 @@ add_library(MatrixBase STATIC
     ${CMAKE_CURRENT_LIST_DIR}/CHeap.cpp
     ${CMAKE_CURRENT_LIST_DIR}/CMain.cpp
     ${CMAKE_CURRENT_LIST_DIR}/CRC32.cpp
+    ${CMAKE_CURRENT_LIST_DIR}/DiagnosticFile.cpp
     ${CMAKE_CURRENT_LIST_DIR}/CReminder.cpp
     ${CMAKE_CURRENT_LIST_DIR}/CStorage.cpp
     ${CMAKE_CURRENT_LIST_DIR}/Tracer.cpp

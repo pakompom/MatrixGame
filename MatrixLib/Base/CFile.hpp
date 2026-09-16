@@ -43,6 +43,7 @@ public:
     static void StaticInit();
     static std::filesystem::path DataRoot();
     static std::filesystem::path WriteRoot();
+    static bool HasEnvironment() noexcept;
     static void SetDataRoot(const std::wstring& directory);
     static void SetWriteRoot(const std::wstring& directory);
     static void AddPackFile(const wchar* name);

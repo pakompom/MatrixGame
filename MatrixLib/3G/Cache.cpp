@@ -7,6 +7,7 @@
 
 #include "Cache.hpp"
 #include "CFile.hpp"
+#include "DiagnosticFile.hpp"
 #include "VectorObject.hpp"
 
 #include <utils.hpp>
@@ -284,8 +285,7 @@ void CCache::Dump(void) {
 
     // MessageBox(g_Wnd, buf, "D3D Dump", MB_ICONINFORMATION);
 
-    std::ofstream out("debug_dump.txt");
-    out << buf;
+    Base::WriteDiagnosticFile("debug_dump.txt", buf);
 }
 #endif
 

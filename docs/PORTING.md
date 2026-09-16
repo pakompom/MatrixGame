@@ -59,6 +59,10 @@ Logging performs no file IO at library load. Game startup explicitly opens
 `Logs/MatrixGame.log` under the writable data directory and closes it on exit.
 Unwritable destinations, formatting errors, and stream exceptions do not escape
 into the game or host. Records use UTC and serialize concurrent writes.
+Legacy history, sound, cache, D3D, and logic dumps also use the active writable
+root. They create no output without a run's resource scope and safely tolerate
+missing/unwritable destinations. Debug history uses typed records and handles
+circular-buffer wraparound while scopes unwind.
 
 To inspect a real package without extracting or modifying it:
 
