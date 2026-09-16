@@ -124,8 +124,8 @@ namespace Base {
 
 SMemHeader *SMemHeader::first_mem_block;
 SMemHeader *SMemHeader::last_mem_block;
-uint SMemHeader::fullsize;
-uint SMemHeader::maxblocksize;
+size_t SMemHeader::fullsize;
+size_t SMemHeader::maxblocksize;
 
 void CHeap::StaticInit(void) {
     SMemHeader::first_mem_block = NULL;
@@ -169,7 +169,7 @@ void CHeap::StaticDeInit(void) {
             if (buf.length() < 65000)
             {
                 auto rec =
-                    utils::format("%i, %u : %s - %i\n",
+                    utils::format("%i, %zu : %s - %i\n",
                         SMemHeader::last_mem_block->cnt,
                         SMemHeader::last_mem_block->blocksize,
                         SMemHeader::last_mem_block->file,
@@ -196,14 +196,8 @@ void CHeap::StaticDeInit(void) {
 }
 
 void CHeap::Free(void *buf, const char *file, int line) {
-    if (!buf)
-    {
-        ERROR_S(
-            utils::format(
-                L"NULL pointer is passed to Free function at: %ls - %d",
-                utils::to_wstring(file).c_str(),
-                line));
-    }
+    if (!buf) return;
+    (void)file; (void)line;
 
 #ifdef DEAD_PTR_SPY_ENABLE
     DeadPtr::free_mem(buf);
@@ -216,40 +210,42 @@ void CHeap::Free(void *buf, const char *file, int line) {
 
 #endif
 
-void CHeap::AllocationError(int zn)
-{
-    wchar buf[256];
-    wcscpy(buf, L"NULL memory allocated on ");
+namespace {
+struct alignas(std::max_align_t) AllocationHeader { size_t size; };
+AllocationHeader* allocation(void* buffer) { return static_cast<AllocationHeader*>(buffer) - 1; }
+size_t allocationSize(size_t size) {
+    if (size > std::numeric_limits<size_t>::max() - sizeof(AllocationHeader)) throw std::bad_alloc();
+    return sizeof(AllocationHeader) + size;
+}
+}
 
-    wchar temp[64];
+void* CHeap::Alloc(size_t size) { return AllocClear(size); }
+void* CHeap::AllocClear(size_t size) {
+    auto* header = static_cast<AllocationHeader*>(std::calloc(1, allocationSize(size)));
+    if (!header) AllocationError(size);
+    header->size = size;
+    return header + 1;
+}
+void* CHeap::ReAlloc(void* buffer, size_t size) {
+    if (!size) { Free(buffer); return nullptr; }
+    if (!buffer) return Alloc(size);
+    auto* header = static_cast<AllocationHeader*>(std::realloc(allocation(buffer), allocationSize(size)));
+    if (!header) AllocationError(size);
+    header->size = size;
+    return header + 1;
+}
+void* CHeap::ReAllocClear(void* buffer, size_t size) {
+    const size_t previous = buffer ? allocation(buffer)->size : 0;
+    auto* result = static_cast<unsigned char*>(ReAlloc(buffer, size));
+    if (size > previous) std::memset(result + previous, 0, size - previous);
+    return result;
+}
+void* CHeap::AllocEx(void* buffer, size_t size) { return ReAlloc(buffer, size); }
+void* CHeap::AllocClearEx(void* buffer, size_t size) { return ReAllocClear(buffer, size); }
+void CHeap::Free(void* buffer) { if (buffer) std::free(allocation(buffer)); }
 
-    wchar *tstr = temp;
-    int tsme = 63;
-
-    int fm = 0;
-    if (zn < 0) {
-        fm = 1;
-        zn = -zn;
-    }
-
-    while (zn > 0) {
-        tsme--;
-        tstr[tsme] = wchar(zn - int(zn / 10) * 10) + wchar('0');
-        zn = zn / 10;
-    }
-    if (fm) {
-        tsme--;
-        tstr[tsme] = L'-';
-    }
-    int cnt = 63 - tsme;
-    for (int i = 0; i < cnt; i++)
-        tstr[i] = tstr[tsme + i];
-    tstr[cnt] = 0;
-
-    wcscat(buf, temp);
-    wcscat(buf, L" bytes request.");
-
-    ERROR_S(buf);
+void CHeap::AllocationError(size_t size) {
+    ERROR_S(L"Memory allocation failed: " + std::to_wstring(size) + L" bytes");
 }
 
 }  // namespace Base

@@ -13,6 +13,8 @@
 #include <cstdlib>
 #include <cstddef>
 #include <new>
+#include <algorithm>
+#include <limits>
 
 #if (defined _DEBUG) || (defined FORCE_ENABLE_MEM_SPY)
 #define MEM_SPY_ENABLE
@@ -81,24 +83,27 @@ namespace Base {
 struct alignas(std::max_align_t) SMemHeader {
     static SMemHeader *first_mem_block;
     static SMemHeader *last_mem_block;
-    static uint32_t fullsize;
-    static uint32_t maxblocksize;
+    static size_t fullsize;
+    static size_t maxblocksize;
 
     SMemHeader *prev;
     SMemHeader *next;
     const char *file;
     int line;
-    uint32_t blocksize;
+    size_t blocksize;
 
     int cnt;
 
-    static uint32_t CalcSize(uint32_t size) {
-        return size + sizeof(SMemHeader)
+    static size_t CalcSize(size_t size) {
+        constexpr size_t overhead = sizeof(SMemHeader)
 #ifdef MEM_CHECK
-               + MEM_CHECK_BOUND_SIZE + MEM_CHECK_BOUND_SIZE
+            + 2 * MEM_CHECK_BOUND_SIZE
 #endif
-                ;
+            ;
+        if (size > std::numeric_limits<size_t>::max() - overhead) throw std::bad_alloc();
+        return size + overhead;
     }
+    size_t PayloadSize() const { return blocksize - CalcSize(0); }
     static SMemHeader *CalcBegin(void *ptr) {
         return (SMemHeader *)(((uint8_t *)ptr) - sizeof(SMemHeader)
 #ifdef MEM_CHECK
@@ -108,7 +113,7 @@ struct alignas(std::max_align_t) SMemHeader {
     }
 
     void Release(void);
-    void *Init(uint32_t sz, const char *f, int l) {
+    void *Init(size_t sz, const char *f, int l) {
         LIST_ADD(this, first_mem_block, last_mem_block, prev, next);
 
         blocksize = sz;
@@ -144,15 +149,15 @@ public:
     static void StaticDeInit(void);
 #endif
 
-    static void AllocationError(int zn);
+    [[noreturn]] static void AllocationError(size_t size);
 
 #ifdef MEM_SPY_ENABLE
-    static void *Alloc(uint32_t size, const char *file, int line);
-    static void *AllocClear(uint32_t size, const char *file, int line);
-    static void *ReAlloc(void *buf, uint32_t size, const char *file, int line);
-    static void *ReAllocClear(void *buf, uint32_t size, const char *file, int line);
-    static void *AllocEx(void *buf, uint32_t size, const char *file, int line);
-    static void *AllocClearEx(void *buf, uint32_t size, const char *file, int line);
+    static void *Alloc(size_t size, const char *file, int line);
+    static void *AllocClear(size_t size, const char *file, int line);
+    static void *ReAlloc(void *buf, size_t size, const char *file, int line);
+    static void *ReAllocClear(void *buf, size_t size, const char *file, int line);
+    static void *AllocEx(void *buf, size_t size, const char *file, int line);
+    static void *AllocClearEx(void *buf, size_t size, const char *file, int line);
     static void Free(void *buf, const char *file, int line);
 #endif
 
@@ -167,120 +172,46 @@ public:
 
 #ifdef MEM_SPY_ENABLE
 
-inline void *CHeap::Alloc(uint32_t size, const char *file, int line) {
+inline void *CHeap::Alloc(size_t size, const char *file, int line) {
     DTRACE();
-    uint32_t sz = SMemHeader::CalcSize(size);
+    size_t sz = SMemHeader::CalcSize(size);
     SMemHeader *h = (SMemHeader *)Alloc(sz);
     return h->Init(sz, file, line);
 }
 
-inline void *CHeap::AllocClear(uint32_t size, const char *file, int line) {
+inline void *CHeap::AllocClear(size_t size, const char *file, int line) {
     DTRACE();
-    uint32_t sz = SMemHeader::CalcSize(size);
+    size_t sz = SMemHeader::CalcSize(size);
     SMemHeader *h = (SMemHeader *)AllocClear(sz);
     return h->Init(sz, file, line);
 }
 
-inline void *CHeap::ReAlloc(void *buf, uint32_t size, const char *file, int line) {
-    DTRACE();
-    SMemHeader *h = NULL;
-    if (buf != NULL) {
-        h = SMemHeader::CalcBegin(buf);
-        h->Release();
-    }
-    uint32_t sz = SMemHeader::CalcSize(size);
-    h = (SMemHeader *)ReAlloc(h, sz);
-    return h->Init(sz, file, line);
+inline void *CHeap::ReAlloc(void *buf, size_t size, const char *file, int line) {
+    return ReAllocClear(buf, size, file, line);
 }
 
-inline void *CHeap::ReAllocClear(void *buf, uint32_t size, const char *file, int line) {
-    DTRACE();
-    SMemHeader *h = NULL;
-    if (buf != NULL) {
-        h = SMemHeader::CalcBegin(buf);
-        h->Release();
+inline void *CHeap::ReAllocClear(void *buf, size_t size, const char *file, int line) {
+    if (!size) { Free(buf, file, line); return nullptr; }
+    // Allocate before releasing the old block. Allocation failure must leave
+    // both its contents and the debug allocation list intact.
+    void* result = AllocClear(size, file, line);
+    if (buf) {
+        const auto oldSize = SMemHeader::CalcBegin(buf)->PayloadSize();
+        std::memcpy(result, buf, std::min(size, oldSize));
+        Free(buf, file, line);
     }
-    uint32_t sz = SMemHeader::CalcSize(size);
-    h = (SMemHeader *)ReAllocClear(h, sz);
-    return h->Init(sz, file, line);
+    return result;
 }
 
-inline void *CHeap::AllocEx(void *buf, uint32_t size, const char *file, int line) {
-    DTRACE();
-    SMemHeader *h = NULL;
-    if (buf != NULL) {
-        h = SMemHeader::CalcBegin(buf);
-        h->Release();
-    }
-    uint32_t sz = SMemHeader::CalcSize(size);
-    h = (SMemHeader *)AllocEx(h, sz);
-    return h->Init(sz, file, line);
+inline void *CHeap::AllocEx(void *buf, size_t size, const char *file, int line) {
+    return ReAlloc(buf, size, file, line);
 }
 
-inline void *CHeap::AllocClearEx(void *buf, uint32_t size, const char *file, int line) {
-    DTRACE();
-    SMemHeader *h = NULL;
-    if (buf != NULL) {
-        h = SMemHeader::CalcBegin(buf);
-        h->Release();
-    }
-    uint32_t sz = SMemHeader::CalcSize(size);
-    h = (SMemHeader *)AllocClearEx(h, sz);
-    return h->Init(sz, file, line);
+inline void *CHeap::AllocClearEx(void *buf, size_t size, const char *file, int line) {
+    return ReAllocClear(buf, size, file, line);
 }
 
 #endif // MEM_SPY_ENABLE
-
-inline void *CHeap::Alloc(size_t size) {
-    void *buf = calloc(size, 1);
-    if (!buf) AllocationError(size);
-    return buf;
-}
-
-inline void *CHeap::AllocClear(size_t size) {
-    void *buf = calloc(size, 1);
-    if (!buf) AllocationError(size);
-    return buf;
-}
-
-inline void *CHeap::ReAlloc(void *buf, size_t size) {
-    buf = realloc(buf, size);
-    if (!buf) AllocationError(size);
-    return buf;
-}
-
-inline void *CHeap::ReAllocClear(void *buf, size_t size) {
-    // there is no standard way to zero-fill only newly added memory
-    // after realloc. but i guess this memory is used right after
-    // allocation, so there is no reason to clean it up.
-    buf = realloc(buf, size);
-    if (!buf) AllocationError(size);
-    return buf;
-}
-
-inline void *CHeap::AllocEx(void *buf, size_t size) {
-    if (size > 0)
-    {
-        return (buf ? ReAlloc(buf, size) : Alloc(size));
-    }
-
-    Free(buf);
-    return nullptr;
-}
-
-inline void *CHeap::AllocClearEx(void *buf, size_t size) {
-    if (size > 0)
-    {
-        return (buf ? ReAllocClear(buf, size) : AllocClear(size));
-    }
-
-    Free(buf);
-    return nullptr;
-}
-
-inline void CHeap::Free(void *buf) {
-    if (buf) free(buf);
-}
 
 }  // namespace Base
 
