@@ -7,6 +7,7 @@
 #include "Texture.hpp"
 #include "3g.hpp"
 #include "Helper.hpp"
+#include "FrameClock.hpp"
 #include "../../MatrixGame/src/MatrixSampleStateManager.hpp"
 
 #include "CBlockPar.hpp"
@@ -439,9 +440,7 @@ bool processInput(UINT message, WPARAM wParam, LPARAM lParam);
 
 int L3GRun()
 {
-    using clock = std::chrono::high_resolution_clock;
-
-    constexpr auto to_milliseconds = [](auto dur) { return std::chrono::duration_cast<std::chrono::milliseconds>(dur); };
+    Matrix::Runtime::FrameClock frameClock;
 
     // int smooth[SMOOTH_COUNT];
     // int smooths = SMOOTH_COUNT * 10;
@@ -452,7 +451,6 @@ int L3GRun()
     fps_counter<100> fps;
     MSG msg;
 
-    auto prev_takt = clock::now();
 
     while (true)
     {
@@ -465,22 +463,14 @@ int L3GRun()
             break;
         }
 
-        if (!FLAG(g_Flags, GFLAG_APPACTIVE) || !g_FormCur)
-        {
-            std::this_thread::yield();
+        const bool active = FLAG(g_Flags, GFLAG_APPACTIVE) && g_FormCur;
+        const int delta = frameClock.step(Matrix::Runtime::FrameClock::Clock::now(), active,
+                                           FLAG(g_Flags, GFLAG_4SPEED));
+        if (!active) {
+            // Wake when the next host/window message arrives instead of spinning.
+            MsgWaitForMultipleObjectsEx(0, nullptr, 16, QS_ALLINPUT, MWMO_INPUTAVAILABLE);
             continue;
         }
-
-        auto cur_takt = clock::now();
-        auto delta_time = (cur_takt - prev_takt);
-        prev_takt = cur_takt;
-
-        if (FLAG(g_Flags, GFLAG_4SPEED))
-        {
-            delta_time *= 4;
-        }
-
-        int delta = std::min(100LL, to_milliseconds(delta_time).count());
 
         // TODO: bring smoothness back?
         // smooths -= smooth[smp];

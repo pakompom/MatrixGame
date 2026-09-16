@@ -126,6 +126,17 @@ on macOS/Linux. Game code uses native `std::wstring` internally and must convert
 at the boundary on POSIX. No STL object or exception may cross the host interface.
 The library does not install process-wide exception handlers in its host.
 
+The production `Run` entry uses a tested boundary that rejects reentrant runs,
+contains C++ exceptions, and executes cleanup on failure. It preserves the
+existing `+100` error-result convention. Host callbacks must not throw across
+their own ABI boundary. The D3D9 capability probe uses a temporary object and
+does not overwrite graphics objects borrowed from the host.
+
+The form registry and frame clock compile independently of rendering. Failed
+form transitions do not leave an active dangling pointer. The monotonic frame
+clock retains fractional milliseconds, drops paused time, and keeps the original
+100 ms maximum step and four-times-speed mode.
+
 `MatrixHostAbiFixture` is a separately named test plugin, not a game library. Its
 host test loads/unloads the module, resolves the real entry-point name, invokes
 the function table, and checks UTF-16 plus callbacks carrying high pointer bits.

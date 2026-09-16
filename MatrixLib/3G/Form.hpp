@@ -43,7 +43,9 @@ public:
     static void StaticInit(void);
 
     CForm(void);
-    ~CForm();
+    virtual ~CForm();
+    CForm(const CForm&) = delete;
+    CForm& operator=(const CForm&) = delete;
 
     virtual void Enter(void) = 0;
     virtual void Leave(void) = 0;

@@ -33,6 +33,13 @@ int main(int argc, char** argv) {
         CHECK(api->m_Run(reinterpret_cast<RobotInstance>(token), reinterpret_cast<RobotWindow>(token + 1),
             map.data(), &settings, nullptr, nullptr, nullptr, nullptr, nullptr, &state) == 3);
         CHECK(state.m_Time == 123 && released && progress == .5f);
+        settings.m_FSAASamples = -1; released = false;
+        CHECK(api->m_Run(reinterpret_cast<RobotInstance>(token), reinterpret_cast<RobotWindow>(token + 1),
+            map.data(), &settings, nullptr, nullptr, nullptr, nullptr, nullptr, &state) == 100);
+        CHECK(released); // internal exception was contained and its host resource released
+        settings.m_FSAASamples = 0;
+        CHECK(api->m_Run(reinterpret_cast<RobotInstance>(token), reinterpret_cast<RobotWindow>(token + 1),
+            map.data(), &settings, nullptr, nullptr, nullptr, nullptr, nullptr, &state) == 3);
         api->m_Deinit();
     }
 }

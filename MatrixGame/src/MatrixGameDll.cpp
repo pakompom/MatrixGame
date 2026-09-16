@@ -7,6 +7,10 @@
 #include "MatrixFormGame.hpp"
 #include "MatrixGame.h"
 #include "3g.hpp"
+#include "RunGate.hpp"
+#include "input.hpp"
+#include <optional>
+#include <memory>
 
 #include <time.h>
 #include <windows.h>
@@ -23,54 +27,38 @@ void __stdcall Deinit() {
     g_RangersInterface = NULL;
 }
 
-int __stdcall Support() {
-    // g_D3D = Direct3DCreate9(D3D_SDK_VERSION);
-    g_D3D = Direct3DCreate9(31);
-
-    if (g_D3D == NULL)
-        return SUPE_DIRECTX;
-
-    D3DCAPS9 caps;
-    if (D3D_OK != g_D3D->GetDeviceCaps(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, &caps)) {
-        g_D3D->Release();
-        g_D3D = NULL;
-        return SUPE_DIRECTX;
-    }
-
-    if (caps.MaxSimultaneousTextures < 2)
+int __stdcall Support() noexcept {
+    // A capability probe must not overwrite a graphics object lent by the host.
+    const auto release = [](IDirect3D9* object) { object->Release(); };
+    std::unique_ptr<IDirect3D9, decltype(release)> probe(Direct3DCreate9(31), release);
+    if (!probe) return SUPE_DIRECTX;
+    D3DCAPS9 caps{};
+    if (D3D_OK != probe->GetDeviceCaps(D3DADAPTER_DEFAULT, D3DDEVTYPE_HAL, &caps)) return SUPE_DIRECTX;
+    if (caps.MaxSimultaneousTextures < 2 || caps.MaxTextureWidth < 2048 || caps.MaxTextureHeight < 2048)
         return SUPE_VIDEOHARDWARE;
-
-    if (caps.MaxTextureWidth < 2048)
-        return SUPE_VIDEOHARDWARE;
-    if (caps.MaxTextureHeight < 2048)
-        return SUPE_VIDEOHARDWARE;
-
-    if (caps.MaxStreams == 0)
-        return SUPE_VIDEODRIVER;
-    g_D3D->Release();
-    g_D3D = NULL;
-    return SUPE_OK;
+    return caps.MaxStreams ? SUPE_OK : SUPE_VIDEODRIVER;
 }
 
 int __stdcall Run(HINSTANCE hinst, HWND hwnd, wchar *map, SRobotsSettings *settings, wchar *lang, wchar *txt_start,
-                  wchar *txt_win, wchar *txt_loss, wchar *planet, SRobotGameState *rgs) {
-    uint32_t seed = (unsigned)time(nullptr);
-
-    CGame::Init(hinst, hwnd, map, seed, settings, lang, txt_start, txt_win, txt_loss, planet);
-    
-    CFormMatrixGame formgame;
-
-    CGame::RunGameLoop(&formgame);
-
-    CGame::SaveResult(rgs);
-    CGame::SafeFree();
-
-    ClipCursor(nullptr);
-
-    if (FLAG(g_Flags, GFLAG_EXITLOOP))
-        return g_ExitState;
-    else
-        return 0;
+                  wchar *txt_win, wchar *txt_loss, wchar *planet, SRobotGameState *rgs) noexcept {
+    static Matrix::Runtime::RunGate gate;
+    if (!rgs) return 100;
+    std::optional<CFormMatrixGame> form;
+    return gate.invoke([&] {
+        *rgs = {};
+        g_ExitState = 0;
+        const uint32_t seed = static_cast<uint32_t>(time(nullptr));
+        CGame::Init(hinst, hwnd, map, seed, settings, lang, txt_start, txt_win, txt_loss, planet);
+        form.emplace();
+        CGame::RunGameLoop(&*form);
+        CGame::SaveResult(rgs);
+        return FLAG(g_Flags, GFLAG_EXITLOOP) ? g_ExitState : 0;
+    }, [&] {
+        CGame::SafeFree();
+        form.reset();
+        Input::clear();
+        ClipCursor(nullptr);
+    });
 }
 
 MATRIXGAMEDLL_API SMGDRobotInterface *__cdecl GetRobotInterface(void) {

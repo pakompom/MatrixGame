@@ -5,7 +5,6 @@ set(3G_SOURCES
     3G/Cache.cpp
     3G/CBillboard.cpp
     3G/DeviceState.cpp
-    3G/Form.cpp
     3G/Helper.cpp
     3G/Math3D.cpp
     3G/ShadowProj.cpp
@@ -103,6 +102,7 @@ target_link_libraries(
         LIBPNG
         MatrixBitmap
         MatrixInput
+        MatrixRuntime
         ${DIRECTX9_LIBRARIES}
 )
 

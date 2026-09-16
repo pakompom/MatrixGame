@@ -778,7 +778,7 @@ void CGame::SafeFree() {
     }
 
     try {
-        g_Cache->Clear();
+        if (g_Cache) g_Cache->Clear();
     }
     catch (...) {
     }
