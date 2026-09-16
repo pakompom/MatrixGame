@@ -3,6 +3,7 @@
 #include "RunGate.hpp"
 #include "HostSoundBackend.hpp"
 #include "VoicePool.hpp"
+#include "random.hpp"
 #include <optional>
 #include <stdexcept>
 #include <MatrixPlatform/Text.hpp>
@@ -20,6 +21,8 @@ int MATRIX_CALL run(RobotInstance instance, RobotWindow window, RobotChar* map, 
     return gate.invoke([&] {
         // Validate the actual function-table ABI, including high pointer bits.
         if (!callbacks || !settings || !state || !map) return 101;
+        MatrixRandom::seed(1);
+        if (MatrixRandom::Rnd() != 41) return 105;
         if (reinterpret_cast<std::uintptr_t>(instance) != settings->FDirect3D ||
             reinterpret_cast<std::uintptr_t>(window) != settings->FD3DDevice) return 102;
         std::u16string units;

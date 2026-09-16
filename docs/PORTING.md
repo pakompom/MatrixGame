@@ -172,6 +172,15 @@ bindings. Native tests cover both sound policy and calls through a loaded dylib.
 There is no standalone native audio-device backend yet; those tests are not an
 audible playback test.
 
+The game random stream is also owned by the library. It implements the original
+MSVC CRT integer recurrence explicitly, so a seed produces the same integer
+sequence on each platform and never reseeds or consumes the host's libc state.
+Float helpers normalize against the generator's actual 32767 maximum, fixing
+the old 31-bit divisor. The reference is the [Microsoft UCRT implementation](https://github.com/huangqinjin/ucrt/blob/master/stdlib/rand.cpp)
+and [documented output range](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/rand?view=msvc-170).
+This fixes a source of platform differences; it does not establish deterministic
+whole-game simulation across platforms.
+
 ## Host ABI
 
 `MatrixGame/src/MatrixGameDll.hpp` retains `GetRobotInterface` and the original

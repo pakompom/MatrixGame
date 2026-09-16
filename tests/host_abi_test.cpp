@@ -2,6 +2,7 @@
 #include "MatrixGameDll.hpp"
 #include <MatrixPlatform/SharedLibrary.hpp>
 #include <MatrixPlatform/File.hpp>
+#include <cstdlib>
 
 namespace {
 constexpr std::uintptr_t token = sizeof(void*) == 8 ? std::uintptr_t{0x12345678} << (sizeof(void*) == 8 ? 32 : 0) : 0x12345678;
@@ -42,10 +43,14 @@ int main(int argc, char** argv) {
         for (auto c : std::u16string(u"Карта \U0001f916")) map.push_back(static_cast<RobotChar>(c));
         SRobotGameState state{};
         released = false; progress = 0;
+        std::srand(1729);
+        const auto hostNext = std::rand();
+        std::srand(1729);
         CHECK(api->m_Run(reinterpret_cast<RobotInstance>(token), reinterpret_cast<RobotWindow>(token + 1),
             map.data(), &settings, nullptr, nullptr, nullptr, nullptr, nullptr, &state) == 3);
         CHECK(state.m_Time == 123 && released && progress == .5f);
         CHECK(started && soundVolume == .75f && soundPan == -.25f);
+        CHECK(std::rand() == hostNext);
         settings.m_FSAASamples = -1; released = false;
         CHECK(api->m_Run(reinterpret_cast<RobotInstance>(token), reinterpret_cast<RobotWindow>(token + 1),
             map.data(), &settings, nullptr, nullptr, nullptr, nullptr, nullptr, &state) == 100);
