@@ -5,8 +5,6 @@
 
 #include "CMain.hpp"
 
-#include "CFile.hpp"
-
 #include "CReminder.hpp"
 #include "Tracer.hpp"
 
@@ -116,8 +114,6 @@ void CMain::DCS_Reincarnation(void) const {
 #endif
 
 void CMain::BaseInit(void) {
-    CFile::StaticInit();
-
 #ifndef MAXEXP_EXPORTS
     SRemindCore::StaticInit();
 #endif

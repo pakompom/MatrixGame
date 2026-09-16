@@ -28,6 +28,8 @@
 #include <fstream>
 #include <iostream>
 #include <filesystem>
+#include <optional>
+#include <memory>
 
 ////////////////////////////////////////////////////////////////////////////////
 #include <stupid_logger.hpp>
@@ -65,36 +67,34 @@ public:
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE, LPTSTR, int)
 {
     openGameLog();
-    const wchar *cmd = GetCommandLineW();
-
     lgr.info("===== Started as EXE =====");
-
-    int numarg;
-    wchar **args = CommandLineToArgvW(cmd, &numarg);
-    wchar *map = nullptr;
-
-    std::filesystem::path app_path{args[0]};
-
-    lgr.info(utils::from_wstring(app_path.native()));
-    std::filesystem::current_path(app_path.parent_path());
-
-    if (numarg > 1) {
-        map = args[1];
-    }
-
+    std::optional<Base::FileEnvironment> files;
+    std::optional<CFormMatrixGame> formgame;
     try {
+        int numarg = 0;
+        wchar** args = CommandLineToArgvW(GetCommandLineW(), &numarg);
+        const auto freeArgs = [](wchar** value) { LocalFree(value); };
+        const std::unique_ptr<wchar*, decltype(freeArgs)> argsOwner(args, freeArgs);
+        if (!args || numarg == 0) throw std::runtime_error("Cannot read game command line");
+        const auto appPath = std::filesystem::absolute(args[0]);
+        const wchar* map = numarg > 1 ? args[1] : nullptr;
+        const auto output = Matrix::IO::userDirectories("SpaceRangersHD").data;
+        std::filesystem::create_directories(output);
+        const std::filesystem::path packages[]{"DATA/robots.pkg"};
+        files.emplace(appPath.parent_path(), output, packages);
+
         uint32_t seed = (unsigned)time(nullptr);
         CGame::Init(hInstance, nullptr, map, seed);
 
-        CFormMatrixGame *formgame = HNew(NULL) CFormMatrixGame();
-        FormChange(formgame);
+        formgame.emplace();
+        FormChange(&*formgame);
 
         TimerResolution timerResolution;
 
         if (map)
         {
             {
-                std::ofstream out("calcvis.log", std::ios::app);
+                std::ofstream out(output / "calcvis.log", std::ios::app);
                 std::string name = utils::from_wstring(g_MatrixMap->MapName());
                 out << name << " ...";
             }
@@ -102,7 +102,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE, LPTSTR, int)
             g_MatrixMap->CalcVis();
 
             {
-                std::ofstream out("calcvis.log", std::ios::app);
+                std::ofstream out(output / "calcvis.log", std::ios::app);
                 out << "done\n";
             }
         }
@@ -111,18 +111,6 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE, LPTSTR, int)
             L3GRun();
         }
 
-        timerResolution.release();
-
-        CGame::Deinit();
-
-        FormChange(NULL);
-        HDelete(CFormMatrixGame, formgame, NULL);
-
-        g_Cache->Clear();
-        L3GDeinit();
-        CacheDeinit();
-
-        CMain::BaseDeInit();
     }
     catch (const CException& ex)
     {
@@ -130,12 +118,6 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE, LPTSTR, int)
 #ifdef ENABLE_HISTORY
         CDebugTracer::SaveHistory();
 #endif
-        if (g_Cache)
-        {
-            g_Cache->Clear();
-        }
-        L3GDeinit();
-
         lgr.fatal(utils::from_wstring(ex.Info()));
         MessageBox(NULL, utils::from_wstring(ex.Info()).c_str(), "Exception:", MB_OK);
     }
@@ -152,9 +134,10 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE, LPTSTR, int)
         MessageBox(NULL, "Unknown bug :(", "Exception:", MB_OK);
     }
 
+    CGame::SafeFree();
+    formgame.reset();
+    files.reset();
     ClipCursor(NULL);
-
-    lgr.close();
 
     return 1;
 }
@@ -208,9 +191,6 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
     DTRACE();
 
     g_MatrixHeap = HNew(NULL) CHeap;
-
-    CFile::AddPackFile(L"DATA\\robots.pkg");
-    CFile::OpenPackFiles();
 
     CLoadProgress lp;
     g_LoadProgress = &lp;
@@ -752,8 +732,6 @@ void CGame::Deinit(void) {
     }
 
     CInstDraw::ClearAll();
-
-    CFile::ReleasePackFiles();
 
     if (g_MatrixHeap) {
         HDelete(CHeap, g_MatrixHeap, NULL);

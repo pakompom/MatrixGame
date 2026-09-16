@@ -18,6 +18,20 @@ assets must not be committed or modified by tests. zlib and libpng development
 packages are required. Windows builders can fetch pinned source releases with
 `MATRIXGAME_FETCH_DEPS=ON` (the Windows default).
 
+On the tested macOS system, Apple Clang 21's ASan fails to unregister globals
+when a dylib unloads, then reports an ODR violation on reloading it. A two-line
+plugin containing one integer reproduces this independently of the game.
+Upstream LLVM 23 passes the same test. To run the complete sanitizer suite using
+Homebrew LLVM, without replacing the default build:
+
+```
+cmake --preset native-sanitize -B build/native-sanitize-llvm -DCMAKE_OSX_SYSROOT=macosx -DCMAKE_C_COMPILER="$(brew --prefix llvm)/bin/clang" -DCMAKE_CXX_COMPILER="$(brew --prefix llvm)/bin/clang++"
+cmake --build build/native-sanitize-llvm
+ctest --test-dir build/native-sanitize-llvm --output-on-failure
+```
+
+ODR checks remain enabled. This compiler issue does not affect Release loading.
+
 The game-facing `CFile` now uses the native file layer and the portable package
 reader on every platform. `CFile::SetDataRoot` and `SetWriteRoot` separate installed
 resources from writable output without changing the host's working directory.
@@ -31,6 +45,10 @@ on destruction, including exception unwinding. It does not create directories.
 The legacy `CFile` context is confined to the game thread; this is lifetime
 isolation, not support for concurrent game instances. The configuration and
 window harnesses use the same scope and leave the caller's roots unchanged.
+Both Windows entry paths now own that scope too: the executable resolves assets
+beside itself; the legacy DLL captures its host's current directory on each run.
+Neither changes the process directory. Relative output goes to the writable
+user data directory, while existing absolute cache/screenshot paths still work.
 
 Writable game directories resolve without changing the host's working directory.
 macOS uses `~/Library/Application Support/SpaceRangersHD` and
@@ -161,6 +179,17 @@ host test loads/unloads the module, resolves the real entry-point name, invokes
 the function table, and checks UTF-16 plus callbacks carrying high pointer bits.
 The playable macOS/Linux engine is still pending; this test does not claim to run
 a battle or provide a renderer.
+
+`MatrixResourceFixture` additionally exercises actual package/config startup in
+a loaded module. Its host starts in an unrelated empty directory, retries after
+failures at several startup stages, and loads/unloads the module twice. Optional
+real-data validation uses the same test executable:
+
+```
+build/native-release/tests/MatrixResourceHostTest build/native-release/tests/libMatrixResourceFixture.dylib /path/to/game
+```
+
+Internal C++ symbols use hidden visibility; entry points export explicitly.
 
 Windows retains the original game build by default, including the
 `MATRIXGAME_BUILD_DLL` option and native D3D9. The `native-*` presets explicitly

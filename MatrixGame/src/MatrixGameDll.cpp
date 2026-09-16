@@ -9,6 +9,8 @@
 #include "3g.hpp"
 #include "RunGate.hpp"
 #include "input.hpp"
+#include "CFile.hpp"
+#include <MatrixPlatform/Paths.hpp>
 #include <optional>
 #include <memory>
 
@@ -43,10 +45,17 @@ int __stdcall Run(HINSTANCE hinst, HWND hwnd, wchar *map, SRobotsSettings *setti
                   wchar *txt_win, wchar *txt_loss, wchar *planet, SRobotGameState *rgs) noexcept {
     static Matrix::Runtime::RunGate gate;
     if (!rgs) return 100;
+    std::optional<Base::FileEnvironment> files;
     std::optional<CFormMatrixGame> form;
     return gate.invoke([&] {
         *rgs = {};
         g_ExitState = 0;
+        // The legacy host supplies resources relative to its current directory.
+        // Capture that location per run without changing the host's directory.
+        const auto output = Matrix::IO::userDirectories("SpaceRangersHD").data;
+        std::filesystem::create_directories(output);
+        const std::filesystem::path packages[]{"DATA/robots.pkg"};
+        files.emplace(std::filesystem::current_path(), output, packages);
         const uint32_t seed = static_cast<uint32_t>(time(nullptr));
         CGame::Init(hinst, hwnd, map, seed, settings, lang, txt_start, txt_win, txt_loss, planet);
         form.emplace();
@@ -56,6 +65,7 @@ int __stdcall Run(HINSTANCE hinst, HWND hwnd, wchar *map, SRobotsSettings *setti
     }, [&] {
         CGame::SafeFree();
         form.reset();
+        files.reset();
         Input::clear();
         ClipCursor(nullptr);
     });

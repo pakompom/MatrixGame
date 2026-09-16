@@ -1,4 +1,12 @@
 cmake_minimum_required(VERSION 3.24)
+# Keep compiler and dependency discovery on the same SDK. In particular,
+# Homebrew Clang may otherwise default to CommandLineTools while FindZLIB uses
+# Xcode, putting a second SDK's C headers ahead of libc++'s wrapper headers.
+# Explicit SDK/environment/toolchain selections remain the caller's choice.
+if(CMAKE_HOST_APPLE AND NOT DEFINED CMAKE_OSX_SYSROOT AND NOT DEFINED ENV{SDKROOT}
+   AND NOT CMAKE_TOOLCHAIN_FILE AND (NOT CMAKE_SYSTEM_NAME OR CMAKE_SYSTEM_NAME STREQUAL "Darwin"))
+    set(CMAKE_OSX_SYSROOT macosx CACHE STRING "macOS SDK")
+endif()
 project(MatrixGame VERSION 0.1.0 LANGUAGES C CXX)
 
 include(CTest)
@@ -9,6 +17,8 @@ set(CMAKE_CXX_STANDARD 20)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_CXX_EXTENSIONS OFF)
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_CXX_VISIBILITY_PRESET hidden)
+set(CMAKE_VISIBILITY_INLINES_HIDDEN YES)
 set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
 option(MATRIXGAME_BUILD_ENGINE "Build the game (currently requires Windows and D3D9)" ${WIN32})

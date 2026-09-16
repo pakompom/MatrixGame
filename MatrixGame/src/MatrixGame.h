@@ -46,7 +46,8 @@ public:
     /**
      * @brief Initializes the game engine.
      *
-     * Initializes statics, loads .pkg and .dat files, initializes 3D rendering engine,
+     * Requires the caller to hold a FileEnvironment with the game's packages.
+     * Initializes statics, loads .dat files, initializes 3D rendering engine,
      * initializes rendering pipeline, loads map, applies video settings, loads interface.
      *
      * BUILD_EXE environment variable determines whether to initialize as a standalone executable or as DLL.
