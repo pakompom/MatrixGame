@@ -187,7 +187,8 @@ typedef unsigned int uint;
     }
 
 // portable debugbreak definition
-#ifdef _MSC_VER
+#ifdef _WIN32
+#include <intrin.h>
 #define debugbreak __debugbreak
 #else
 static inline void debugbreak(void) {

@@ -136,7 +136,7 @@ void CStorageRecordItem::Save(CBuf& out, bool compression) {
     auto bytes = buffer_->Encode();
     if (compression) bytes = compress(view(bytes));
     out.WStr(name_);
-    out.Add<std::uint32_t>(type_ | (compression ? ST_COMPRESSED : 0));
+    out.Add<std::uint32_t>(type_ | (compression ? std::uint32_t(ST_COMPRESSED) : 0u));
     out.Add<std::uint32_t>(static_cast<std::uint32_t>(bytes.Len()));
     out.Add(bytes.Get(), bytes.Len());
 }
