@@ -40,6 +40,20 @@ CMatrixMapLogic *g_MatrixMap;
 CRenderPipeline *g_Render;
 CLoadProgress *g_LoadProgress;
 
+namespace {
+class TimerResolution {
+    bool acquired_ = timeBeginPeriod(1) == TIMERR_NOERROR;
+public:
+    TimerResolution() = default;
+    TimerResolution(const TimerResolution&) = delete;
+    TimerResolution& operator=(const TimerResolution&) = delete;
+    ~TimerResolution() { release(); }
+    void release() noexcept {
+        if (acquired_) { timeEndPeriod(1); acquired_ = false; }
+    }
+};
+}
+
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE, LPTSTR, int)
 {
     const wchar *cmd = GetCommandLineW();
@@ -66,7 +80,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE, LPTSTR, int)
         CFormMatrixGame *formgame = HNew(NULL) CFormMatrixGame();
         FormChange(formgame);
 
-        timeBeginPeriod(1);
+        TimerResolution timerResolution;
 
         if (map)
         {
@@ -88,7 +102,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE, LPTSTR, int)
             L3GRun();
         }
 
-        timeEndPeriod(1);
+        timerResolution.release();
 
         CGame::Deinit();
 
@@ -740,7 +754,7 @@ void CGame::RunGameLoop(CFormMatrixGame *formgame) {
         g_ExitState = 0;
         FormChange(formgame);
 
-        timeBeginPeriod(1);
+        TimerResolution timerResolution;
 
         SETFLAG(g_Flags, GFLAG_APPACTIVE);
         RESETFLAG(g_Flags, GFLAG_EXITLOOP);
@@ -764,8 +778,6 @@ void CGame::SaveResult(SRobotGameState *state) {
 
 void CGame::SafeFree() {
     try {
-        timeEndPeriod(1);
-
         Deinit();
     }
     catch (...) {

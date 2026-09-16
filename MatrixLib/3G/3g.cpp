@@ -4,6 +4,7 @@
 // Refer to the LICENSE file included
 
 #include "../../MatrixGame/src/input.hpp"
+#include "../../MatrixGame/src/MatrixGameDll.hpp"
 #include "Texture.hpp"
 #include "3g.hpp"
 #include "Helper.hpp"
@@ -70,7 +71,7 @@ STextureStageOp g_AlphaOp[8] = {
 static D3DGAMMARAMP g_StoreRamp0;
 static D3DGAMMARAMP g_StoreRamp1;
 
-LRESULT CALLBACK L3G_WndProc(HWND, UINT, WPARAM, LPARAM);
+LRESULT CALLBACK L3G_WndProc(HWND, UINT, WPARAM, LPARAM) noexcept;
 
 #ifdef _DEBUG
 #include "D3DControl.hpp"
@@ -584,7 +585,7 @@ bool processInput(UINT message, WPARAM wParam, LPARAM lParam)
  *
  * Called either by DispatchMessage() or by other means.
  */
-LRESULT CALLBACK L3G_WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
+static LRESULT processWindowMessage(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam)
 {
     switch (message)
     {
@@ -651,6 +652,18 @@ LRESULT CALLBACK L3G_WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
     if (g_WndExtern && g_WndOldProg)
         return CallWindowProc(g_WndOldProg, hWnd, message, wParam, lParam);
     return DefWindowProc(hWnd, message, wParam, lParam);
+}
+
+LRESULT CALLBACK L3G_WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lParam) noexcept {
+    try { return processWindowMessage(hWnd, message, wParam, lParam); }
+    catch (...) {
+        // The OS callback is an ABI boundary too. End this battle through its
+        // normal loop/cleanup path rather than unwinding through user32.
+        Input::clear();
+        SETFLAG(g_Flags, GFLAG_EXITLOOP);
+        g_ExitState = 100;
+        return 0;
+    }
 }
 
 ////////////////////////////////////////////////////////////////////////////////
