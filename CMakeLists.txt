@@ -1,101 +1,48 @@
-cmake_minimum_required(VERSION 3.5)
+cmake_minimum_required(VERSION 3.24)
+project(MatrixGame VERSION 0.1.0 LANGUAGES C CXX)
 
-set(CMAKE_CXX_STANDARD 20)
-set(CMAKE_CONFIGURATION_TYPES Release Debug)
-
-project(MatrixGame)
-
-if(NOT CMAKE_BUILD_TYPE)
-    set(CMAKE_BUILD_TYPE Release)
-endif()
-
+include(CTest)
+include(GNUInstallDirs)
 list(APPEND CMAKE_MODULE_PATH "${CMAKE_CURRENT_SOURCE_DIR}/cmake")
 
-option(MATRIXGAME_BUILD_DLL "Build dll instead of exe" TRUE)
-option(MATRIXGAME_CHEATS "Enable cheats" TRUE)
+set(CMAKE_CXX_STANDARD 20)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
+set(CMAKE_EXPORT_COMPILE_COMMANDS ON)
 
-find_package(DIRECTX9 REQUIRED)
+option(MATRIXGAME_BUILD_ENGINE "Build the game (currently requires Windows and D3D9)" ${WIN32})
+option(MATRIXGAME_BUILD_DLL "Build the game as a host-loadable shared library" ON)
+option(MATRIXGAME_CHEATS "Enable game developer cheats" ON)
+option(MATRIXGAME_SANITIZERS "Enable address and undefined-behavior sanitizers" OFF)
+set(MATRIXGAME_ASSET_ROOT "" CACHE PATH "Read-only Space Rangers game directory for integration tests")
+
+add_library(MatrixBuildOptions INTERFACE)
+target_compile_features(MatrixBuildOptions INTERFACE cxx_std_20)
 if(MSVC)
-    if(NOT DIRECTX9_FOUND)
-        message(FATAL_ERROR "Could not find DirectX SDK")
-    endif()
-    include_directories(AFTER ${DIRECTX9_INCLUDE_DIRS})
-endif()
-
-include(ThirdParty/CMakeLists.txt)
-
-list(APPEND COMPILE_DEFINITIONS MATRIXGAME_EXPORTS $<$<CONFIG:Release>:ASSERT_OFF>)
-
-if(MSVC)
-    set(COMPILE_OPTIONS
-        $<$<CONFIG:Release>:/Zi /W3 /O2 /Ob2 /Oi /Ot /Oy /GF /EHsc /GS- /Gy->
-        $<$<CONFIG:Debug>:/Zi /W3 /Od /GF /Gm- /RTCc /RTC1>
-    )
-    set(LINK_OPTIONS
-        /SUBSYSTEM:WINDOWS /DYNAMICBASE:NO /MACHINE:X86
-        $<$<CONFIG:Release>:/INCREMENTAL:NO /OPT:REF /OPT:ICF>
-        $<$<CONFIG:Debug>:/INCREMENTAL /DEBUG>
-    )
-
-    list(APPEND COMPILE_DEFINITIONS $<$<CONFIG:Release>:_CRT_SECURE_NO_WARNINGS> _AFX_NO_DEBUG_CRT NOMINMAX)
-
-    # TODO: <codecvt> is deprecated since C++17. in future we should
-    # use std::string everywhere and not cast string <-> wstring.
-    # till then - here is a hotfix to suppress warnings
-    list(APPEND COMPILE_DEFINITIONS _SILENCE_CXX17_CODECVT_HEADER_DEPRECATION_WARNING)
+    target_compile_options(MatrixBuildOptions INTERFACE /W4 /utf-8)
+    target_compile_definitions(MatrixBuildOptions INTERFACE NOMINMAX WIN32_LEAN_AND_MEAN)
 else()
-    list(APPEND COMPILE_DEFINITIONS $<$<CONFIG:Debug>:_DEBUG>)
-
-    # All the warnings below are potential bugs.
-    # -Wno-... options should be fixed and removed.
-    list(APPEND COMPILE_OPTIONS
-        $<$<CONFIG:Release>:-Os>
-        -ftrivial-auto-var-init=zero
-
-        -Wall
-        -Wextra
-        -Wpedantic
-        -Werror
-
-        -Wno-unknown-pragmas
-        -Wno-reorder
-        -Wno-sign-compare
-        -Wno-unused-function
-        -Wno-unused-variable
-        -Wno-class-memaccess
-        -Wno-parentheses
-        -Wno-switch
-        -Wno-strict-aliasing
-        -Wno-empty-body
-        -Wno-pedantic
-        -Wno-uninitialized
-    )
-
-    set(LINK_OPTIONS
-        $<$<CONFIG:Release>:-static -s>
-    )
+    target_compile_options(MatrixBuildOptions INTERFACE -Wall -Wextra -Wpedantic)
+endif()
+if(MATRIXGAME_SANITIZERS)
+    if(MSVC)
+        message(FATAL_ERROR "MATRIXGAME_SANITIZERS currently requires Clang or GCC")
+    endif()
+    target_compile_options(MatrixBuildOptions INTERFACE -fsanitize=address,undefined -fno-omit-frame-pointer)
+    target_link_options(MatrixBuildOptions INTERFACE -fsanitize=address,undefined)
 endif()
 
-add_subdirectory(MatrixLib)
-add_subdirectory(MatrixGame)
+add_subdirectory(MatrixLib/Platform)
+if(BUILD_TESTING)
+    add_subdirectory(tests)
+endif()
 
-install(
-    TARGETS MatrixGame
-    CONFIGURATIONS Release
-    RUNTIME DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/bin
-    LIBRARY DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/bin
-)
-install(
-    TARGETS MatrixGame
-    CONFIGURATIONS Debug
-    RUNTIME DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/bin/Debug
-    LIBRARY DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/bin/Debug
-)
-
-if(MSVC)
-    install(
-        FILES $<TARGET_PDB_FILE:MatrixGame>
-        CONFIGURATIONS Debug
-        DESTINATION ${CMAKE_CURRENT_SOURCE_DIR}/bin/Debug
-    )
+if(MATRIXGAME_BUILD_ENGINE)
+    if(NOT WIN32)
+        message(FATAL_ERROR "The game renderer is not portable yet. Build the foundations with MATRIXGAME_BUILD_ENGINE=OFF.")
+    endif()
+    include(cmake/WindowsGame.cmake)
+else()
+    message(STATUS "Building portable foundations and tests; the playable game is not built")
 endif()

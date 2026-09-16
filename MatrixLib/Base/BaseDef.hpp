@@ -5,6 +5,9 @@
 
 #pragma once
 
+#include <cstdint>
+#include <csignal>
+
 #ifdef BASE_DLL
 #ifdef BASE_EXPORTS
 #define BASE_API __declspec(dllexport)
@@ -17,13 +20,15 @@
 
 //////////////////////////
 using wchar = wchar_t;
-using dword = unsigned long;
+using dword = std::uint32_t;
 //////////////////////////
 
 #define IS_UNICODE() true
 
+#ifdef _MSC_VER
 #pragma warning (disable : 4201)
 #pragma warning (disable : 4238)
+#endif
 
 namespace Base {
 
@@ -91,7 +96,7 @@ using namespace Base; // TODO: this namespace is not needed, remove it
 typedef wchar_t wchar;
 typedef unsigned char byte;
 typedef unsigned short word;
-typedef unsigned long dword;
+typedef std::uint32_t dword;
 typedef unsigned long long int64;
 typedef unsigned int uint;
 
@@ -181,6 +186,6 @@ typedef unsigned int uint;
 #define debugbreak __debugbreak
 #else
 static inline void debugbreak(void) {
-    asm volatile("int $0x03");
+    std::raise(SIGTRAP);
 }
 #endif // _MSC_VER
