@@ -31,7 +31,8 @@
 
 ////////////////////////////////////////////////////////////////////////////////
 #include <stupid_logger.hpp>
-logger_type lgr{"test.log"};
+#include <MatrixPlatform/Paths.hpp>
+logger_type lgr;
 ////////////////////////////////////////////////////////////////////////////////
 
 CHeap *g_MatrixHeap;
@@ -41,6 +42,13 @@ CRenderPipeline *g_Render;
 CLoadProgress *g_LoadProgress;
 
 namespace {
+void openGameLog() noexcept {
+    try {
+        const auto directory = Matrix::IO::userDirectories("SpaceRangersHD").data / "Logs";
+        std::filesystem::create_directories(directory);
+        lgr.open(directory / "MatrixGame.log");
+    } catch (...) { /* Logging must not prevent a battle from starting. */ }
+}
 class TimerResolution {
     bool acquired_ = timeBeginPeriod(1) == TIMERR_NOERROR;
 public:
@@ -56,6 +64,7 @@ public:
 
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE, LPTSTR, int)
 {
+    openGameLog();
     const wchar *cmd = GetCommandLineW();
 
     lgr.info("===== Started as EXE =====");
@@ -145,6 +154,8 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE, LPTSTR, int)
 
     ClipCursor(NULL);
 
+    lgr.close();
+
     return 1;
 }
 
@@ -189,6 +200,7 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
                 const wchar *lang, const wchar *txt_start, const wchar *txt_win, const wchar *txt_loss,
                 const wchar *planet)
 {
+    openGameLog();
     Input::clear();
     MatrixRandom::seed(seed);
     static_init();
@@ -814,4 +826,5 @@ void CGame::SafeFree() {
     catch (...) {
     }
 #endif
+    lgr.close();
 }

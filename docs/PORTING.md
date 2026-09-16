@@ -30,6 +30,11 @@ macOS uses `~/Library/Application Support/SpaceRangersHD` and
 `~/Library/Caches/SpaceRangersHD`; Linux uses the XDG data/cache locations.
 Windows retains `Documents/SpaceRangersHD` and its `Cache` subdirectory.
 
+Logging performs no file IO at library load. Game startup explicitly opens
+`Logs/MatrixGame.log` under the writable data directory and closes it on exit.
+Unwritable destinations, formatting errors, and stream exceptions do not escape
+into the game or host. Records use UTC and serialize concurrent writes.
+
 To inspect a real package without extracting or modifying it:
 
 ```
