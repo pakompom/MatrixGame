@@ -41,6 +41,25 @@ container. Runtime storage arrays are aligned and independently owned; their
 serialized UTF-16 strings and packed allocation tables retain the original format.
 Storage loads are transactional and reject truncated or invalid payloads.
 
+## Host ABI
+
+`MatrixGame/src/MatrixGameDll.hpp` retains `GetRobotInterface` and the original
+four-function table. Windows x86 retains its 56-byte settings layout and calling
+conventions. Native 64-bit builds widen only pointer-bearing fields (graphics
+objects, host sound tokens, text-image owners, and window/instance handles).
+Settings are 64 bytes on 64-bit hosts. Hosts and libraries must have equal bitness.
+
+All boundary strings remain UTF-16: `RobotChar` is Windows `wchar_t` or `char16_t`
+on macOS/Linux. Game code uses native `std::wstring` internally and must convert
+at the boundary on POSIX. No STL object or exception may cross the host interface.
+The library does not install process-wide exception handlers in its host.
+
+`MatrixHostAbiFixture` is a separately named test plugin, not a game library. Its
+host test loads/unloads the module, resolves the real entry-point name, invokes
+the function table, and checks UTF-16 plus callbacks carrying high pointer bits.
+The playable macOS/Linux engine is still pending; this test does not claim to run
+a battle or provide a renderer.
+
 Windows retains the original game build by default, including the
 `MATRIXGAME_BUILD_DLL` option and native D3D9. The `native-*` presets explicitly
 disable that target so foundations can be tested without the DirectX SDK.

@@ -6,7 +6,24 @@
 #pragma once
 
 #include <BaseDef.hpp>
+#include <MatrixPlatform/Export.hpp>
+#include <cstddef>
+#include <cstdint>
+#include <type_traits>
+#ifdef _WIN32
 #include <windows.h>
+using RobotChar = wchar_t;
+using RobotInstance = HINSTANCE;
+using RobotWindow = HWND;
+#else
+using RobotChar = char16_t;
+using RobotInstance = void*;
+using RobotWindow = void*;
+#endif
+using RobotSoundHandle = std::uintptr_t;
+// Host strings are UTF-16 code units on every platform, never native UTF-32.
+static_assert(sizeof(RobotChar) == 2);
+
 
 enum ESupportError {
     SUPE_OK = 0,
@@ -17,8 +34,8 @@ enum ESupportError {
 };
 
 struct SRobotsSettings {
-    long FDirect3D;
-    long FD3DDevice;
+    std::uintptr_t FDirect3D;
+    std::uintptr_t FD3DDevice;
     // можно менять во время игры
     bool m_ShowStencilShadows;
     bool m_ShowProjShadows;
@@ -55,7 +72,7 @@ struct SRobotsSettings {
      */
     static SRobotsSettings generate_default_settings()
     {
-        SRobotsSettings settings;
+        SRobotsSettings settings{};
 
         settings.m_ShowStencilShadows = 1;
         settings.m_ShowProjShadows = 1;
@@ -94,55 +111,55 @@ struct SMGDRangersInterface;
 struct SMGDRangersInterfaceText;
 
 struct SMGDRobotInterface {
-    void(__stdcall *m_Init)(SMGDRangersInterface *ri);
-    void(__stdcall *m_Deinit)();
-    int(__stdcall *m_Support)();
-    int(__stdcall *m_Run)(HINSTANCE hinst, HWND hwnd, wchar *map, SRobotsSettings *set, wchar *lang, wchar *txt_start,
-                          wchar *txt_win, wchar *txt_loss, wchar *planet, SRobotGameState *rgs);
+    void(MATRIX_CALL *m_Init)(SMGDRangersInterface *ri);
+    void(MATRIX_CALL *m_Deinit)();
+    int(MATRIX_CALL *m_Support)();
+    int(MATRIX_CALL *m_Run)(RobotInstance hinst, RobotWindow hwnd, RobotChar *map, SRobotsSettings *set, RobotChar *lang, RobotChar *txt_start,
+                          RobotChar *txt_win, RobotChar *txt_loss, RobotChar *planet, SRobotGameState *rgs);
 };
 
 struct SMGDRangersInterface {
-    void(__stdcall *m_Sound)(wchar *path);
+    void(MATRIX_CALL *m_Sound)(RobotChar *path);
 
-    dword(__stdcall *m_SoundCreate)(wchar *path, int group, int loop);
-    void(__stdcall *m_SoundDestroy)(dword id);
-    void(__stdcall *m_SoundPlay)(dword id);
-    int(__stdcall *m_SoundIsPlay)(dword id);
-    void(__stdcall *m_SoundVolume)(dword id, float vol);
-    void(__stdcall *m_SoundPan)(dword id, float pan);
-    float(__stdcall *m_SoundGetVolume)(dword id);
-    float(__stdcall *m_SoundGetPan)(dword id);
+    RobotSoundHandle(MATRIX_CALL *m_SoundCreate)(RobotChar *path, int group, int loop);
+    void(MATRIX_CALL *m_SoundDestroy)(RobotSoundHandle id);
+    void(MATRIX_CALL *m_SoundPlay)(RobotSoundHandle id);
+    int(MATRIX_CALL *m_SoundIsPlay)(RobotSoundHandle id);
+    void(MATRIX_CALL *m_SoundVolume)(RobotSoundHandle id, float vol);
+    void(MATRIX_CALL *m_SoundPan)(RobotSoundHandle id, float pan);
+    float(MATRIX_CALL *m_SoundGetVolume)(RobotSoundHandle id);
+    float(MATRIX_CALL *m_SoundGetPan)(RobotSoundHandle id);
 
-    void(__stdcall *m_RangersText)(wchar *text, wchar *font, DWORD color, int sizex, int sizey, int alignx, int aligny,
+    void(MATRIX_CALL *m_RangersText)(RobotChar *text, RobotChar *font, std::uint32_t color, int sizex, int sizey, int alignx, int aligny,
                                    int wordwrap, int smex, int smy, Base::CRect *clipr, SMGDRangersInterfaceText *it);
-    void(__stdcall *m_RangersTextClear)(SMGDRangersInterfaceText *it);
+    void(MATRIX_CALL *m_RangersTextClear)(SMGDRangersInterfaceText *it);
 
-    void(__stdcall *m_ProgressBar)(float val);
+    void(MATRIX_CALL *m_ProgressBar)(float val);
 
-    void(__stdcall *m_Takt)(void);
+    void(MATRIX_CALL *m_Takt)(void);
 
-    void(__stdcall *m_Begin)(void);
+    void(MATRIX_CALL *m_Begin)(void);
 
-    float(__stdcall *m_MusicVolumeGet)(void);
-    void(__stdcall *m_MusicVolumeSet)(float val);
+    float(MATRIX_CALL *m_MusicVolumeGet)(void);
+    void(MATRIX_CALL *m_MusicVolumeSet)(float val);
 };
 
 struct SMGDRangersInterfaceText {
-    DWORD m_Image;
-    BYTE *m_Buf;
-    DWORD m_Pitch;
+    std::uintptr_t m_Image;
+    std::uint8_t *m_Buf;
+    std::uint32_t m_Pitch;
     int m_SizeX;
     int m_SizeY;
 };
 
 #ifdef MATRIXGAME_EXPORTS
-#define MATRIXGAMEDLL_API __declspec(dllexport)
+#define MATRIXGAMEDLL_API MATRIX_EXPORT
 #else
-#define MATRIXGAMEDLL_API __declspec(dllimport)
+#define MATRIXGAMEDLL_API MATRIX_IMPORT
 #endif
 
 extern "C" {
-MATRIXGAMEDLL_API SMGDRobotInterface *__cdecl GetRobotInterface(void);
+MATRIXGAMEDLL_API SMGDRobotInterface *MATRIX_ENTRY GetRobotInterface(void);
 }
 
 extern SMGDRobotInterface g_RobotInterface;
@@ -155,3 +172,15 @@ extern SMGDRangersInterface *g_RangersInterface;
 // 4-cancel
 // +100-with error
 extern int g_ExitState;
+
+// Preserve the x86 host layout and widen only pointer-bearing fields on 64-bit.
+static_assert(std::is_standard_layout_v<SRobotsSettings>);
+static_assert(sizeof(bool) == 1 && sizeof(int) == 4 && sizeof(float) == 4);
+static_assert(offsetof(SRobotsSettings, m_ShowStencilShadows) == 2 * sizeof(void*));
+static_assert(offsetof(SRobotsSettings, m_BPP) == 2 * sizeof(void*) + 8);
+static_assert(offsetof(SRobotsSettings, m_VSync) == 2 * sizeof(void*) + 44);
+static_assert(sizeof(SRobotsSettings) == 2 * sizeof(void*) + 48);
+static_assert(sizeof(SRobotGameState) == 24);
+static_assert(sizeof(SMGDRobotInterface) == 4 * sizeof(void*));
+static_assert(sizeof(SMGDRangersInterface) == 16 * sizeof(void*));
+static_assert(offsetof(SMGDRangersInterfaceText, m_Buf) == sizeof(void*));

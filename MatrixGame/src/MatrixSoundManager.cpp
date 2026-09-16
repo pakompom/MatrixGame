@@ -50,7 +50,7 @@ struct SSoundItem
 
 struct SPlayedSound
 {
-    uint32_t id_internal;  // used in Rangers engine
+    RobotSoundHandle id_internal;  // used in Rangers engine
     uint32_t id;           // in robots. always uniq! there is no the same id's per game
     float curvol;
     float curpan;
@@ -129,26 +129,26 @@ int FindSoundSlotPlayedOnly(uint32_t id);
 // void ExtraRemove(void);  // extra remove sound from SL_ALL layer.
 
 ///////////////////////////////////////////////////////////////////////////////
-inline uint32_t snd_create(wchar_t *n, int i, int j) {
+inline RobotSoundHandle snd_create(wchar_t *n, int i, int j) {
     DTRACE();
     return g_RangersInterface->m_SoundCreate(n, i, j);
 }
 
-inline void snd_destroy(uint32_t s) {
+inline void snd_destroy(RobotSoundHandle s) {
     DTRACE();
     g_RangersInterface->m_SoundDestroy(s);
 }
 
-inline void snd_pan(uint32_t s, float v) {
+inline void snd_pan(RobotSoundHandle s, float v) {
     DTRACE();
     g_RangersInterface->m_SoundPan(s, v);
 }
-inline void snd_vol(uint32_t s, float v) {
+inline void snd_vol(RobotSoundHandle s, float v) {
     DTRACE();
     g_RangersInterface->m_SoundVolume(s, v);
 }
 
-inline void snd_play(uint32_t s) {
+inline void snd_play(RobotSoundHandle s) {
     DTRACE();
     g_RangersInterface->m_SoundPlay(s);
 }
