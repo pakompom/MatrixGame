@@ -22,6 +22,8 @@ int main() {
     rejects<Base::CException>([&] { bytes.WStr(); });
     bytes.Clear(); bytes.WStrText(L"one"); bytes.WStrText(L"два"); bytes.Pointer(0);
     CHECK(bytes.WStrText() == L"one" && bytes.WStrText() == L"два");
+    bytes.Clear(); bytes.Add<std::uint8_t>(2); bytes.Pointer(0);
+    rejects<Base::CException>([&] { bytes.Get<bool>(); });
     CHECK(ParamParser(L"-17").GetInt() == -17);
     CHECK(ParamParser(L"x19").GetDword() == 19);
 

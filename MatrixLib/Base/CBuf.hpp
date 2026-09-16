@@ -73,7 +73,13 @@ public:
         if constexpr ((std::is_arithmetic_v<D> || std::is_enum_v<D>) && std::endian::native == std::endian::big)
             std::reverse(bytes.begin(), bytes.end());
         m_Pointer += sizeof(D);
-        return std::bit_cast<D>(bytes);
+        if constexpr (std::is_same_v<D, bool>) {
+            static_assert(sizeof(bool) == 1);
+            if (bytes[0] > 1) ERROR_S(L"Invalid serialized boolean");
+            return bytes[0] != 0;
+        } else {
+            return std::bit_cast<D>(bytes);
+        }
     }
 
     void Get(void *buf, size_t len)

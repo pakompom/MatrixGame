@@ -125,10 +125,10 @@ struct SMatrixMapZone {
 
     int m_Region;
 
-    DWORD m_Color;
-    DWORD m_ColorGroup;
+    uint32_t m_Color;
+    uint32_t m_ColorGroup;
 
-    //    DWORD m_CriticalCnt;
+    //    uint32_t m_CriticalCnt;
 
     int m_FPLevel;
     int m_FPWt;
@@ -222,7 +222,7 @@ struct SMatrixRegion {
     int m_FPWt;
     int m_FPWtp;
 
-    DWORD m_Color;
+    uint32_t m_Color;
 };
 
 class CMatrixRoadNetwork : public Base::CMain {
@@ -275,8 +275,8 @@ public:
     bool IsCrotchExist(CMatrixCrotch *un);
     CMatrixCrotch *FindCrotchByZone(int zone);
 
-    void UnionRoad(DWORD flags = 1);
-    bool UnionRoadStep(DWORD flags = 1);  // 1-merge path 2-merge zone
+    void UnionRoad(uint32_t flags = 1);
+    bool UnionRoadStep(uint32_t flags = 1);  // 1-merge path 2-merge zone
 
     int SelectCrotchByRoadCnt(int amin, bool skipcritical = false);  // Select crotch.m_PathCnt from 0 to amin
     void SelectCrotchSingleAndRadius(int radius);

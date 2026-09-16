@@ -25,6 +25,11 @@ Loose files override packages. Extensions are tried in the supplied order;
 ASCII case and legacy backslashes are accepted. Package streams retain ownership
 of their package after the mount list is released.
 
+Writable game directories resolve without changing the host's working directory.
+macOS uses `~/Library/Application Support/SpaceRangersHD` and
+`~/Library/Caches/SpaceRangersHD`; Linux uses the XDG data/cache locations.
+Windows retains `Documents/SpaceRangersHD` and its `Cache` subdirectory.
+
 To inspect a real package without extracting or modifying it:
 
 ```
@@ -46,6 +51,19 @@ the game. Image I/O is independent of DirectX: PNG errors stay inside libpng's
 error boundary, row pitches and transparency are preserved, and decoding does
 not apply implicit gamma correction. BMP and DDS headers use fixed on-disk
 fields, not native Windows structures. Windows GDI helpers remain Windows-only.
+
+The native map harness compiles the game's actual navigation serialization code,
+with its optional debug drawing disabled. It reads every map in a package and
+round-trips the zone, road, placement, and region graph without a window:
+
+```
+build/native-debug/tools/map_inspector/MatrixInspectMaps /path/to/game/DATA/robots.pkg
+```
+
+Navigation loads check counts and references, decode points and rectangles
+field by field, and release partial state on failure. Repeated loads into the
+same object are tested. The heap retains allocation sizes, alignment, and the
+zero-filled growth expected by navigation arrays on every platform.
 
 ## Host ABI
 

@@ -4,10 +4,13 @@
 // Refer to the LICENSE file included
 
 #include "MatrixRoadNetwork.hpp"
+#include <cstring>
 #include "CException.hpp"
 
 #include <math.h>
 #include <algorithm>
+#include <vector>
+#include <iterator>
 
 ////////////////////////////////////////////////////////////////////////////////
 CMatrixRoad::CMatrixRoad() : CMain() {
@@ -78,7 +81,7 @@ void CMatrixRoad::LoadPath(const int cnt, const CPoint *path) {
 
     m_Path = (CPoint *)HAlloc(cnt * sizeof(CPoint), m_Parent->m_Heap);
     m_PathCnt = cnt;
-    CopyMemory(m_Path, path, cnt * sizeof(CPoint));
+    std::memcpy(m_Path, path, cnt * sizeof(CPoint));
 }
 
 void CMatrixRoad::AddPath(int x, int y) {
@@ -115,11 +118,11 @@ void CMatrixRoad::AddPathFromRoad(CMatrixRoad *road) {
         }
 
         if (m_Path[m_PathCnt - 1] == road->m_Path[0]) {
-            CopyMemory(m_Path + m_PathCnt, road->m_Path + 1, (road->m_PathCnt - 1) * sizeof(CPoint));
+            std::memcpy(m_Path + m_PathCnt, road->m_Path + 1, (road->m_PathCnt - 1) * sizeof(CPoint));
         }
         else if (m_Path[0] == road->m_Path[road->m_PathCnt - 1]) {  // Before
-            MoveMemory(m_Path + road->m_PathCnt, m_Path + 1, (m_PathCnt - 1) * sizeof(CPoint));
-            CopyMemory(m_Path, road->m_Path, road->m_PathCnt * sizeof(CPoint));
+            std::memmove(m_Path + road->m_PathCnt, m_Path + 1, (m_PathCnt - 1) * sizeof(CPoint));
+            std::memcpy(m_Path, road->m_Path, road->m_PathCnt * sizeof(CPoint));
         }
         else {
             ERROR_E;
@@ -162,7 +165,7 @@ void CMatrixRoad::LoadZone(const int cnt, const int *path) {
 
     m_Zone = (int *)HAlloc(cnt * sizeof(int), m_Parent->m_Heap);
     m_ZoneCnt = m_ZoneCntMax = cnt;
-    CopyMemory(m_Zone, path, cnt * sizeof(int));
+    std::memcpy(m_Zone, path, cnt * sizeof(int));
 }
 
 void CMatrixRoad::AddZone(int zone) {
@@ -227,7 +230,7 @@ void CMatrixRoad::SplitZone(int index, CMatrixRoad *road) {
     road->m_ZoneCnt = m_ZoneCnt - index;
     road->m_ZoneCntMax = road->m_ZoneCnt;
     road->m_Zone = (int *)HAllocClearEx(road->m_Zone, sizeof(int) * road->m_ZoneCntMax, m_Parent->m_Heap);
-    CopyMemory(road->m_Zone, m_Zone + index, sizeof(int) * road->m_ZoneCnt);
+    std::memcpy(road->m_Zone, m_Zone + index, sizeof(int) * road->m_ZoneCnt);
 
     m_ZoneCnt = index + 1;
 }
@@ -254,11 +257,11 @@ void CMatrixRoad::AddZoneFromRoad(CMatrixRoad *road) {
         }
 
         if (m_Zone[m_ZoneCnt - 1] == road->m_Zone[0]) {
-            CopyMemory(m_Zone + m_ZoneCnt, road->m_Zone + 1, (road->m_ZoneCnt - 1) * sizeof(int));
+            std::memcpy(m_Zone + m_ZoneCnt, road->m_Zone + 1, (road->m_ZoneCnt - 1) * sizeof(int));
         }
         else if (m_Zone[0] == road->m_Zone[road->m_ZoneCnt - 1]) {  // Before
-            MoveMemory(m_Zone + road->m_ZoneCnt, m_Zone + 1, (m_ZoneCnt - 1) * sizeof(int));
-            CopyMemory(m_Zone, road->m_Zone, road->m_ZoneCnt * sizeof(int));
+            std::memmove(m_Zone + road->m_ZoneCnt, m_Zone + 1, (m_ZoneCnt - 1) * sizeof(int));
+            std::memcpy(m_Zone, road->m_Zone, road->m_ZoneCnt * sizeof(int));
         }
         else {
             ERROR_E;
@@ -272,7 +275,7 @@ void CMatrixRoad::DeleteZoneByIndex(int index) {
 
     ASSERT(index >= 0 && index < m_ZoneCnt);
 
-    MoveMemory(m_Zone + index, m_Zone + index + 1, (m_ZoneCnt - (index + 1)) * sizeof(int));
+    std::memmove(m_Zone + index, m_Zone + index + 1, (m_ZoneCnt - (index + 1)) * sizeof(int));
     m_ZoneCnt--;
 }
 
@@ -282,7 +285,7 @@ void CMatrixRoad::DeleteCircleZone() {
         int u = m_ZoneCnt - 2;
         while (i < u) {
             if (m_Zone[i] == m_Zone[u]) {
-                MoveMemory(m_Zone + i, m_Zone + u, (m_ZoneCnt - u) * sizeof(int));
+                std::memmove(m_Zone + i, m_Zone + u, (m_ZoneCnt - u) * sizeof(int));
                 m_ZoneCnt -= u - i;
                 break;
             }
@@ -335,7 +338,7 @@ CMatrixCrotch::CMatrixCrotch() : CMain() {
     m_Zone = -1;
 
     m_RoadCnt = 0;
-    ZeroMemory(m_Road, 8 * sizeof(CMatrixRoad *));
+    std::fill(std::begin(m_Road), std::end(m_Road), nullptr);
 
     m_Critical = false;
 
@@ -363,7 +366,7 @@ void CMatrixCrotch::DeleteRoad(const CMatrixRoad *road) {
 
     for (int i = m_RoadCnt - 1; i >= 0; i--) {
         if (m_Road[i] == road) {
-            MoveMemory(m_Road + i, m_Road + i + 1, (m_RoadCnt - (i + 1)) * sizeof(CMatrixRoad *));
+            std::memmove(m_Road + i, m_Road + i + 1, (m_RoadCnt - (i + 1)) * sizeof(CMatrixRoad *));
             m_RoadCnt--;
         }
     }
@@ -372,7 +375,7 @@ void CMatrixCrotch::DeleteRoad(const CMatrixRoad *road) {
 void CMatrixCrotch::AddRoad(CMatrixRoad *road) {
     DTRACE();
 
-    ASSERT(m_RoadCnt < 16);
+    if (m_RoadCnt >= static_cast<int>(std::size(m_Road))) ERROR_S(L"Too many roads at a junction");
     m_Road[m_RoadCnt] = road;
     m_RoadCnt++;
 }
@@ -463,7 +466,7 @@ void CMatrixRoadRoute::CopyUnit(int listfrom, int listto) {
     ASSERT(listto >= 0 && listto < m_ListCnt);
 
     m_Header[listto] = m_Header[listfrom];
-    CopyMemory(m_Units + listto * m_Parent->m_CrotchCnt, m_Units + listfrom * m_Parent->m_CrotchCnt,
+    std::memcpy(m_Units + listto * m_Parent->m_CrotchCnt, m_Units + listfrom * m_Parent->m_CrotchCnt,
                m_Header[listto].m_Cnt * sizeof(SMatrixRoadRouteUnit));
 }
 
@@ -642,14 +645,14 @@ CMatrixCrotch *CMatrixRoadNetwork::FindCrotchByZone(int zone) {
     return NULL;
 }
 
-void CMatrixRoadNetwork::UnionRoad(DWORD flags) {
+void CMatrixRoadNetwork::UnionRoad(uint32_t flags) {
     DTRACE();
 
     while (UnionRoadStep(flags))
         ;
 }
 
-bool CMatrixRoadNetwork::UnionRoadStep(DWORD flags) {
+bool CMatrixRoadNetwork::UnionRoadStep(uint32_t flags) {
     DTRACE();
 
     bool rv = false;
@@ -861,17 +864,18 @@ void CMatrixRoadNetwork::ClearZone() {
         m_Zone = NULL;
     }
     m_ZoneCnt = 0;
+    m_ZoneCntMax = 0;
 }
 
 void CMatrixRoadNetwork::SetZoneCntMax(int cnt) {
     DTRACE();
 
-    ASSERT(cnt >= 0);
+    if (cnt < 0) ERROR_S(L"Negative zone capacity");
     if (cnt == m_ZoneCntMax)
         return;
 
+    m_Zone = (SMatrixMapZone *)HAllocClearEx(m_Zone, cnt * sizeof(SMatrixMapZone), m_Heap);
     m_ZoneCntMax = cnt;
-    m_Zone = (SMatrixMapZone *)HAllocClearEx(m_Zone, m_ZoneCntMax * sizeof(SMatrixMapZone), m_Heap);
 
     if (m_ZoneCnt > m_ZoneCntMax)
         m_ZoneCnt = m_ZoneCntMax;
@@ -905,16 +909,14 @@ void CMatrixRoadNetwork::CalcZoneColor() {
 
     // Назначить цвета для зон.
     const int colorscnt = 5;
-    //  DWORD
+    //  uint32_t
     //  colors[colorscnt]={0x8000ff00,0x8000ff40,0x8000ff80,0x8000ffC0,0x8000c000,0x8000c040,0x8000c080,0x8000c0C0,0x80008000,0x80008040,0x80008080,0x800080C0};
-    DWORD colors[colorscnt + 1] = {0x8000ff00, 0x80ffff00, 0x8000ff80, 0x8080ff00, 0x8000ffff, 0x800000ff};
+    uint32_t colors[colorscnt + 1] = {0x8000ff00, 0x80ffff00, 0x8000ff80, 0x8080ff00, 0x8000ffff, 0x800000ff};
     if (m_ZoneCnt > 0) {
         int *zonelist = (int *)HAlloc(sizeof(int) * m_ZoneCnt, m_Heap);
-        int zonelistcur = 0;
-        int zonelistcnt = 0;
 
         for (i = 0; i < m_ZoneCnt; i++) {
-            m_Zone[i].m_Color = DWORD(-1);
+            m_Zone[i].m_Color = uint32_t(-1);
         }
 
         for (i = 0; i < m_ZoneCnt; i++) {
@@ -925,7 +927,7 @@ void CMatrixRoadNetwork::CalcZoneColor() {
                 for (t = 0; t < colorscnt; t++) {
                     for (u = 0; u < m_Zone[i].m_NearZoneCnt; u++) {
                         int cz = m_Zone[i].m_NearZone[u];
-                        if (m_Zone[cz].m_Color == t)
+                        if (m_Zone[cz].m_Color == static_cast<uint32_t>(t))
                             break;
                     }
                     if (u >= m_Zone[i].m_NearZoneCnt)
@@ -1545,7 +1547,7 @@ void CMatrixRoadNetwork::CreateAdditionalRoad() {
     }
 
     // const int colorscnt=7;
-    // DWORD colors[colorscnt]={0xff00ff00,0xffffff00,0xff00ff80,0xff80ff00,0xff00ffff,0xff0000ff,0xff0080ff};
+    // uint32_t colors[colorscnt]={0xff00ff00,0xffffff00,0xff00ff80,0xff80ff00,0xff00ffff,0xff0000ff,0xff0080ff};
 
     // HelperDestroyByGroup(2);
     // Находим границы
@@ -1944,7 +1946,7 @@ CMatrixRoadRoute *CMatrixRoadNetwork::GetRoute(CMatrixCrotch *cstart, CMatrixCro
     return route;
 }
 
-#if (defined _DEBUG) && !(defined _RELDEBUG)
+#if (defined _DEBUG) && !(defined _RELDEBUG) && !(defined _DISABLE_AI_HELPERS)
 #include "../MatrixSide.hpp"
 #include "../MatrixMap.hpp"
 #include "../MatrixLogic.hpp"
@@ -2153,7 +2155,7 @@ int CMatrixRoadNetwork::AllocPlace() {
     int no = m_PlaceEmpty;
     m_PlaceEmpty = m_Place[no].m_EmptyNext;
 
-    ZeroMemory(m_Place + no, sizeof(SMatrixPlace));
+    std::memset(m_Place + no, 0, sizeof(SMatrixPlace));
     m_Place[no].m_Empty = false;
     m_Place[no].m_EmptyNext = -1;
     return no;
@@ -2186,7 +2188,7 @@ void CMatrixRoadNetwork::DeleteRegion(int no) {
     ASSERT(no >= 0 && no < m_RegionCnt);
 
     if (m_RegionCnt - 1 > 0 && no != m_RegionCnt - 1) {
-        MoveMemory(m_Region + no, m_Region + no + 1, (m_RegionCnt - (no + 1)) * sizeof(SMatrixRegion));
+        std::memmove(m_Region + no, m_Region + no + 1, (m_RegionCnt - (no + 1)) * sizeof(SMatrixRegion));
     }
     m_RegionCnt--;
     if (m_RegionCnt <= 0)
@@ -2415,7 +2417,6 @@ int CMatrixRoadNetwork::FindPathInRegionRun(byte mm, int rstart, int rend, int *
         for (int i = 0; i < r->m_NearCnt; i++) {
             if (r->m_NearMove[i] & mm)
                 continue;
-            int cr = r->m_Near[i];
             int nr = r->m_Near[i];
             r2 = m_Region + nr;
             int wtp = r->m_FPWtp + r2->m_FPWt;
@@ -2527,7 +2528,7 @@ void CMatrixRoadNetwork::InitPL(int mapsizex, int mapsizey) {
             SMatrixPlace *place = m_Place;
             for (int i = 0; i < m_PlaceCnt; i++, place++) {
                 if ((place->m_Pos.x >> m_PLShift) == x && (place->m_Pos.y >> m_PLShift) == y) {
-                    CopyMemory(nap + napcnt, place, sizeof(SMatrixPlace));
+                    std::memcpy(nap + napcnt, place, sizeof(SMatrixPlace));
                     nap[napcnt].m_Empty = false;
                     nap[napcnt].m_EmptyNext = -1;
                     changei[i] = napcnt;
@@ -2608,17 +2609,21 @@ int CMatrixRoadNetwork::FindInPL(const CPoint &mappos) {
 }
 
 void CMatrixRoadNetwork::Save(CBuf &b) {
+    const auto point = [&](const CPoint& p) { b.Add<int>(p.x); b.Add<int>(p.y); };
+    const auto rectangle = [&](const CRect& r) {
+        b.Add<int>(r.left); b.Add<int>(r.top); b.Add<int>(r.right); b.Add<int>(r.bottom);
+    };
     int u;
 
     b.Add<int>(m_ZoneCnt);
     for (int i = 0; i < m_ZoneCnt; i++) {
-        b.Add<CPoint>(m_Zone[i].m_Center);
+        point(m_Zone[i].m_Center);
         b.Add<bool>(m_Zone[i].m_Bottleneck);
         b.Add<int>(m_Zone[i].m_Size);
         b.Add<int>(m_Zone[i].m_Perim);
-        b.Add<CRect>(m_Zone[i].m_Rect);
+        rectangle(m_Zone[i].m_Rect);
         b.Add<bool>(m_Zone[i].m_Road);
-        b.Add<uint8_t>(BYTE(m_Zone[i].m_Move));
+        b.Add<uint8_t>(uint8_t(m_Zone[i].m_Move));
         b.Add<uint8_t>(m_Zone[i].m_NearZoneCnt);
         for (u = 0; u < m_Zone[i].m_NearZoneCnt; u++) {
             b.Add<int>(m_Zone[i].m_NearZone[u]);
@@ -2637,7 +2642,7 @@ void CMatrixRoadNetwork::Save(CBuf &b) {
     while (crotch) {
         crotch->m_Data = i;
 
-        b.Add<CPoint>(crotch->m_Center);
+        point(crotch->m_Center);
         b.Add<int>(crotch->m_Zone);
         b.Add<bool>(crotch->m_Critical);
         b.Add<int>(crotch->m_Island);
@@ -2667,8 +2672,8 @@ void CMatrixRoadNetwork::Save(CBuf &b) {
     for (i = 0; i < m_PlaceCnt; i++) {
         SMatrixPlace *place = GetPlace(i);
 
-        b.Add<CPoint>(place->m_Pos);
-        b.Add<uint8_t>(BYTE(place->m_Move));
+        point(place->m_Pos);
+        b.Add<uint8_t>(uint8_t(place->m_Move));
         b.Add<uint8_t>(place->m_BorderLeft);
         b.Add<uint8_t>(place->m_BorderTop);
         b.Add<uint8_t>(place->m_BorderRight);
@@ -2693,7 +2698,7 @@ void CMatrixRoadNetwork::Save(CBuf &b) {
     for (i = 0; i < m_RegionCnt; i++) {
         SMatrixRegion *region = GetRegion(i);
 
-        b.Add<CPoint>(region->m_Center);
+        point(region->m_Center);
 
         b.Add<int>(region->m_RadiusPlace);
 
@@ -2719,63 +2724,91 @@ void CMatrixRoadNetwork::Save(CBuf &b) {
     }
 }
 
-void CMatrixRoadNetwork::Load(CBuf &b, int ver) {
+void CMatrixRoadNetwork::Load(CBuf &b, int ver) try {
+    if (ver < 20 || ver > 27) ERROR_S(L"Unsupported road network version");
+    const auto point = [&]() {
+        CPoint result; result.x = b.Get<int>(); result.y = b.Get<int>(); return result;
+    };
+    const auto rectangle = [&]() {
+        CRect result;
+        result.left = b.Get<int>(); result.top = b.Get<int>();
+        result.right = b.Get<int>(); result.bottom = b.Get<int>();
+        return result;
+    };
+    const auto count = [&]() {
+        const int value = b.Get<int>();
+        if (value < 0 || static_cast<size_t>(value) > (b.Len() - b.Pointer()) / 4)
+            ERROR_S(L"Invalid road network count");
+        return value;
+    };
+    const auto index = [&](int limit) {
+        const int value = b.Get<int>();
+        if (value < 0 || value >= limit) ERROR_S(L"Invalid road network reference");
+        return value;
+    };
+    const auto bounded = [](int value, size_t capacity) {
+        if (value < 0 || static_cast<size_t>(value) > capacity) ERROR_S(L"Road network array overflow");
+        return value;
+    };
     Clear();
 
     int u;
 
-    int cnt = b.Get<int>();
+    int cnt = count();
     SetZoneCntMax(cnt);
     m_ZoneCnt = cnt;
     for (int i = 0; i < cnt; i++) {
-        m_Zone[i].m_Center = b.Get<CPoint>();
+        m_Zone[i].m_Center = point();
         m_Zone[i].m_Bottleneck = b.Get<bool>();
         m_Zone[i].m_Size = b.Get<int>();
         m_Zone[i].m_Perim = b.Get<int>();
-        m_Zone[i].m_Rect = b.Get<CRect>();
+        m_Zone[i].m_Rect = rectangle();
         m_Zone[i].m_Road = b.Get<bool>();
         m_Zone[i].m_Move = b.Get<uint8_t>();
-        m_Zone[i].m_NearZoneCnt = b.Get<uint8_t>();
+        m_Zone[i].m_NearZoneCnt = bounded(b.Get<uint8_t>(), std::size(m_Zone[i].m_NearZone));
         for (u = 0; u < m_Zone[i].m_NearZoneCnt; u++) {
-            m_Zone[i].m_NearZone[u] = b.Get<int>();
+            m_Zone[i].m_NearZone[u] = index(m_ZoneCnt);
             m_Zone[i].m_NearZoneConnectSize[u] = b.Get<int>();
             if (ver >= 25)
                 m_Zone[i].m_NearZoneMove[u] = b.Get<uint8_t>();
         }
         if (ver >= 24) {
             m_Zone[i].m_Region = b.Get<int>();
+        } else {
+            m_Zone[i].m_Region = -1;
         }
         if (ver >= 27) {
-            m_Zone[i].m_PlaceCnt = b.Get<uint8_t>();
+            m_Zone[i].m_PlaceCnt = bounded(b.Get<uint8_t>(), std::size(m_Zone[i].m_Place));
             for (u = 0; u < m_Zone[i].m_PlaceCnt; u++)
                 m_Zone[i].m_Place[u] = b.Get<int>();
         }
         m_Zone[i].m_Access = false;
     }
 
-    cnt = b.Get<int>();
-    CMatrixCrotch **indx = (CMatrixCrotch **)HAlloc(sizeof(CMatrixCrotch *) * cnt, m_Heap);
+    cnt = count();
+    std::vector<CMatrixCrotch*> indx(static_cast<size_t>(cnt));
     for (int i = 0; i < cnt; i++) {
         CMatrixCrotch *crotch = AddCrotch();
         indx[i] = crotch;
 
-        crotch->m_Center = b.Get<CPoint>();
-        crotch->m_Zone = b.Get<int>();
+        crotch->m_Center = point();
+        crotch->m_Zone = index(m_ZoneCnt);
         crotch->m_Critical = b.Get<bool>();
         crotch->m_Island = b.Get<int>();
         crotch->m_Region = m_Zone[crotch->m_Zone].m_Region;
     }
 
-    cnt = b.Get<int>();
+    cnt = count();
     for (int i = 0; i < cnt; i++) {
         CMatrixRoad *road = AddRoad();
 
-        road->m_Start = indx[b.Get<int>()];
-        road->m_End = indx[b.Get<int>()];
+        road->m_Start = indx[index(static_cast<int>(indx.size()))];
+        road->m_End = indx[index(static_cast<int>(indx.size()))];
 
-        int ucnt = b.Get<int>();
-        road->LoadZone(ucnt, (int *)((byte *)b.Get() + b.Pointer()));
-        b.Pointer(b.Pointer() + ucnt * sizeof(int));
+        int ucnt = count();
+        std::vector<int> zones(static_cast<size_t>(ucnt));
+        for (auto& zone : zones) zone = index(m_ZoneCnt);
+        road->LoadZone(ucnt, zones.data());
 
         road->m_Dist = b.Get<int>();
         road->m_Move = b.Get<uint8_t>();
@@ -2785,7 +2818,7 @@ void CMatrixRoadNetwork::Load(CBuf &b, int ver) {
     }
 
     if (ver >= 21) {
-        cnt = b.Get<int>();
+        cnt = count();
         SetPlaceCnt(cnt);
         m_PlaceEmpty = -1;
 
@@ -2794,7 +2827,7 @@ void CMatrixRoadNetwork::Load(CBuf &b, int ver) {
             place->m_Empty = false;
             place->m_EmptyNext = -1;
 
-            place->m_Pos = b.Get<CPoint>();
+            place->m_Pos = point();
             place->m_Move = b.Get<uint8_t>();
             place->m_BorderLeft = b.Get<uint8_t>();
             place->m_BorderTop = b.Get<uint8_t>();
@@ -2817,9 +2850,9 @@ void CMatrixRoadNetwork::Load(CBuf &b, int ver) {
             }
 
             if (ver >= 27) {
-                place->m_NearCnt = b.Get<uint8_t>();
+                place->m_NearCnt = bounded(b.Get<uint8_t>(), std::size(place->m_Near));
                 for (u = 0; u < place->m_NearCnt; u++) {
-                    place->m_Near[u] = b.Get<int>();
+                    place->m_Near[u] = index(m_PlaceCnt);
                     place->m_NearMove[u] = b.Get<uint8_t>();
                 }
             }
@@ -2827,48 +2860,56 @@ void CMatrixRoadNetwork::Load(CBuf &b, int ver) {
             place->m_Region = -1;
         }
 
-        cnt = b.Get<int>();
+        cnt = count();
         m_RegionCnt = cnt;
         m_Region = (SMatrixRegion *)HAllocClearEx(m_Region, m_RegionCnt * sizeof(SMatrixRegion), m_Heap);
 
         for (int i = 0; i < cnt; i++) {
             SMatrixRegion *region = GetRegion(i);
 
-            region->m_Center = b.Get<CPoint>();
+            region->m_Center = point();
 
             if (ver >= 24)
                 region->m_RadiusPlace = b.Get<int>();
 
-            region->m_CrotchCnt = b.Get<uint8_t>();
+            region->m_CrotchCnt = bounded(b.Get<uint8_t>(), std::size(region->m_Crotch));
             for (u = 0; u < region->m_CrotchCnt; u++) {
-                region->m_Crotch[u] = indx[b.Get<int>()];
+                region->m_Crotch[u] = indx[index(static_cast<int>(indx.size()))];
                 //                region->m_Crotch[u]->m_Region=i;
             }
 
-            region->m_PlaceCnt = b.Get<uint8_t>();
+            region->m_PlaceCnt = bounded(b.Get<uint8_t>(), std::size(region->m_Place));
             for (u = 0; u < region->m_PlaceCnt; u++) {
-                region->m_Place[u] = b.Get<int>();
+                region->m_Place[u] = index(m_PlaceCnt);
                 GetPlace(region->m_Place[u])->m_Region = i;
             }
 
             if (ver >= 24) {
-                region->m_PlaceAllCnt = b.Get<uint8_t>();
+                region->m_PlaceAllCnt = bounded(b.Get<uint8_t>(), std::size(region->m_PlaceAll));
                 for (u = 0; u < region->m_PlaceAllCnt; u++)
-                    region->m_PlaceAll[u] = b.Get<int>();
+                    region->m_PlaceAll[u] = index(m_PlaceCnt);
             }
 
-            region->m_NearCnt = b.Get<uint8_t>();
+            region->m_NearCnt = bounded(b.Get<uint8_t>(), std::size(region->m_Near));
             for (u = 0; u < region->m_NearCnt; u++) {
-                region->m_Near[u] = b.Get<int>();
+                region->m_Near[u] = index(m_RegionCnt);
                 if (ver >= 26)
                     region->m_NearMove[u] = b.Get<uint8_t>();
             }
 
             if (ver >= 24) {
-                region->m_Color = b.Get<DWORD>();
+                region->m_Color = b.Get<uint32_t>();
             }
         }
     }
 
-    HFree(indx, m_Heap);
+    for (int i = 0; i < m_ZoneCnt; ++i) {
+        const auto& zone = m_Zone[i];
+        if (zone.m_Region < -1 || zone.m_Region >= m_RegionCnt) ERROR_S(L"Invalid zone region");
+        for (unsigned p = 0; p < zone.m_PlaceCnt; ++p)
+            if (zone.m_Place[p] < 0 || zone.m_Place[p] >= m_PlaceCnt) ERROR_S(L"Invalid zone place");
+    }
+} catch (...) {
+    Clear();
+    throw;
 }
