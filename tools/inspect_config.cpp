@@ -6,12 +6,14 @@ int main(int argc, char** argv) {
     try {
         if (argc != 3) { std::cerr << "Usage: MatrixInspectConfig GAME_DIRECTORY LANGUAGE\n"; return 2; }
         const auto before = std::filesystem::current_path();
-        Base::CFile::SetDataRoot(Matrix::Text::fromUtf8(argv[1]));
-        Base::CFile::AddPackFile(L"DATA\\robots.pkg");
-        Base::CFile::OpenPackFiles();
+        const auto originalData = Base::CFile::DataRoot();
+        const auto originalWrite = Base::CFile::WriteRoot();
+        const std::filesystem::path packages[]{"DATA/robots.pkg"};
         const auto language = Matrix::Text::fromUtf8(argv[2]);
         // Repeat to exercise configuration ownership and teardown in one host.
         for (int iteration = 0; iteration < 2; ++iteration) {
+            // Read-only inspector: no output is created by this scope.
+            Base::FileEnvironment files(Matrix::IO::pathFromUtf8(argv[1]), originalWrite, packages);
             RobotConfiguration config(language.c_str());
             Base::CBlockPar data, interface;
             config.restoreData(data); config.restoreInterface(interface);
@@ -22,7 +24,8 @@ int main(int argc, char** argv) {
             std::cout << (config.isCompiled() ? "Compiled" : "Text") << " configuration: "
                       << data.BlockCount() << " data blocks, " << interface.BlockCount() << " interface blocks\n";
         }
-        Base::CFile::ReleasePackFiles();
+        if (Base::CFile::DataRoot() != originalData || Base::CFile::WriteRoot() != originalWrite)
+            throw std::runtime_error("Resource startup did not restore the caller's roots");
         if (before != std::filesystem::current_path()) throw std::runtime_error("Resource startup changed the host directory");
     } catch (const Base::CException& e) {
         std::cerr << Matrix::Text::toUtf8(e.Info()) << '\n'; return 1;

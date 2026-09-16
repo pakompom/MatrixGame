@@ -8,6 +8,21 @@
 namespace Base {
 using ENUM_FILES = void (*)(const std::wstring&, std::uintptr_t);
 
+struct FileEnvironmentState;
+// Scoped roots and mounts for the legacy CFile API. Construction validates all
+// inputs before activation; destruction restores the previous environment.
+// Like the game globals, environment changes and CFile lookups are confined to
+// the game thread. Already-open files keep their own resources and cursors.
+class BASE_API FileEnvironment {
+    std::unique_ptr<FileEnvironmentState> state_;
+public:
+    FileEnvironment(const std::filesystem::path& data, const std::filesystem::path& write,
+                    std::span<const std::filesystem::path> packages = {});
+    ~FileEnvironment();
+    FileEnvironment(const FileEnvironment&) = delete;
+    FileEnvironment& operator=(const FileEnvironment&) = delete;
+};
+
 // Legacy game-facing adapter. OS resources and package cursors have distinct
 // ownership; releasing the package mount list never invalidates an open file.
 class BASE_API CFile : public CMain {
@@ -26,6 +41,8 @@ public:
     CFile& operator=(const CFile&) = delete;
 
     static void StaticInit();
+    static std::filesystem::path DataRoot();
+    static std::filesystem::path WriteRoot();
     static void SetDataRoot(const std::wstring& directory);
     static void SetWriteRoot(const std::wstring& directory);
     static void AddPackFile(const wchar* name);

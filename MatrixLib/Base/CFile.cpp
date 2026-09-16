@@ -13,12 +13,23 @@ namespace fs = std::filesystem;
 using Matrix::Text::toUtf8;
 using Matrix::Text::fromUtf8;
 struct Mounts {
-    fs::path data = fs::current_path();
-    fs::path write = data;
+    fs::path data;
+    fs::path write;
     std::vector<fs::path> pending;
     std::vector<Matrix::Assets::Package> packages;
 };
-Mounts& mounts() { static Mounts value; return value; }
+}
+struct FileEnvironmentState {
+    Mounts mounts;
+    FileEnvironmentState* previous = nullptr;
+};
+namespace {
+FileEnvironmentState* activeEnvironment = nullptr;
+Mounts& mounts() {
+    if (activeEnvironment) return activeEnvironment->mounts;
+    static Mounts value{fs::current_path(), fs::current_path(), {}, {}};
+    return value;
+}
 fs::path native(std::wstring_view name) {
     auto text = toUtf8(name);
     std::replace(text.begin(), text.end(), '\\', '/');
@@ -28,6 +39,25 @@ fs::path under(const fs::path& root, const fs::path& path) { return path.is_abso
 template <class F> decltype(auto) translated(F&& f) {
     try { return f(); }
     catch (const std::exception& e) { ERROR_S(fromUtf8(e.what())); }
+}
+fs::path dataRoot(const fs::path& directory) {
+    if (directory.empty()) throw std::invalid_argument("Empty asset root");
+    auto path = IO::resolveExisting(fs::absolute(directory));
+    if (path.empty() || !fs::is_directory(path)) throw std::runtime_error("Asset root is not a directory");
+    return path;
+}
+fs::path writeRoot(const fs::path& directory) {
+    if (directory.empty()) throw std::invalid_argument("Empty write root");
+    return fs::absolute(directory).lexically_normal();
+}
+void loadPackages(Mounts& target) {
+    std::vector<Matrix::Assets::Package> loaded;
+    for (const auto& path : target.pending) {
+        const auto resolved = IO::resolveExisting(path);
+        if (resolved.empty()) throw std::runtime_error("Package not found: " + IO::pathToUtf8(path));
+        loaded.emplace_back(resolved);
+    }
+    target.packages = std::move(loaded);
 }
 std::uint32_t narrow(std::int64_t value) {
     if (value < 0 || std::uint64_t(value) > std::numeric_limits<std::uint32_t>::max())
@@ -47,28 +77,36 @@ bool wildcard(std::string_view pattern, std::string_view name) {
     return p == pattern.size();
 }
 }
-void CFile::StaticInit() { ReleasePackFiles(); }
-void CFile::SetDataRoot(const std::wstring& directory) {
+FileEnvironment::FileEnvironment(const fs::path& data, const fs::path& write, std::span<const fs::path> packages) {
     translated([&] {
-        auto path = IO::resolveExisting(fs::absolute(native(directory)));
-        if (path.empty() || !fs::is_directory(path)) throw std::runtime_error("Asset root is not a directory");
-        mounts().data = path;
+        auto state = std::make_unique<FileEnvironmentState>();
+        state->mounts.data = dataRoot(data);
+        state->mounts.write = writeRoot(write);
+        for (const auto& path : packages) state->mounts.pending.push_back(under(state->mounts.data, path));
+        loadPackages(state->mounts);
+        state->previous = activeEnvironment;
+        state_ = std::move(state);
+        activeEnvironment = state_.get();
     });
 }
+FileEnvironment::~FileEnvironment() {
+    // Unlink even if an owner releases an outer scope before an inner one.
+    auto** link = &activeEnvironment;
+    while (*link && *link != state_.get()) link = &(*link)->previous;
+    if (*link) *link = state_->previous;
+}
+void CFile::StaticInit() { ReleasePackFiles(); }
+fs::path CFile::DataRoot() { return mounts().data; }
+fs::path CFile::WriteRoot() { return mounts().write; }
+void CFile::SetDataRoot(const std::wstring& directory) {
+    translated([&] { mounts().data = dataRoot(native(directory)); });
+}
 void CFile::SetWriteRoot(const std::wstring& directory) {
-    translated([&] { mounts().write = fs::absolute(native(directory)); });
+    translated([&] { mounts().write = writeRoot(native(directory)); });
 }
 void CFile::AddPackFile(const wchar* name) { translated([&] { mounts().pending.push_back(under(mounts().data, native(name))); }); }
 void CFile::OpenPackFiles() {
-    translated([&] {
-        std::vector<Matrix::Assets::Package> loaded;
-        for (const auto& path : mounts().pending) {
-            const auto resolved = IO::resolveExisting(path);
-            if (resolved.empty()) throw std::runtime_error("Package not found: " + IO::pathToUtf8(path));
-            loaded.emplace_back(resolved);
-        }
-        mounts().packages = std::move(loaded);
-    });
+    translated([&] { loadPackages(mounts()); });
 }
 void CFile::ReleasePackFiles() { mounts().packages.clear(); mounts().pending.clear(); }
 void CFile::Clear() { file_.close(); packed_.reset(); opens_ = 0; name_.clear(); }

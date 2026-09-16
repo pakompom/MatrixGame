@@ -97,6 +97,46 @@ int main() {
     CHECK(!IO::fs::exists(root / "save.dat"));
     CFile absent(L"absent"); CHECK(!absent.OpenReadNE());
 
+    // A complete run owns roots/mounts together; a failed start cannot replace
+    // the caller's environment. Open streams may outlive the owning run.
+    const auto before = IO::fs::current_path();
+    const auto other = root / "other";
+    IO::fs::create_directories(other);
+    const std::array<IO::fs::path, 1> packages{path};
+    CFile retained(L"data.bin");
+    {
+        Base::FileEnvironment run(other, other / "output", packages);
+        CHECK(CFile::DataRoot() == other && CFile::WriteRoot() == other / "output");
+        CHECK(!IO::fs::exists(other / "output")); // Resolution alone creates nothing.
+        retained.OpenRead();
+        CHECK(retained.Size() == payload.size());
+        const std::array<IO::fs::path, 2> broken{path, root / "missing.pkg"};
+        rejects<CException>([&] { Base::FileEnvironment failed(root, root, broken); });
+        CHECK(CFile::DataRoot() == other);
+        { CFile stillMounted(L"data.bin"); stillMounted.OpenRead(); CHECK(stillMounted.Size() == payload.size()); }
+        rejects<CException>([&] { Base::FileEnvironment failed(root / "absent", root); });
+        rejects<CException>([&] { Base::FileEnvironment failed(root, {}); });
+        try {
+            Base::FileEnvironment nested(root, root);
+            CHECK(CFile::DataRoot() == root);
+            CFile::ReleasePackFiles();
+            throw 7;
+        } catch (int) {}
+        CHECK(CFile::DataRoot() == other);
+    }
+    CHECK(CFile::DataRoot() == root && CFile::WriteRoot() == root / "saves");
+    CHECK(IO::fs::current_path() == before);
+    retained.Read(first.data(), first.size());
+    CHECK(first[1] == payload[1]);
+    retained.Close();
+    {
+        auto outer = std::make_unique<Base::FileEnvironment>(other, other);
+        Base::FileEnvironment inner(root, root);
+        outer.reset(); // Detaching an inactive owner must not leave a dangling link.
+        CHECK(CFile::DataRoot() == root);
+    }
+    CHECK(CFile::WriteRoot() == root / "saves");
+
     auto malformed = bytes;
     putLittle(malformed, 12, std::uint32_t{166}); write(malformed);
     rejects<std::runtime_error>([&] { Assets::Package package(path); });

@@ -7,6 +7,8 @@
 #include <SDL3/SDL_main.h>
 #include <chrono>
 #include <iostream>
+#include <optional>
+#include <MatrixPlatform/Paths.hpp>
 
 namespace {
 class HarnessForm final : public CForm {
@@ -37,15 +39,20 @@ int main(int argc, char** argv) {
     using namespace Matrix::Windowing;
     try {
         bool smoke = false;
+        std::optional<std::filesystem::path> gameRoot;
         for (int i = 1; i < argc; ++i) {
             if (std::string_view(argv[i]) == "--smoke") smoke = true;
             else if (std::string_view(argv[i]) == "--game-root" && i + 1 < argc) {
-                Base::CFile::SetDataRoot(Matrix::Text::fromUtf8(argv[++i]));
-                Base::CFile::AddPackFile(L"DATA\\robots.pkg"); Base::CFile::OpenPackFiles();
-                RobotConfiguration config(L"Rus"); Base::CBlockPar data, interface;
-                config.restoreData(data); config.restoreInterface(interface);
-                std::cout << "Loaded game configuration: " << data.BlockCount() << " data blocks, " << interface.BlockCount() << " interface blocks\n";
+                gameRoot = Matrix::IO::pathFromUtf8(argv[++i]);
             } else throw std::invalid_argument("Usage: MatrixWindowHarness [--smoke] [--game-root DIRECTORY]");
+        }
+        std::optional<Base::FileEnvironment> files;
+        if (gameRoot) {
+            const std::filesystem::path packages[]{"DATA/robots.pkg"};
+            files.emplace(*gameRoot, Matrix::IO::userDirectories("SpaceRangersHD").data, packages);
+            RobotConfiguration config(L"Rus"); Base::CBlockPar data, interface;
+            config.restoreData(data); config.restoreInterface(interface);
+            std::cout << "Loaded game configuration: " << data.BlockCount() << " data blocks, " << interface.BlockCount() << " interface blocks\n";
         }
         Window window(Options{"Matrix — window and input harness", 960, 640});
         HarnessForm form(window);
@@ -79,7 +86,6 @@ int main(int argc, char** argv) {
             if (smoke && std::chrono::steady_clock::now() - started > std::chrono::milliseconds(500)) form.running = false;
         }
         FormChange(nullptr);
-        Base::CFile::ReleasePackFiles();
     } catch (const Base::CException& e) {
         std::cerr << Matrix::Text::toUtf8(e.Info()) << '\n'; return 1;
     } catch (const std::exception& e) {

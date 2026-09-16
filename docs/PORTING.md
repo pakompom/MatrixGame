@@ -25,6 +25,13 @@ Loose files override packages. Extensions are tried in the supplied order;
 ASCII case and legacy backslashes are accepted. Package streams retain ownership
 of their package after the mount list is released.
 
+`Base::FileEnvironment` owns roots and package mounts for a run. It activates
+only after every package opens successfully and restores the previous environment
+on destruction, including exception unwinding. It does not create directories.
+The legacy `CFile` context is confined to the game thread; this is lifetime
+isolation, not support for concurrent game instances. The configuration and
+window harnesses use the same scope and leave the caller's roots unchanged.
+
 Writable game directories resolve without changing the host's working directory.
 macOS uses `~/Library/Application Support/SpaceRangersHD` and
 `~/Library/Caches/SpaceRangersHD`; Linux uses the XDG data/cache locations.
