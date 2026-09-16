@@ -20,7 +20,12 @@
 
 //////////////////////////
 using wchar = wchar_t;
+#ifdef _WIN32
+using dword = unsigned long; // DWORD-compatible C++ type on Windows; always 32 bits.
+#else
 using dword = std::uint32_t;
+#endif
+static_assert(sizeof(dword) == 4);
 //////////////////////////
 
 #define IS_UNICODE() true
@@ -96,7 +101,7 @@ using namespace Base; // TODO: this namespace is not needed, remove it
 typedef wchar_t wchar;
 typedef unsigned char byte;
 typedef unsigned short word;
-typedef std::uint32_t dword;
+
 typedef unsigned long long int64;
 typedef unsigned int uint;
 

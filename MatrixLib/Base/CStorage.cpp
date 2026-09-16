@@ -8,14 +8,12 @@
 #include "CStorage.hpp"
 #include "CRC32.hpp"
 
-#undef ZEXPORT
-#define ZEXPORT __cdecl
 
 #include "zlib.h"
 
 namespace Base {
 
-static int ZL03_UnCompress(CBuf &out, BYTE *in, int inlen) {
+static int ZL03_UnCompress(CBuf &out, std::uint8_t *in, int inlen) {
     out.Clear();
 
     if (inlen < 8)
@@ -32,9 +30,9 @@ static int ZL03_UnCompress(CBuf &out, BYTE *in, int inlen) {
         out.Pointer(optr);
         out.Expand(65000);
 
-        DWORD len = out.Len() - optr;
-        int szb = *(DWORD *)(in + iptr);
-        if (uncompress(out.Buff<BYTE>() + optr, &len, in + iptr + 4, szb) != Z_OK) {
+        uLongf len = out.Len() - optr;
+        int szb = *(std::uint32_t *)(in + iptr);
+        if (uncompress(out.Buff<std::uint8_t>() + optr, &len, in + iptr + 4, szb) != Z_OK) {
             out.Clear();
             return 0;
         }
@@ -48,7 +46,7 @@ static int ZL03_UnCompress(CBuf &out, BYTE *in, int inlen) {
     return optr;
 }
 
-static void ZL03_Compression(CBuf &out, BYTE *in, int inlen) {
+static void ZL03_Compression(CBuf &out, std::uint8_t *in, int inlen) {
     out.Clear();
     out.Add<uint8_t>('Z');
     out.Add<uint8_t>('L');
@@ -67,14 +65,14 @@ static void ZL03_Compression(CBuf &out, BYTE *in, int inlen) {
         out.Pointer(ptro);
         out.Expand(65536 * 2);
 
-        DWORD len = out.Len() - ptro + 4;
-        int res = compress2(out.Buff<BYTE>() + ptro + 4, &len, in + ptri, 65000, Z_BEST_COMPRESSION);
+        uLongf len = out.Len() - ptro + 4;
+        int res = compress2(out.Buff<std::uint8_t>() + ptro + 4, &len, in + ptri, 65000, Z_BEST_COMPRESSION);
         if (res != Z_OK) {
             debugbreak();
         }
         ptri += 65000;
 
-        *(DWORD *)(out.Buff<BYTE>() + ptro) = len;
+        *(std::uint32_t *)(out.Buff<std::uint8_t>() + ptro) = len;
         ptro += len + 4;
         out.SetLenNoShrink(ptro);
 
@@ -86,17 +84,17 @@ static void ZL03_Compression(CBuf &out, BYTE *in, int inlen) {
         out.Pointer(ptro);
         out.Expand(szi * 2);
 
-        DWORD len = szi;
-        compress2(out.Buff<BYTE>() + ptro + 4, &len, in + ptri, szi, Z_BEST_COMPRESSION);
+        uLongf len = szi;
+        compress2(out.Buff<std::uint8_t>() + ptro + 4, &len, in + ptri, szi, Z_BEST_COMPRESSION);
 
-        *(DWORD *)(out.Buff<BYTE>() + ptro) = len;
+        *(std::uint32_t *)(out.Buff<std::uint8_t>() + ptro) = len;
         ptro += len + 4;
 
         ++cnt;
     }
 
     out.SetLenNoShrink(ptro);
-    *(DWORD *)(out.Buff<BYTE>() + 4) = cnt;
+    *(std::uint32_t *)(out.Buff<std::uint8_t>() + 4) = cnt;
 }
 
 CStorageRecordItem::~CStorageRecordItem() {}
@@ -112,8 +110,8 @@ void CStorageRecordItem::ReleaseBuf(CHeap *heap) {
     }
 }
 
-DWORD CStorageRecordItem::CalcUniqID(DWORD xi) {
-    DWORD x = CalcCRC32_Buf(xi, m_Name.c_str(), m_Name.length() * sizeof(wchar));
+std::uint32_t CStorageRecordItem::CalcUniqID(std::uint32_t xi) {
+    std::uint32_t x = CalcCRC32_Buf(xi, m_Name.c_str(), m_Name.length() * sizeof(wchar));
     x = CalcCRC32_Buf(x, m_Buf->Get(), m_Buf->Len());
     x = CalcCRC32_Buf(x, &m_Type, sizeof(m_Type));
     return x;
@@ -127,7 +125,7 @@ void CStorageRecordItem::Save(CBuf &buf, bool compression) {
     if (compression) {
         buf.Add<uint32_t>(m_Type | ST_COMPRESSED);
         CBuf cb;
-        ZL03_Compression(cb, (BYTE *)m_Buf->Get(), m_Buf->Len());
+        ZL03_Compression(cb, (std::uint8_t *)m_Buf->Get(), m_Buf->Len());
 
         buf.Add<uint32_t>(cb.Len());
         buf.Add(cb.Get(), cb.Len());
@@ -142,12 +140,12 @@ bool CStorageRecordItem::Load(CBuf &buf) {
     ASSERT(m_Buf);
 
     m_Name = buf.WStr();
-    m_Type = (EStorageType)buf.Get<DWORD>();
-    DWORD sz = buf.Get<DWORD>();
+    m_Type = (EStorageType)buf.Get<std::uint32_t>();
+    std::uint32_t sz = buf.Get<std::uint32_t>();
 
     if (m_Type & ST_COMPRESSED) {
         m_Type = (EStorageType)(m_Type & ST_COMPRESSED);
-        if (0 == ZL03_UnCompress(*m_Buf, buf.Buff<BYTE>() + buf.Pointer(), sz))
+        if (0 == ZL03_UnCompress(*m_Buf, buf.Buff<std::uint8_t>() + buf.Pointer(), sz))
             return false;
     }
     else {
@@ -201,8 +199,8 @@ void CStorageRecord::Save(CBuf &buf, bool compression) {
     }
 }
 
-DWORD CStorageRecord::CalcUniqID(DWORD xi) {
-    DWORD x = CalcCRC32_Buf(xi, m_Name.c_str(), m_Name.length() * sizeof(wchar));
+std::uint32_t CStorageRecord::CalcUniqID(std::uint32_t xi) {
+    std::uint32_t x = CalcCRC32_Buf(xi, m_Name.c_str(), m_Name.length() * sizeof(wchar));
     for (int i = 0; i < m_ItemsCount; ++i) {
         x = m_Items[i].CalcUniqID(x);
     }
@@ -220,7 +218,7 @@ bool CStorageRecord::Load(CBuf &buf) {
     }
 
     m_Name = buf.WStr();
-    m_ItemsCount = buf.Get<DWORD>();
+    m_ItemsCount = buf.Get<std::uint32_t>();
     if (m_ItemsCount == 0)
         return true;
 
@@ -296,8 +294,8 @@ CDataBuf *CStorage::GetBuf(const wchar *table, const wchar *column, EStorageType
     return NULL;
 }
 
-DWORD CStorage::CalcUniqID(void) {
-    DWORD x = 0xFFFFFFFF;
+std::uint32_t CStorage::CalcUniqID(void) {
+    std::uint32_t x = 0xFFFFFFFF;
     for (int i = 0; i < m_RecordsCnt; ++i) {
         x = m_Records[i].CalcUniqID(x);
     }
@@ -337,20 +335,20 @@ void CStorage::Save(CBuf &buf, bool compression) {
 
     if (compression) {
         CBuf buf2;
-        ZL03_Compression(buf2, buf.Buff<BYTE>() + 8, buf.Len() - 8);
+        ZL03_Compression(buf2, buf.Buff<std::uint8_t>() + 8, buf.Len() - 8);
         buf.SetLenNoShrink(8);
         buf.Expand(buf2.Len());
         buf.SetLenNoShrink(8 + buf2.Len());
-        memcpy(buf.Buff<BYTE>() + 8, buf2.Get(), buf2.Len());
+        memcpy(buf.Buff<std::uint8_t>() + 8, buf2.Get(), buf2.Len());
     }
 }
 
 bool CStorage::Load(CBuf &buf_in) {
     buf_in.Pointer(0);
-    DWORD tag = buf_in.Get<DWORD>();
+    std::uint32_t tag = buf_in.Get<std::uint32_t>();
     if (tag != 0x47525453)
         return false;
-    DWORD ver = buf_in.Get<DWORD>();
+    std::uint32_t ver = buf_in.Get<std::uint32_t>();
 
     if (ver > 1)
         return false;
@@ -360,7 +358,7 @@ bool CStorage::Load(CBuf &buf_in) {
 
     if (ver == 1) {
         // compression!
-        ZL03_UnCompress(buf2, buf_in.Buff<BYTE>() + 8, buf_in.Len() - 8);
+        ZL03_UnCompress(buf2, buf_in.Buff<std::uint8_t>() + 8, buf_in.Len() - 8);
         buf = &buf2;
         buf2.Pointer(0);
     }
@@ -373,7 +371,7 @@ bool CStorage::Load(CBuf &buf_in) {
         m_Records = NULL;
     }
 
-    m_RecordsCnt = buf->Get<DWORD>();
+    m_RecordsCnt = buf->Get<std::uint32_t>();
     if (m_RecordsCnt == 0)
         return true;
 
@@ -439,14 +437,14 @@ void CStorage::RestoreBlockPar(const wchar *root, CBlockPar &bp) {
     CDataBuf *propkey = GetBuf(root, L"0", ST_WCHAR);
     CDataBuf *propval = GetBuf(root, L"1", ST_WCHAR);
 
-    for (DWORD i = 0; i < propkey->GetArraysCount(); ++i) {
+    for (std::uint32_t i = 0; i < propkey->GetArraysCount(); ++i) {
         bp.ParAdd(propkey->GetAsWStr(i), propval->GetAsWStr(i));
     }
 
     propkey = GetBuf(root, L"2", ST_WCHAR);
     propval = GetBuf(root, L"3", ST_WCHAR);
 
-    for (DWORD i = 0; i < propkey->GetArraysCount(); ++i) {
+    for (std::uint32_t i = 0; i < propkey->GetArraysCount(); ++i) {
         CBlockPar *bp1 = bp.BlockAdd(propkey->GetAsWStr(i));
         RestoreBlockPar(propval->GetAsWStr(i).c_str(), *bp1);
     }

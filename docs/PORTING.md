@@ -14,7 +14,27 @@ ctest --preset native-debug
 `native-release` and `native-sanitize` provide equivalent release and ASan/UBSan
 builds. Sanitizers require Clang or GCC. Build directories never contain source
 changes. `MATRIXGAME_ASSET_ROOT` points to a separately installed game's directory;
-assets must not be committed or modified by tests.
+assets must not be committed or modified by tests. zlib and libpng development
+packages are required. Windows builders can fetch pinned source releases with
+`MATRIXGAME_FETCH_DEPS=ON` (the Windows default).
+
+The game-facing `CFile` now uses the native file layer and the portable package
+reader on every platform. `CFile::SetDataRoot` and `SetWriteRoot` separate installed
+resources from writable output without changing the host's working directory.
+Loose files override packages. Extensions are tried in the supplied order;
+ASCII case and legacy backslashes are accepted. Package streams retain ownership
+of their package after the mount list is released.
+
+To inspect a real package without extracting or modifying it:
+
+```
+build/native-debug/MatrixInspectAssets /path/to/game/DATA/robots.pkg --verify
+```
+
+The package reader validates fixed 158-byte directory records and decodes ZL02
+blocks with bounded reads, explicit little-endian values, and zlib's native length
+type. It does not serialize runtime pointers. `MATRIXGAME_ASSET_ROOT` additionally
+enables this full-package integration check in CTest.
 
 Windows retains the original game build by default, including the
 `MATRIXGAME_BUILD_DLL` option and native D3D9. The `native-*` presets explicitly

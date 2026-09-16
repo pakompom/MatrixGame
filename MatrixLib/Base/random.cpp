@@ -1,6 +1,7 @@
 #include <cmath>
+#include <cstdlib>
 
-namespace random
+namespace MatrixRandom
 {
 
 void seed(unsigned int val)
@@ -31,11 +32,11 @@ double RndFloat(double zmin, double zmax)
     return zmin + RndFloat() * (zmax - zmin);
 }
 
-} // namespace random
+} // namespace MatrixRandom
 
 double RND(int from, int to)
 {
-    return ((double)random::Rnd() * (1.0 / (RAND_MAX)) * (fabs(double((to) - (from)))) + (from));
+    return ((double)MatrixRandom::Rnd() * (1.0 / (RAND_MAX)) * (fabs(double((to) - (from)))) + (from));
 }
 
 float FRND(int x)

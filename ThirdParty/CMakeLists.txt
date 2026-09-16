@@ -1,73 +1,32 @@
-include(ExternalProject)
-
-cmake_policy(SET CMP0097 NEW) # skip updating submodules
-
-# Only define TOOLCHAIN_ARGS if CMAKE_TOOLCHAIN_FILE is set. Needed for linux cross compilation.
-if(DEFINED CMAKE_TOOLCHAIN_FILE)
-  set(TOOLCHAIN_ARGS "-DCMAKE_TOOLCHAIN_FILE=${CMAKE_TOOLCHAIN_FILE}" "-DCMAKE_POLICY_VERSION_MINIMUM=3.5")
-else()
-  set(TOOLCHAIN_ARGS "")
+# Prefer installed packages. Windows builders may fetch pinned source releases.
+include(FetchContent)
+option(MATRIXGAME_FETCH_DEPS "Fetch missing zlib and libpng from pinned releases" ${WIN32})
+find_package(ZLIB QUIET)
+if(NOT ZLIB_FOUND)
+    if(NOT MATRIXGAME_FETCH_DEPS)
+        message(FATAL_ERROR "zlib is required. Install its development package or set MATRIXGAME_FETCH_DEPS=ON.")
+    endif()
+    set(ZLIB_BUILD_EXAMPLES OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(matrix_zlib GIT_REPOSITORY https://github.com/madler/zlib.git GIT_TAG v1.3.1 GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(matrix_zlib)
+    add_library(ZLIB::ZLIB ALIAS zlibstatic)
+    set(ZLIB_INCLUDE_DIR "${matrix_zlib_SOURCE_DIR}" CACHE PATH "" FORCE)
+    set(ZLIB_LIBRARY zlibstatic CACHE STRING "" FORCE)
+    set(ZLIB_FOUND TRUE)
 endif()
-
-ExternalProject_Add(zlib-external
-  GIT_REPOSITORY https://github.com/madler/zlib
-  GIT_TAG        v1.2.11
-  GIT_SUBMODULES ""
-  UPDATE_DISCONNECTED false
-  PREFIX         zlib
-  CMAKE_ARGS
-    ${TOOLCHAIN_ARGS}
-    -DCMAKE_INSTALL_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/zlib
-    -DBUILD_SHARED_LIBS=False
-  INSTALL_COMMAND
-    ${CMAKE_COMMAND}
-      --build .
-      --target install
-      --config Release
-)
-
-add_library(ZLIB INTERFACE)
-target_include_directories(ZLIB INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/zlib/include)
-target_link_directories(ZLIB INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/zlib/lib)
-target_link_libraries(ZLIB INTERFACE zlibstatic)
-add_dependencies(ZLIB zlib-external)
-
-if(MSVC)
-  set(ZLIB_STATIC_FILENAME zlibstatic.lib)
-else()
-  set(ZLIB_STATIC_FILENAME libzlibstatic.a)
+find_package(PNG QUIET)
+if(NOT PNG_FOUND)
+    if(NOT MATRIXGAME_FETCH_DEPS)
+        message(FATAL_ERROR "libpng is required. Install its development package or set MATRIXGAME_FETCH_DEPS=ON.")
+    endif()
+    set(PNG_SHARED OFF CACHE BOOL "" FORCE)
+    set(PNG_STATIC ON CACHE BOOL "" FORCE)
+    set(PNG_TESTS OFF CACHE BOOL "" FORCE)
+    set(PNG_TOOLS OFF CACHE BOOL "" FORCE)
+    set(PNG_EXECUTABLES OFF CACHE BOOL "" FORCE)
+    FetchContent_Declare(matrix_png GIT_REPOSITORY https://github.com/pnggroup/libpng.git GIT_TAG v1.6.43 GIT_SHALLOW TRUE)
+    FetchContent_MakeAvailable(matrix_png)
+    add_library(PNG::PNG ALIAS png_static)
 endif()
-
-#===============================================================================
-
-ExternalProject_Add(libpng-external
-  GIT_REPOSITORY https://github.com/glennrp/libpng
-  GIT_TAG        v1.6.37
-  GIT_SUBMODULES ""
-  UPDATE_DISCONNECTED false
-  PREFIX         libpng
-  DEPENDS        zlib-external
-  CMAKE_ARGS
-    ${TOOLCHAIN_ARGS}
-    -DCMAKE_INSTALL_PREFIX=${CMAKE_CURRENT_BINARY_DIR}/libpng
-    -DPNG_SHARED=Off      # don't build shared libs
-    -DPNG_TESTS=Off       # don't build tests
-    -DPNG_BUILD_ZLIB=Off  # use custom zlib
-    -DZLIB_INCLUDE_DIR=${CMAKE_CURRENT_BINARY_DIR}/zlib/include
-    -DZLIB_LIBRARY=${CMAKE_CURRENT_BINARY_DIR}/zlib/lib/${ZLIB_STATIC_FILENAME}
-  INSTALL_COMMAND
-    ${CMAKE_COMMAND}
-      --build .
-      --target install
-      --config Release
-)
-
 add_library(LIBPNG INTERFACE)
-target_include_directories(LIBPNG INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/libpng/include)
-target_link_directories(LIBPNG INTERFACE ${CMAKE_CURRENT_BINARY_DIR}/libpng/lib)
-if(MSVC)
-  target_link_libraries(LIBPNG INTERFACE libpng16_static ZLIB)
-else()
-  target_link_libraries(LIBPNG INTERFACE png ZLIB)
-endif()
-add_dependencies(LIBPNG libpng-external)
+target_link_libraries(LIBPNG INTERFACE PNG::PNG)

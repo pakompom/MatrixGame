@@ -6,7 +6,7 @@
 #include "CHeap.hpp"
 #include "CException.hpp"
 
-#include <windows.h>
+#include <cstdio>
 #include <stdlib.h>
 
 #include <utils.hpp>
@@ -151,7 +151,7 @@ void SMemHeader::Release(void) {
                 line));
 #else
             auto str = utils::format("Memory corruption detected at:\n%s - %d", file, line);
-            MessageBox(NULL, str.c_str(), "Memory corruption!", MB_OK | MB_ICONERROR);
+            std::fprintf(stderr, "%s\n", str.c_str());
             debugbreak();
 #endif
         }
@@ -191,7 +191,7 @@ void CHeap::StaticDeInit(void) {
             }
             SMemHeader::last_mem_block = SMemHeader::last_mem_block->prev;
         }
-        MessageBoxA(0, buf.c_str(), "Memory leaks!!!!!!!!!", MB_ICONEXCLAMATION);
+        std::fprintf(stderr, "%s\n", buf.c_str());
     }
 }
 

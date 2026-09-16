@@ -10,11 +10,9 @@
 #include <cstdint>
 #include <utils.hpp>
 
-#include <windows.h>
+#include <chrono>
 
-#ifdef __GNUC__
-#include <x86intrin.h>
-#endif
+
 
 #include <string>
 #include <cstdint>
@@ -24,13 +22,11 @@ void writedump(const char *txt);
 #endif
 
 // lint -e522, -e10, -e533, -e1712
-#pragma warning(disable : 4508)
-inline unsigned __int64 GetCPUTakt(void) {
-    return __rdtsc();  // 0x0F, 0x31
-    //        _emit      0x0f
-    //        _emit      0x31
+// Monotonic nanoseconds, independent of CPU architecture and frequency.
+inline std::uint64_t GetCPUTakt() {
+    return std::chrono::duration_cast<std::chrono::nanoseconds>(
+        std::chrono::steady_clock::now().time_since_epoch()).count();
 }
-#pragma warning(default : 4508)
 // lint +e522, +e10, +e533
 
 #if defined _DEBUG || defined _TRACE
@@ -140,10 +136,10 @@ struct SDebugCallInfo {
 #define DEBUG_CALL_INFO SDebugCallInfo(__FILE__, __LINE__)
 
 // lint -e773
-#define TAKT_BEGIN() unsigned __int64 t___takt = GetCPUTakt()
+#define TAKT_BEGIN() std::uint64_t t___takt = GetCPUTakt()
 // lint +e773
 #define TAKT_END(ss)                               \
-    unsigned __int64 t___takt2 = GetCPUTakt();     \
+    std::uint64_t t___takt2 = GetCPUTakt();     \
     static int t___i = 0;                          \
     static int t___smooth[64];                     \
     t___smooth[t___i] = int(t___takt2 - t___takt); \
@@ -165,7 +161,7 @@ class CDebugTracer {
     CDebugTracer *m_next;
     CDebugTracer *m_prev;
 #ifdef _TIMING
-    LARGE_INTEGER m_intime;
+    std::uint64_t m_intime;
 #endif
 
 #ifdef MSVC7

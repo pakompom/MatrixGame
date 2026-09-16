@@ -85,7 +85,7 @@ target_sources(
     MatrixLib
     PRIVATE
         ${3G_SOURCES} ${3G_HEADERS}
-        ${BASE_SOURCES} ${BASE_HEADERS}
+        Base/Registry.cpp ${BASE_HEADERS}
         ${BITMAP_SOURCES} ${BITMAP_HEADERS}
 )
 
@@ -101,6 +101,7 @@ target_link_libraries(
     MatrixLib
     PUBLIC
         LIBPNG
+        MatrixBase
         ${DIRECTX9_LIBRARIES}
 )
 

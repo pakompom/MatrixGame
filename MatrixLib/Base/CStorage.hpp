@@ -6,7 +6,7 @@
 #ifndef STORAGE_INCLUDE
 #define STORAGE_INCLUDE
 
-#include <windows.h>
+#include <cstdint>
 
 #include "CHeap.hpp"
 #include "CException.hpp"
@@ -31,40 +31,40 @@ inline int StorageTypeSize(EStorageType t) {
 
 class CDataBuf : public CBuf {
     struct SDataBufHeader {
-        DWORD alloc_table_disp;
-        DWORD arrays_count;
+        std::uint32_t alloc_table_disp;
+        std::uint32_t arrays_count;
         int element_type_size;
     };
 
     struct SDataBufAllocTableEntry {
-        DWORD disp;
-        DWORD count;
-        DWORD allocated_count;
+        std::uint32_t disp;
+        std::uint32_t count;
+        std::uint32_t allocated_count;
     };
 
     SDataBufAllocTableEntry *TableEntry(int i) {
         SDataBufHeader *header = Buff<SDataBufHeader>();
-        return (SDataBufAllocTableEntry *)(Buff<BYTE>() + header->alloc_table_disp +
+        return (SDataBufAllocTableEntry *)(Buff<std::uint8_t>() + header->alloc_table_disp +
                                            i * sizeof(SDataBufAllocTableEntry));
     }
 
     template <class D>
     D *GetFirstElement(SDataBufAllocTableEntry *te) {
-        return (D *)(Buff<BYTE>() + te->disp);
+        return (D *)(Buff<std::uint8_t>() + te->disp);
     }
     template <class D>
     D *GetEndElement(SDataBufAllocTableEntry *te) {
-        return ((D *)(Buff<BYTE>() + te->disp)) + te->count;
+        return ((D *)(Buff<std::uint8_t>() + te->disp)) + te->count;
     }
 
-    void ExpandArray(DWORD i, DWORD sz) {
+    void ExpandArray(std::uint32_t i, std::uint32_t sz) {
         Expand(sz);
         SDataBufHeader *header = Buff<SDataBufHeader>();
         ++i;
 
-        BYTE *data0 = (header->arrays_count <= i) ? (Buff<BYTE>() + header->alloc_table_disp)
-                                                  : GetFirstElement<BYTE>(TableEntry(i));
-        BYTE *data1 = BuffEnd<BYTE>() - sz;
+        std::uint8_t *data0 = (header->arrays_count <= i) ? (Buff<std::uint8_t>() + header->alloc_table_disp)
+                                                  : GetFirstElement<std::uint8_t>(TableEntry(i));
+        std::uint8_t *data1 = BuffEnd<std::uint8_t>() - sz;
 
         for (; i < header->arrays_count; ++i) {
             TableEntry(i)->disp += sz;
@@ -85,7 +85,7 @@ public:
     }
 
     template <class D>
-    void AddToArray(DWORD i, D d) {
+    void AddToArray(std::uint32_t i, D d) {
         SDataBufHeader *header = Buff<SDataBufHeader>();
         ASSERT(sizeof(D) == header->element_type_size);
         ASSERT(i < header->arrays_count);
@@ -100,7 +100,7 @@ public:
     }
 
     template <class D>
-    void AddToArray(DWORD i, const D *d, int count) {
+    void AddToArray(std::uint32_t i, const D *d, int count) {
         SDataBufHeader *header = Buff<SDataBufHeader>();
         ASSERT(sizeof(D) == header->element_type_size);
         ASSERT(i < header->arrays_count);
@@ -115,7 +115,7 @@ public:
     }
 
     template <class D>
-    void SetArrayLength(DWORD i, int newlen) {
+    void SetArrayLength(std::uint32_t i, int newlen) {
         SDataBufHeader *header = Buff<SDataBufHeader>();
         ASSERT(sizeof(D) == header->element_type_size);
         ASSERT(i < header->arrays_count);
@@ -129,7 +129,7 @@ public:
     }
 
     template <class D>
-    void SetArray(DWORD i, const D *d, int count) {
+    void SetArray(std::uint32_t i, const D *d, int count) {
         SetArrayLength<D>(i, count);
         memcpy(GetFirst<D>(i), d, count * sizeof(D));
     }
@@ -140,8 +140,8 @@ public:
         Expand(sz);
         header = Buff<SDataBufHeader>();
 
-        BYTE *data0 = Buff<BYTE>() + header->alloc_table_disp;
-        BYTE *data1 = BuffEnd<BYTE>() - sz;
+        std::uint8_t *data0 = Buff<std::uint8_t>() + header->alloc_table_disp;
+        std::uint8_t *data1 = BuffEnd<std::uint8_t>() - sz;
         memmove(data0 + header->element_type_size * 16, data0, data1 - data0);
 
         header->alloc_table_disp += header->element_type_size * 16;
@@ -154,8 +154,8 @@ public:
         return header->arrays_count - 1;
     }
 
-    DWORD GetArrayLength(int i) { return TableEntry(i)->count; }
-    DWORD GetArraysCount(void) { return Buff<SDataBufHeader>()->arrays_count; }
+    std::uint32_t GetArrayLength(int i) { return TableEntry(i)->count; }
+    std::uint32_t GetArraysCount(void) { return Buff<SDataBufHeader>()->arrays_count; }
 
     template <class D>
     D *GetFirst(int i) {
@@ -166,7 +166,7 @@ public:
         return GetEndElement<D>(TableEntry(i));
     }
 
-    void SetWStr(DWORD idx, const std::wstring &str) { SetArray<wchar>(idx, str.c_str(), str.length()); }
+    void SetWStr(std::uint32_t idx, const std::wstring &str) { SetArray<wchar>(idx, str.c_str(), str.length()); }
 
     int AddWStr(const std::wstring &str) {
         int r = AddArray();
@@ -193,7 +193,7 @@ public:
 
     int FindAsWStr(const wchar *val, int len) {
         SDataBufHeader *header = Buff<SDataBufHeader>();
-        for (DWORD i = 0; i < header->arrays_count; ++i) {
+        for (std::uint32_t i = 0; i < header->arrays_count; ++i) {
             wchar *str = GetFirst<wchar>(i);
             if (GetArrayLength(i) == len) {
                 if (0 == memcmp(val, str, len * sizeof(wchar)))
@@ -207,14 +207,14 @@ public:
 
     void Compact(void) {
         SDataBufHeader *header = Buff<SDataBufHeader>();
-        DWORD saved = 0;
-        for (DWORD i = 0; i < header->arrays_count; ++i) {
+        std::uint32_t saved = 0;
+        for (std::uint32_t i = 0; i < header->arrays_count; ++i) {
             SDataBufAllocTableEntry *te = TableEntry(i);
             if (saved) {
                 // there are some bytes saved
                 // its need to move data
-                BYTE *data0 = GetFirstElement<BYTE>(te);
-                BYTE *data1 = data0 + te->count * header->element_type_size;
+                std::uint8_t *data0 = GetFirstElement<std::uint8_t>(te);
+                std::uint8_t *data1 = data0 + te->count * header->element_type_size;
                 memcpy(data0 - saved, data0, data1 - data0);
                 te->disp -= saved;
             }
@@ -225,7 +225,7 @@ public:
         }
         if (saved) {
             // copy table
-            memcpy(Buff<BYTE>() + (header->alloc_table_disp - saved), Buff<BYTE>() + header->alloc_table_disp,
+            memcpy(Buff<std::uint8_t>() + (header->alloc_table_disp - saved), Buff<std::uint8_t>() + header->alloc_table_disp,
                    sizeof(SDataBufAllocTableEntry) * header->arrays_count);
             SetLenNoShrink(Len() - saved);
             header->alloc_table_disp -= saved;
@@ -253,7 +253,7 @@ public:
 
     CDataBuf *GetBuf(EStorageType st) { return (st == m_Type) ? m_Buf : NULL; }
 
-    DWORD CalcUniqID(DWORD x);
+    std::uint32_t CalcUniqID(std::uint32_t x);
 
     void Save(CBuf &buf, bool compression);
     bool Load(CBuf &buf);
@@ -278,7 +278,7 @@ public:
     void AddItem(const CStorageRecordItem &item);
     CDataBuf *GetBuf(const wchar *column, EStorageType st);
 
-    DWORD CalcUniqID(DWORD x);
+    std::uint32_t CalcUniqID(std::uint32_t x);
 
     void Save(CBuf &buf, bool compression);
     bool Load(CBuf &buf);
@@ -302,7 +302,7 @@ public:
     CDataBuf *GetBuf(const wchar *table, const wchar *column, EStorageType st);
     bool IsTablePresent(const wchar *table);
 
-    DWORD CalcUniqID(void);
+    std::uint32_t CalcUniqID(void);
 
     void Save(const wchar *fname, bool compression = false);
     bool Load(const wchar *fname);

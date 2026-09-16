@@ -7,7 +7,7 @@ if(MSVC)
     include_directories(AFTER ${DIRECTX9_INCLUDE_DIRS})
 endif()
 
-include(ThirdParty/CMakeLists.txt)
+
 
 list(APPEND COMPILE_DEFINITIONS MATRIXGAME_EXPORTS $<$<CONFIG:Release>:ASSERT_OFF>)
 

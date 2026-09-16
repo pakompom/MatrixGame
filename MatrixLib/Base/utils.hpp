@@ -4,7 +4,7 @@
 #include <cstdio>
 #include <stdexcept>
 #include <locale>
-#include <codecvt>
+#include <MatrixPlatform/Text.hpp>
 #include <cwchar>
 
 namespace utils {
@@ -26,7 +26,7 @@ inline std::wstring format(const wchar_t* format, Args... args)
 {
     // TODO: replace with std::format/fmt::format
     wchar_t buf[10240];
-    if (std::swprintf(buf, sizeof(buf), format, args...) < 0)
+    if (std::swprintf(buf, std::size(buf), format, args...) < 0)
     {
         throw std::runtime_error("swprintf() failed");
     }
@@ -35,14 +35,12 @@ inline std::wstring format(const wchar_t* format, Args... args)
 
 inline std::string from_wstring(std::wstring_view wstr)
 {
-    std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
-    return converter.to_bytes(std::wstring{wstr});
+    return Matrix::Text::toUtf8(wstr);
 }
 
 inline std::wstring to_wstring(std::string_view str)
 {
-    std::wstring_convert<std::codecvt_utf8_utf16<wchar_t>> converter;
-    return converter.from_bytes(std::string{str});
+    return Matrix::Text::fromUtf8(str);
 }
 
 // TODO: replace with string::starts_with from C++20

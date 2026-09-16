@@ -53,7 +53,7 @@ int ParamParser::GetInt() const
     for (const auto sym : *this)
     {
         wchar ch = sym - '0';
-        if (ch < 10)
+        if (ch >= 0 && ch < 10)
         {
             value = value * 10 + ch;
         }
@@ -78,7 +78,7 @@ uint32_t ParamParser::GetDword() const {
     wchar ch;
     for (int i = 0; i < tlen; i++) {
         ch = tstr[i] - '0';
-        if (ch < 10)
+        if (ch >= 0 && ch < 10)
             zn = zn * 10 + ch;
     }
 

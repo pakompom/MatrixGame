@@ -100,22 +100,22 @@ void CMatrixMapLogic::Clear() {
 
 int CMatrixMapLogic::Rnd() {
     DTRACE();
-    return random::Rnd();
+    return MatrixRandom::Rnd();
 }
 
 double CMatrixMapLogic::RndFloat(void) {
     DTRACE();
-    return random::RndFloat();
+    return MatrixRandom::RndFloat();
 }
 
 int CMatrixMapLogic::Rnd(int zmin, int zmax) {
     DTRACE();
-    return random::Rnd(zmin, zmax);
+    return MatrixRandom::Rnd(zmin, zmax);
 }
 
 double CMatrixMapLogic::RndFloat(double zmin, double zmax) {
     DTRACE();
-    return random::RndFloat(zmin, zmax);
+    return MatrixRandom::RndFloat(zmin, zmax);
 }
 
 void CMatrixMapLogic::GatherInfo(int type) {

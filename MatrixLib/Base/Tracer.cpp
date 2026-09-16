@@ -5,9 +5,9 @@
 
 #include "Tracer.hpp"
 
-#include <stupid_logger.hpp>
 
-#include <windows.h>
+
+
 #include <stdio.h>
 #include <exception>
 
@@ -30,7 +30,7 @@ void writedump(const char *txt) {
 #if defined _DEBUG || defined _TRACE
 
 #ifdef ENABLE_HISTORY
-BYTE CDebugTracer::m_history[HISTORY_SIZE * sizeof(SDebugCallInfo)];
+std::uint8_t CDebugTracer::m_history[HISTORY_SIZE * sizeof(SDebugCallInfo)];
 int CDebugTracer::m_hist_start;
 int CDebugTracer::m_hist_end;
 #endif
@@ -131,108 +131,6 @@ int g_CheckPointNumber;
 
 //-------------------------------------------------------//
 
-struct S_EXCEPT_CODE_T {
-    unsigned long ecode;
-    const char *ecode_str;
-};
-
-//===========================================================================//
-//                          L O C A L    C O N S T A N T S
-
-static const unsigned long S_LOGIC_ERROR = 0x004E4F47;
-
-//===========================================================================//
-//                         L O C A L    V A R I A B L E S
-
-static const S_EXCEPT_CODE_T s_ecodes[] = {{EXCEPTION_ACCESS_VIOLATION, "EXCEPTION_ACCESS_VIOLATION"},
-                                           {EXCEPTION_ARRAY_BOUNDS_EXCEEDED, "EXCEPTION_ARRAY_BOUNDS_EXCEEDED"},
-                                           {EXCEPTION_BREAKPOINT, "EXCEPTION_BREAKPOINT"},
-                                           {EXCEPTION_DATATYPE_MISALIGNMENT, "EXCEPTION_DATATYPE_MISALIGNMENT"},
-                                           {EXCEPTION_FLT_DENORMAL_OPERAND, "EXCEPTION_FLT_DENORMAL_OPERAND"},
-                                           {EXCEPTION_FLT_DIVIDE_BY_ZERO, "EXCEPTION_FLT_DIVIDE_BY_ZERO"},
-                                           {EXCEPTION_FLT_INEXACT_RESULT, "EXCEPTION_FLT_INEXACT_RESULT"},
-                                           {EXCEPTION_FLT_INVALID_OPERATION, "EXCEPTION_FLT_INVALID_OPERATION"},
-                                           {EXCEPTION_FLT_OVERFLOW, "EXCEPTION_FLT_OVERFLOW"},
-                                           {EXCEPTION_FLT_STACK_CHECK, "EXCEPTION_FLT_STACK_CHECK"},
-                                           {EXCEPTION_FLT_UNDERFLOW, "EXCEPTION_FLT_UNDERFLOW"},
-                                           {EXCEPTION_ILLEGAL_INSTRUCTION, "EXCEPTION_ILLEGAL_INSTRUCTION"},
-                                           {EXCEPTION_IN_PAGE_ERROR, "EXCEPTION_IN_PAGE_ERROR"},
-                                           {EXCEPTION_INT_DIVIDE_BY_ZERO, "EXCEPTION_INT_DIVIDE_BY_ZERO"},
-                                           {EXCEPTION_INT_OVERFLOW, "EXCEPTION_INT_OVERFLOW"},
-                                           {EXCEPTION_INVALID_DISPOSITION, "EXCEPTION_INVALID_DISPOSITION"},
-                                           {EXCEPTION_NONCONTINUABLE_EXCEPTION, "EXCEPTION_NONCONTINUABLE_EXCEPTION"},
-                                           {EXCEPTION_PRIV_INSTRUCTION, "EXCEPTION_PRIV_INSTRUCTION"},
-                                           {EXCEPTION_SINGLE_STEP, "EXCEPTION_SINGLE_STEP"},
-                                           {EXCEPTION_STACK_OVERFLOW, "EXCEPTION_STACK_OVERFLOW"},
-                                           {S_LOGIC_ERROR, "LOGIC ERROR"}};
-
-//===========================================================================//
-//                      L O C A L    F U N C T I O N S
-
-static void cpp_except_terminate(void) noexcept
-{
-    std::string message = generate_trace_text();
-    lgr.fatal(message);
-    MessageBoxA(0, message.c_str(), "Unhandled Exception", MB_ICONEXCLAMATION);
-    ExitProcess(-1);
-}
-
-//---------------------------------------------------------------------------//
-
-static LONG WINAPI sys_except_handler(EXCEPTION_POINTERS *info) noexcept
-{
-    const char *ecode_str;
-    int i;
-    int k;
-    unsigned long ecode;
-
-    ecode = info->ExceptionRecord->ExceptionCode;
-
-    if (ecode == 0xE06D7363)  // MS C++ exception
-    {
-        // DM(L"EXEC HANDLER", L"CPP");
-        cpp_except_terminate();
-    }
-
-    // DM(L"EXEC HANDLER", L"OTHER");
-
-    for (i = 0; i < X_ELEM_COUNT(s_ecodes); ++i) {
-        if (ecode == s_ecodes[i].ecode) {
-            break;
-        }
-    }
-
-    if (i < X_ELEM_COUNT(s_ecodes)) {
-        ecode_str = s_ecodes[i].ecode_str;
-    }
-    else {
-        ecode_str = "UNKNOWN EXCEPTION";
-    }
-
-    auto message =
-        utils::format(
-            "Program executed an illegal operation and was closed :("
-            "\nexception code: 0x%X(%s)"
-            "\nexception address: %p\n",
-            ecode, ecode_str, info->ExceptionRecord->ExceptionAddress);
-
-    k = info->ExceptionRecord->NumberParameters;
-
-    for (i = 0; i < k; ++i) {
-        message += utils::format("exception parameter %u) 0x%x", i, info->ExceptionRecord->ExceptionInformation[i]);
-    }
-
-    message += "++FATAL ERROR++\n";
-    message += generate_trace_text();
-
-    lgr.fatal(message);
-    MessageBoxA(0, message.c_str(), "Unhandled Exception", MB_ICONEXCLAMATION);
-
-    return EXCEPTION_EXECUTE_HANDLER;
-}
-
-//---------------------------------------------------------------------------//
-
 #ifdef ENABLE_HISTORY
 
 void CDebugTracer::SaveHistory(void) throw() {
@@ -304,9 +202,7 @@ void CDebugTracer::StaticInit(void) throw() {
     m_hist_end = 0;
 #endif
 
-    std::set_terminate((std::terminate_handler)&cpp_except_terminate);
-
-    SetUnhandledExceptionFilter(sys_except_handler);
+    // The embedding host owns process-wide exception handlers.
 }
 
 //===========================================================================//
@@ -344,7 +240,7 @@ CDebugTracer ::CDebugTracer(const char *src_file, int src_line, bool cp) throw()
         m_call_trace = this;
     }
 #ifdef _TIMING
-    QueryPerformanceCounter(&m_intime);
+    m_intime = GetCPUTakt();
 #endif
 }
 
@@ -355,22 +251,7 @@ CDebugTracer::~CDebugTracer() throw() {
     }
 #endif
 
-#ifdef _TIMING
-    LARGE_INTEGER m_outtime;
-    LARGE_INTEGER m_freq;
-    QueryPerformanceCounter(&m_outtime);
-#endif
-
     this->m_call_trace = this->m_call_trace->sub(this->m_call_trace->m_prev);
-#ifdef _TIMING
-
-    QueryPerformanceFrequency(&m_freq);
-
-    DWORD time = (DWORD)(m_outtime.QuadPart - m_intime.QuadPart);
-#ifdef MSVC7
-    // if (!m_checkpoint) DM((char *)m_src_func, ("Time: " + CStr((int)time)).Get());
-#endif
-#endif
 }
 
 //---------------------------------------------------------------------------//
@@ -434,7 +315,7 @@ const CDebugTracer *CDebugTracer::get_call(const CDebugTracer *item) throw() {
         return 0;
     }
     else {
-        return CDebugTracer::m_call_trace->m_prev;
+        return CDebugTracer::m_call_trace ? CDebugTracer::m_call_trace->m_prev : nullptr;
     }
 }
 

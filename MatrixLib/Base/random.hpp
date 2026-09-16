@@ -1,6 +1,6 @@
 #pragma once
 
-namespace random
+namespace MatrixRandom
 {
 
 void seed(unsigned int val);
@@ -10,7 +10,7 @@ double RndFloat();
 int Rnd(int zmin, int zmax);
 double RndFloat(double zmin, double zmax);
 
-} // namespace random
+} // namespace MatrixRandom
 
 double RND(int from, int to);
 float FRND(int x);

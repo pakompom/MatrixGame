@@ -10,6 +10,9 @@
 
 #include <cstring> // for std::memset
 #include <cstdint>
+#include <cstdlib>
+#include <cstddef>
+#include <new>
 
 #if (defined _DEBUG) || (defined FORCE_ENABLE_MEM_SPY)
 #define MEM_SPY_ENABLE
@@ -75,7 +78,7 @@ namespace Base {
 #define MEM_CHECK_BOUND_SIZE 256
 #define MEM_CHECK_FILLER     0xAC
 
-struct SMemHeader {
+struct alignas(std::max_align_t) SMemHeader {
     static SMemHeader *first_mem_block;
     static SMemHeader *last_mem_block;
     static uint32_t fullsize;

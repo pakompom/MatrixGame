@@ -1,679 +1,168 @@
 // MatrixGame - SR2 Planetary battles engine
-// Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
-// Licensed under GPLv2 or any later version
-// Refer to the LICENSE file included
-
-#include <cstdint>
-
+// Licensed under GPLv2 or any later version; see LICENSE.
 #include "CFile.hpp"
-#include "CHeap.hpp"
 #include "CException.hpp"
-#include "Pack.hpp"
-
-#include <utils.hpp>
+#include <MatrixPlatform/Text.hpp>
+#include <algorithm>
+#include <limits>
 
 namespace Base {
-
-#ifndef MAXEXP_EXPORTS
-CPackCollection *CFile::m_Packs;
-int CFile::m_PacksRef;
-
-void CFile::AddPackFile(const wchar *name) {
-    if (m_Packs == NULL) {
-        m_Packs = HNew(nullptr) CPackCollection(nullptr);
-    }
-
-    m_Packs->AddPacketFile(name);
+namespace {
+namespace IO = Matrix::IO;
+namespace fs = std::filesystem;
+using Matrix::Text::toUtf8;
+using Matrix::Text::fromUtf8;
+struct Mounts {
+    fs::path data = fs::current_path();
+    fs::path write = data;
+    std::vector<fs::path> pending;
+    std::vector<Matrix::Assets::Package> packages;
+};
+Mounts& mounts() { static Mounts value; return value; }
+fs::path native(std::wstring_view name) {
+    auto text = toUtf8(name);
+    std::replace(text.begin(), text.end(), '\\', '/');
+    return IO::pathFromUtf8(text);
 }
-void CFile::OpenPackFiles(void) {
-    if (m_Packs) {
-        if (!m_Packs->OpenPacketFiles()) {
-            ReleasePackFiles();
+fs::path under(const fs::path& root, const fs::path& path) { return path.is_absolute() ? path : root / path; }
+template <class F> decltype(auto) translated(F&& f) {
+    try { return f(); }
+    catch (const std::exception& e) { ERROR_S(fromUtf8(e.what())); }
+}
+std::uint32_t narrow(std::int64_t value) {
+    if (value < 0 || std::uint64_t(value) > std::numeric_limits<std::uint32_t>::max())
+        ERROR_S(L"File offset exceeds legacy 32-bit API; use the Full method");
+    return static_cast<std::uint32_t>(value);
+}
+bool wildcard(std::string_view pattern, std::string_view name) {
+    std::size_t p = 0, n = 0, star = std::string_view::npos, retry = 0;
+    if (pattern == "*.*") pattern = "*";
+    while (n < name.size()) {
+        if (p < pattern.size() && (pattern[p] == '?' || pattern[p] == name[n])) { ++p; ++n; }
+        else if (p < pattern.size() && pattern[p] == '*') { star = p++; retry = n; }
+        else if (star != std::string_view::npos) { p = star + 1; n = ++retry; }
+        else return false;
+    }
+    while (p < pattern.size() && pattern[p] == '*') ++p;
+    return p == pattern.size();
+}
+}
+void CFile::StaticInit() { ReleasePackFiles(); }
+void CFile::SetDataRoot(const std::wstring& directory) {
+    translated([&] {
+        auto path = IO::resolveExisting(fs::absolute(native(directory)));
+        if (path.empty() || !fs::is_directory(path)) throw std::runtime_error("Asset root is not a directory");
+        mounts().data = path;
+    });
+}
+void CFile::SetWriteRoot(const std::wstring& directory) {
+    translated([&] { mounts().write = fs::absolute(native(directory)); });
+}
+void CFile::AddPackFile(const wchar* name) { translated([&] { mounts().pending.push_back(under(mounts().data, native(name))); }); }
+void CFile::OpenPackFiles() {
+    translated([&] {
+        std::vector<Matrix::Assets::Package> loaded;
+        for (const auto& path : mounts().pending) {
+            const auto resolved = IO::resolveExisting(path);
+            if (resolved.empty()) throw std::runtime_error("Package not found: " + IO::pathToUtf8(path));
+            loaded.emplace_back(resolved);
         }
-    }
+        mounts().packages = std::move(loaded);
+    });
 }
-
-void CFile::ReleasePackFiles(void) {
-    if (m_Packs) {
-        ASSERT(m_PacksRef == 0);
-
-        HDelete(CPackCollection, m_Packs, m_Packs->m_Heap);
-        m_Packs = NULL;
-    }
+void CFile::ReleasePackFiles() { mounts().packages.clear(); mounts().pending.clear(); }
+void CFile::Clear() { file_.close(); packed_.reset(); opens_ = 0; name_.clear(); }
+void CFile::Init(const wchar* filename, int len) {
+    if (len < 0 || !filename) ERROR_S(L"Invalid file name");
+    Init(std::wstring(filename, static_cast<std::size_t>(len)));
 }
-#endif
-
-CFile::CFile() : CMain(), m_FileName{} {
-#ifndef MAXEXP_EXPORTS
-    m_PackHandle = 0xFFFFFFFF;
-#endif
-    m_Handle = INVALID_HANDLE_VALUE;
-    m_Open = 0;
-}
-
-CFile::CFile(const std::wstring &filename) : CMain(), m_FileName{} {
-#ifndef MAXEXP_EXPORTS
-    m_PackHandle = 0xFFFFFFFF;
-#endif
-    m_Handle = INVALID_HANDLE_VALUE;
-    m_Open = 0;
-    Init(filename);
-}
-
-CFile::CFile(const wchar *filename) : CMain(), m_FileName{} {
-#ifndef MAXEXP_EXPORTS
-    m_PackHandle = 0xFFFFFFFF;
-#endif
-    m_Handle = INVALID_HANDLE_VALUE;
-    m_Open = 0;
-    Init(filename);
-}
-
-CFile::CFile(const wchar *filename, int len) : CMain(), m_FileName{} {
-#ifndef MAXEXP_EXPORTS
-    m_PackHandle = 0xFFFFFFFF;
-#endif
-    m_Handle = INVALID_HANDLE_VALUE;
-    m_Open = 0;
-    Init(filename, len);
-}
-
-CFile::~CFile() {
+void CFile::Init(const std::wstring& filename) {
     Clear();
+    name_ = filename.substr(0, filename.find(L'?'));
 }
-
-void CFile::Clear(void) {
-    m_Open = 0;
-    Close();
-    m_FileName.clear();
-}
-
-void CFile::Init(const wchar *filename, int len) {
-    Clear();
-    m_FileName = std::wstring{filename, static_cast<size_t>(len)};
-}
-
-void CFile::Open(DWORD shareMode) {
-    if (m_Open == 0) {
-        if (IS_UNICODE()) {
-            m_Handle = CreateFileW(m_FileName.c_str(), GENERIC_READ | GENERIC_WRITE, shareMode, NULL,
-                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-        }
-        else {
-            m_Handle = CreateFileA(utils::from_wstring(m_FileName).c_str(), GENERIC_READ | GENERIC_WRITE,
-                                   shareMode, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-        }
-        if (m_Handle == INVALID_HANDLE_VALUE) {
-            // only real files can be opened for read/WRITE mode
-
-            ERROR_S2(L"Error open file: ", m_FileName.c_str());
-        }
-    }
-    m_Open++;
-}
-
-void CFile::OpenRead(DWORD shareMode) {
-    if (m_Open == 0) {
-        if (IS_UNICODE()) {
-            m_Handle = CreateFileW(m_FileName.c_str(), GENERIC_READ, shareMode, NULL, OPEN_EXISTING,
-                                   FILE_ATTRIBUTE_NORMAL, NULL);
-        }
-        else {
-            m_Handle = CreateFileA(utils::from_wstring(m_FileName).c_str(), GENERIC_READ, shareMode, NULL,
-                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
-        }
-
-#ifndef MAXEXP_EXPORTS
-        if (m_Handle == INVALID_HANDLE_VALUE) {
-            // so, real file not found. may be it is in packet?
-
-            if (m_Packs) {
-                m_PackHandle = m_Packs->Open(utils::from_wstring(m_FileName.c_str()));
-            }
-
-            if (m_PackHandle == 0xFFFFFFFF) {
-                ERROR_S2(L"Error open file: ", m_FileName.c_str());
-            }
-            else {
-                ++m_PacksRef;
+void CFile::open(IO::OpenMode mode, std::uint32_t share) {
+    if (opens_) { ++opens_; return; }
+    translated([&] {
+        const auto path = native(name_);
+        const auto& root = mode == IO::OpenMode::Read ? mounts().data : mounts().write;
+        const auto requested = under(root, path);
+        const auto resolved = IO::resolveExisting(requested);
+        if (mode == IO::OpenMode::Read && resolved.empty() && !path.is_absolute()) {
+            for (const auto& package : mounts().packages) {
+                auto stream = package.open(toUtf8(name_));
+                if (stream) { packed_ = std::move(stream); opens_ = 1; return; }
             }
         }
-#endif
-    }
-    m_Open++;
+        file_ = IO::File(resolved.empty() ? requested : resolved, mode, share);
+        opens_ = 1;
+    });
 }
-
-bool CFile::OpenReadNE(DWORD shareMode) {
-    if (m_Open == 0) {
-        if (IS_UNICODE()) {
-            m_Handle = CreateFileW(m_FileName.c_str(), GENERIC_READ, shareMode, NULL, OPEN_EXISTING,
-                                   FILE_ATTRIBUTE_NORMAL, NULL);
+bool CFile::OpenReadNE(std::uint32_t share) { try { OpenRead(share); return true; } catch (const CException&) { return false; } }
+bool CFile::CreateNE(std::uint32_t share) { try { Create(share); return true; } catch (const CException&) { return false; } }
+void CFile::Close() {
+    if (!opens_ || --opens_) return;
+    file_.close(); packed_.reset();
+}
+std::int64_t CFile::SizeFull() const { return translated([&] { return static_cast<std::int64_t>(packed_ ? packed_->size() : file_.size()); }); }
+std::uint32_t CFile::Size() const { return narrow(SizeFull()); }
+std::int64_t CFile::PointerFull() const { return translated([&] { return static_cast<std::int64_t>(packed_ ? packed_->tell() : file_.tell()); }); }
+std::uint32_t CFile::Pointer() const { return narrow(PointerFull()); }
+void CFile::PointerFull(std::int64_t offset, int from) const {
+    translated([&] {
+        auto origin = static_cast<IO::SeekOrigin>(from);
+        if (packed_) packed_->seek(offset, origin); else file_.seek(offset, origin);
+    });
+}
+void CFile::Read(void* buffer, std::uint32_t size) {
+    if (!buffer && size) ERROR_S(L"Null read buffer");
+    translated([&] {
+        auto bytes = std::span(static_cast<std::uint8_t*>(buffer), size);
+        if (packed_) packed_->read(bytes); else file_.read(bytes);
+    });
+}
+void CFile::Write(const void* buffer, std::uint32_t size) {
+    if (!buffer && size) ERROR_S(L"Null write buffer");
+    translated([&] { file_.write(std::span(static_cast<const std::uint8_t*>(buffer), size)); });
+}
+bool CFile::FileExist(std::wstring& out, const wchar* filename, const wchar* extensions, bool withParameters) {
+    return translated([&] {
+        const std::wstring full(filename);
+        const auto split = full.find(L'?');
+        const auto path = full.substr(0, split);
+        const auto parameters = withParameters && split != std::wstring::npos ? full.substr(split) : L"";
+        std::vector<std::wstring> candidates{path};
+        if (extensions) {
+            std::wstring exts(extensions);
+            for (std::size_t begin = 0; begin < exts.size();) {
+                auto end = exts.find(L'~', begin);
+                if (end == std::wstring::npos) end = exts.size();
+                if (end > begin) candidates.push_back(path + L'.' + exts.substr(begin, end - begin));
+                begin = end + 1;
+            }
         }
-        else {
-            m_Handle = CreateFileA(utils::from_wstring(m_FileName.c_str()).c_str(), GENERIC_READ, shareMode, NULL,
-                                   OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL);
+        for (const auto& candidate : candidates) {
+            const auto found = IO::resolveExisting(under(mounts().data, native(candidate)));
+            if (!found.empty() && fs::is_regular_file(found)) { out = candidate + parameters; return true; }
         }
-        if (m_Handle == INVALID_HANDLE_VALUE) {
-            return false;
+        if (native(path).is_absolute()) return false;
+        for (const auto& candidate : candidates) for (const auto& package : mounts().packages) {
+            if (package.contains(toUtf8(candidate))) { out = candidate + parameters; return true; }
         }
-    }
-    m_Open++;
-    return true;
-}
-
-void CFile::Create(DWORD shareMode) {
-    if (m_Open == 0) {
-        if (IS_UNICODE()) {
-            m_Handle = CreateFileW(m_FileName.c_str(), GENERIC_READ | GENERIC_WRITE, shareMode, NULL, CREATE_ALWAYS,
-                                   FILE_ATTRIBUTE_NORMAL, NULL);
-        }
-        else {
-            m_Handle = CreateFileA(utils::from_wstring(m_FileName.c_str()).c_str(), GENERIC_READ | GENERIC_WRITE,
-                                   shareMode, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        }
-        if (m_Handle == INVALID_HANDLE_VALUE) {
-            ERROR_S2(L"Error creating file: ", m_FileName.c_str());
-        }
-    }
-    m_Open++;
-}
-
-bool CFile::CreateNE(DWORD shareMode) {
-    if (m_Open == 0) {
-        if (IS_UNICODE()) {
-            m_Handle = CreateFileW(m_FileName.c_str(), GENERIC_READ | GENERIC_WRITE, shareMode, NULL, CREATE_ALWAYS,
-                                   FILE_ATTRIBUTE_NORMAL, NULL);
-        }
-        else {
-            m_Handle = CreateFileA(utils::from_wstring(m_FileName.c_str()).c_str(), GENERIC_READ | GENERIC_WRITE,
-                                   shareMode, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
-        }
-        if (m_Handle == INVALID_HANDLE_VALUE) {
-            return false;
-        }
-    }
-    m_Open++;
-    return true;
-}
-
-void CFile::Close(void) {
-    --m_Open;
-    if (m_Open <= 0) {
-#ifndef MAXEXP_EXPORTS
-        if (m_PackHandle != 0xFFFFFFFF) {
-            m_Packs->Close(m_PackHandle);
-            m_PackHandle = 0xFFFFFFFF;
-            --m_PacksRef;
-        }
-#endif
-        if (m_Handle != INVALID_HANDLE_VALUE) {
-            CloseHandle(m_Handle);
-            m_Handle = INVALID_HANDLE_VALUE;
-        }
-        m_Open = 0;
-    }
-}
-
-DWORD CFile::Size(void) const {
-    DWORD lo = 0xFFFFFFFF;
-
-#ifndef MAXEXP_EXPORTS
-    if (m_PackHandle != 0xFFFFFFFF) {
-        lo = m_Packs->GetSize(m_PackHandle);
-    }
-#endif
-
-    if (m_Handle != INVALID_HANDLE_VALUE) {
-        lo = GetFileSize(m_Handle, NULL);
-    }
-
-    if (lo == 0xFFFFFFFF) {
-        ERROR_S(L"Error getting file size");
-    }
-    return lo;
-}
-
-int64_t CFile::SizeFull(void) const {
-    DWORD lo = 0xFFFFFFFF, hi;
-
-#ifndef MAXEXP_EXPORTS
-    if (m_PackHandle != 0xFFFFFFFF) {
-        lo = m_Packs->GetSize(m_PackHandle);
-        hi = 0;
-    }
-#endif
-
-    if (m_Handle != INVALID_HANDLE_VALUE) {
-        lo = GetFileSize(m_Handle, &hi);
-    }
-
-    if (lo == 0xFFFFFFFF) {
-        ERROR_S(L"Error getting file size");
-    }
-    return int64_t(DWORD(lo)) | (int64_t(hi) << 32);
-}
-
-int64_t CFile::PointerFull(void) const {
-    DWORD lo = 0xFFFFFFFF;
-    LONG hi;
-
-#ifndef MAXEXP_EXPORTS
-    if (m_PackHandle != 0xFFFFFFFF) {
-        lo = m_Packs->GetPos(m_PackHandle);
-        hi = 0;
-    }
-#endif
-
-    if (m_Handle != INVALID_HANDLE_VALUE) {
-        lo = SetFilePointer(m_Handle, 0, &hi, FILE_CURRENT);
-    }
-
-    if (lo == 0xFFFFFFFF) {
-        ERROR_S(L"Error getting file pointer");
-    }
-
-    return int64_t(DWORD(lo)) | (int64_t(hi) << 32);
-}
-
-void CFile::PointerFull(int64_t zn, int from) const {
-    LONG lo = LONG(zn & 0xffffffff), hi = DWORD(zn >> 32);
-
-#ifndef MAXEXP_EXPORTS
-    if (m_PackHandle != 0xFFFFFFFF) {
-        lo = m_Packs->SetPos(m_PackHandle, lo, from);
-    }
-#endif
-
-    if (m_Handle != INVALID_HANDLE_VALUE) {
-        lo = SetFilePointer(m_Handle, lo, &hi, from);
-    }
-
-    if (lo == 0xFFFFFFFF) {
-        ERROR_S(L"Error setting file pointer");
-    }
-}
-
-DWORD CFile::Pointer(void) const {
-    DWORD lo = 0xFFFFFFFF;
-
-#ifndef MAXEXP_EXPORTS
-    if (m_PackHandle != 0xFFFFFFFF) {
-        lo = m_Packs->GetPos(m_PackHandle);
-    }
-#endif
-
-    if (m_Handle != INVALID_HANDLE_VALUE) {
-        lo = SetFilePointer(m_Handle, 0, NULL, FILE_CURRENT);
-    }
-    if (lo == 0xFFFFFFFF) {
-        ERROR_S(L"Error getting file pointer");
-    }
-    return lo;
-}
-
-void CFile::Pointer(DWORD lo, int from) const {
-#ifndef MAXEXP_EXPORTS
-    if (m_PackHandle != 0xFFFFFFFF) {
-        lo = m_Packs->SetPos(m_PackHandle, lo, from);
-    }
-#endif
-
-    if (m_Handle != INVALID_HANDLE_VALUE) {
-        lo = SetFilePointer(m_Handle, lo, NULL, from);
-    }
-
-    if (lo == 0xFFFFFFFF) {
-        ERROR_S(L"Error setting file pointer");
-    }
-}
-
-void CFile::Read(void *buf, DWORD kolbyte) {
-    bool ok = false;
-
-#ifndef MAXEXP_EXPORTS
-    if (m_PackHandle != 0xFFFFFFFF) {
-        ok = m_Packs->Read(m_PackHandle, buf, kolbyte);
-    }
-#endif
-
-    if (m_Handle != INVALID_HANDLE_VALUE) {
-        DWORD temp;
-        ok = ReadFile(m_Handle, buf, kolbyte, &temp, NULL) != FALSE;
-        ok &= (temp == (DWORD)kolbyte);
-    }
-
-    if (!ok) {
-        ERROR_S(utils::format(L"Error read file: %ls cnt=%d", m_FileName.c_str(), kolbyte));
-    }
-}
-
-void CFile::Write(void *buf, DWORD kolbyte) {
-    if (kolbyte <= 0)
-        return;
-
-    ASSERT(m_Handle != INVALID_HANDLE_VALUE);
-
-    DWORD temp;
-
-    if (WriteFile(m_Handle, buf, kolbyte, &temp, NULL) == FALSE || temp != kolbyte) {
-        ERROR_S(utils::format(L"Error write file: %ls cnt=%d", m_FileName.c_str(), kolbyte));
-    }
-}
-
-static bool FileExistA(std::wstring &outname, const wchar *mname, const wchar *exts, bool withpar) {
-    DTRACE();
-
-    size_t len = std::wcslen(mname);
-    const wchar *str = mname;
-
-    size_t lenfile = 0;
-    while (lenfile < len && str[lenfile] != '?')
-        lenfile++;
-
-    std::wstring filename(str, lenfile);
-
-    WIN32_FIND_DATAA fd;
-    HANDLE fh = FindFirstFileA(utils::from_wstring(filename.c_str()).c_str(), &fd);
-    if (fh != INVALID_HANDLE_VALUE) {
-        FindClose(fh);
-        if (withpar)
-            outname = mname;
-        else
-            outname = filename;
-        return true;
-    }
-
-    fh = FindFirstFileA(utils::from_wstring(std::wstring(str, lenfile) + L".*").c_str(), &fd);
-    if (fh == INVALID_HANDLE_VALUE)
         return false;
-    if (exts != NULL) {
-        std::wstring curname;
-        while (true) {
-            curname = utils::to_wstring(fd.cFileName);
-            int sme = curname.rfind(L'.') + 1; // TODO: pay attention
-            if (sme > 0 && sme < curname.length()) {
-                utils::to_lower(curname, sme);
-                const wchar *str = curname.c_str() + sme;
-                int len = curname.length() - sme;
-
-                const wchar *exts2 = exts;
-                int cntok = 0;
-                int lenext = 0;
-                while (true) {
-                    if (*exts2 == 0 || *exts2 == L'~') {
-                        if (cntok == len && lenext == len)
-                            break;
-                        cntok = 0;
-                        lenext = -1;
-                        if (*exts2 == 0)
-                            break;
-                    }
-                    else if (*exts2 == str[cntok])
-                        cntok++;
-                    exts2++;
-                    lenext++;
-                }
-                if (cntok == len)
-                    break;
-            }
-
-            if (!FindNextFileA(fh, &fd)) {
-                FindClose(fh);
-                return false;
-            }
-        }
-    }
-    FindClose(fh);
-
-    int lenpath = lenfile;
-    while (lenpath > 0 && str[lenpath - 1] != '\\' && str[lenpath - 1] != '/')
-        lenpath--;
-
-    if (lenpath > 0) {
-        outname = std::wstring{str, static_cast<size_t>(lenpath)};
-        outname += utils::to_wstring(fd.cFileName);
-    }
-    else
-        outname = utils::to_wstring(fd.cFileName);
-
-    if (withpar && lenfile < len)
-        outname += std::wstring{str + lenfile, static_cast<size_t>(len - lenfile)};
-
-    return true;
+    });
 }
-
-static bool FileExistW(std::wstring &outname, const wchar *mname, const wchar *exts, bool withpar) {
-    DTRACE();
-
-    int len = std::wcslen(mname);
-    const wchar *str = mname;
-
-    int lenfile = 0;
-    while (lenfile < len && str[lenfile] != '?')
-        lenfile++;
-
-    std::wstring filename{str, static_cast<size_t>(lenfile)};
-
-    WIN32_FIND_DATAW fd;
-    HANDLE fh = FindFirstFileW(filename.c_str(), &fd);
-    if (fh != INVALID_HANDLE_VALUE) {
-        FindClose(fh);
-        if (withpar)
-            outname = mname;
-        else
-            outname = filename;
-        return true;
-    }
-
-    fh = FindFirstFileW((std::wstring{str, static_cast<size_t>(lenfile)} + L".*").c_str(), &fd);
-    if (fh == INVALID_HANDLE_VALUE)
-        return false;
-    if (exts != NULL) {
-        std::wstring curname;
-        while (true) {
-            curname = fd.cFileName;
-            int sme = curname.rfind(L'.') + 1; // TODO: pay attention
-            if (sme > 0 && sme < curname.length()) {
-                utils::to_lower(curname, sme);
-                const wchar *str = curname.c_str() + sme;
-                int len = curname.length() - sme;
-
-                const wchar *exts2 = exts;
-                int cntok = 0;
-                int lenext = 0;
-                while (true) {
-                    if (*exts2 == 0 || *exts2 == L'~') {
-                        if (cntok == len && lenext == len)
-                            break;
-                        cntok = 0;
-                        lenext = -1;
-                        if (*exts2 == 0)
-                            break;
-                    }
-                    else if (*exts2 == str[cntok])
-                        cntok++;
-                    exts2++;
-                    lenext++;
-                }
-                if (cntok == len)
-                    break;
-            }
-
-            if (!FindNextFileW(fh, &fd)) {
-                FindClose(fh);
-                return false;
-            }
+void CFile::FindFiles(const std::wstring& folder, const wchar* pattern, ENUM_FILES callback, std::uintptr_t user) {
+    translated([&] {
+        const auto root = IO::resolveExisting(under(mounts().data, native(folder)));
+        if (root.empty()) return;
+        const auto match = Matrix::Text::asciiLower(toUtf8(pattern));
+        std::vector<fs::path> files;
+        for (const auto& entry : fs::recursive_directory_iterator(root)) {
+            if (entry.is_regular_file() && wildcard(match, Matrix::Text::asciiLower(IO::pathToUtf8(entry.path().filename()))))
+                files.push_back(entry.path());
         }
-    }
-    FindClose(fh);
-
-    int lenpath = lenfile;
-    while (lenpath > 0 && str[lenpath - 1] != '\\' && str[lenpath - 1] != '/')
-        lenpath--;
-
-    if (lenpath > 0) {
-        outname = std::wstring{str, static_cast<size_t>(lenpath)};
-        outname += fd.cFileName;
-    }
-    else
-        outname = fd.cFileName;
-
-    if (withpar && lenfile < len)
-        outname += std::wstring{str + lenfile, static_cast<size_t>(len - lenfile)};
-
-    return true;
+        std::sort(files.begin(), files.end());
+        for (const auto& file : files) callback(fromUtf8(IO::pathToUtf8(file)), user);
+    });
 }
-
-bool CFile::FileExist(std::wstring &outname, const wchar *mname, const wchar *exts, bool withpar) {
-    DTRACE();
-
-    if (mname[0] == '.' && (mname[1] == '\\' || mname[1] == '/'))
-        mname += 2;
-
-    if (IS_UNICODE()) {
-        if (FileExistW(outname, mname, exts, withpar))
-            return true;
-    }
-    else {
-        if (FileExistA(outname, mname, exts, withpar))
-            return true;
-    }
-
-#ifndef MAXEXP_EXPORTS
-    // real file not found... may be it is in pack file
-
-    if (!m_Packs)
-        return false;
-
-    int len = std::wcslen(mname);
-    const wchar *str = mname;
-
-    int lenfile = 0;
-    while (lenfile < len && str[lenfile] != '?')
-        lenfile++;
-
-    std::wstring filename{str, static_cast<size_t>(lenfile)};
-
-    if (m_Packs->FileExists(utils::from_wstring(filename.c_str()).c_str())) {
-        if (withpar)
-            outname = mname;
-        else
-            outname = filename;
-        return true;
-    }
-
-    if (!exts)
-        return false;
-
-    int sm0 = 0;
-    int sm1 = 0;
-
-    int l = std::wcslen(exts);
-
-    std::string fn;
-    for (; sm1 <= l; ++sm1) {
-        if (exts[sm1] == '~' || exts[sm1] == 0) {
-            if (sm0 != sm1) {
-                fn = utils::format(
-                        "%s.%s",
-                        utils::from_wstring(filename.c_str()).c_str(),
-                        utils::from_wstring(exts + sm0).c_str());
-
-                fn.resize(fn.length() - (l - sm1));
-
-                if (m_Packs->FileExists(fn)) {
-                    outname = utils::to_wstring(fn);
-                    if (withpar)
-                        outname += (mname + lenfile);
-                    return true;
-                }
-            }
-
-            sm0 = sm1 + 1;
-        }
-    }
-#endif
-
-    return false;
 }
-
-void CFile::FindFiles(const std::wstring &folderfrom, const wchar *files, ENUM_FILES ef, DWORD user) {
-    if (IS_UNICODE()) {
-        std::wstring fn(folderfrom);
-        if (fn.length() > 0 && !(*(fn.c_str() + fn.length() - 1) == '\\' || (*(fn.c_str() + fn.length() - 1) == '/'))) {
-            fn += L"\\";
-        }
-        std::wstring fnf(fn);
-
-        WIN32_FIND_DATAW fd;
-
-        // seek files
-        fnf += files;
-        HANDLE h = FindFirstFileW(fnf.c_str(), &fd);
-        if (h != INVALID_HANDLE_VALUE) {
-            do {
-                if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
-                    std::wstring found(fd.cFileName);
-                    ef(fn + found, user);
-                }
-            }
-            while (FindNextFileW(h, &fd));
-            FindClose(h);
-        }
-
-        fnf = fn + L"*.*";
-        h = FindFirstFileW(fnf.c_str(), &fd);
-        if (h != INVALID_HANDLE_VALUE) {
-            do {
-                if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
-                    std::wstring found(fd.cFileName);
-                    if (found != L"." && found != L"..") {
-                        FindFiles(fn + found, files, ef, user);
-                    }
-                }
-            }
-            while (FindNextFileW(h, &fd));
-            FindClose(h);
-        }
-    }
-    else {
-        std::string fn{utils::from_wstring(folderfrom.c_str())};
-        if (fn.length() > 0 && !(*(fn.c_str() + fn.length() - 1) == '\\' || (*(fn.c_str() + fn.length() - 1) == '/'))) {
-            fn +=  "\\";
-        }
-        std::string fnf{fn};
-
-        WIN32_FIND_DATAA fd;
-
-        // seek files
-        fnf += utils::from_wstring(files);
-        HANDLE h = FindFirstFileA(fnf.c_str(), &fd);
-        if (h != INVALID_HANDLE_VALUE) {
-            do {
-                if (!(fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
-                    std::wstring found(utils::to_wstring(fn + fd.cFileName));
-                    ef(found, user);
-                }
-            }
-            while (FindNextFileA(h, &fd));
-            FindClose(h);
-        }
-
-        fnf = fn + "*.*";
-        h = FindFirstFileA(fnf.c_str(), &fd);
-        if (h != INVALID_HANDLE_VALUE) {
-            do {
-                if ((fd.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) {
-                    std::wstring found(utils::to_wstring(fd.cFileName));
-                    if (found != L"." && found != L"..") {
-                        FindFiles(utils::to_wstring(fn) + found, files, ef, user);
-                    }
-                }
-            }
-            while (FindNextFileA(h, &fd));
-            FindClose(h);
-        }
-    }
-}
-
-}  // namespace Base
