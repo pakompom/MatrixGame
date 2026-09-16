@@ -1,5 +1,3 @@
 add_library(MatrixAssets STATIC ${CMAKE_CURRENT_LIST_DIR}/Pack.cpp)
 target_include_directories(MatrixAssets PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 target_link_libraries(MatrixAssets PUBLIC MatrixPlatform PRIVATE ZLIB::ZLIB)
-add_executable(MatrixInspectAssets ${PROJECT_SOURCE_DIR}/tools/inspect_assets.cpp)
-target_link_libraries(MatrixInspectAssets PRIVATE MatrixAssets)

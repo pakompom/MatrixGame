@@ -13,3 +13,5 @@ add_library(MatrixBase STATIC
 target_include_directories(MatrixBase PUBLIC ${CMAKE_CURRENT_LIST_DIR})
 target_link_libraries(MatrixBase PUBLIC MatrixAssets PRIVATE ZLIB::ZLIB)
 target_compile_definitions(MatrixBase PUBLIC $<$<CONFIG:Debug>:_DEBUG>)
+add_executable(MatrixInspectAssets ${PROJECT_SOURCE_DIR}/tools/inspect_assets.cpp)
+target_link_libraries(MatrixInspectAssets PRIVATE MatrixBase)

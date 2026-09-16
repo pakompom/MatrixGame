@@ -36,6 +36,11 @@ blocks with bounded reads, explicit little-endian values, and zlib's native leng
 type. It does not serialize runtime pointers. `MATRIXGAME_ASSET_ROOT` additionally
 enables this full-package integration check in CTest.
 
+`--verify-storage` also parses and round-trips every embedded STRG map/model
+container. Runtime storage arrays are aligned and independently owned; their
+serialized UTF-16 strings and packed allocation tables retain the original format.
+Storage loads are transactional and reject truncated or invalid payloads.
+
 Windows retains the original game build by default, including the
 `MATRIXGAME_BUILD_DLL` option and native D3D9. The `native-*` presets explicitly
 disable that target so foundations can be tested without the DirectX SDK.
