@@ -144,6 +144,11 @@ public:
         m_ViewHeightY = height;
     }
 
+    CRect GetRenderRect() const {
+        const int x = int(m_ViewPosX), y = int(m_ViewPosY);
+        return CRect(x, y, x + m_ViewWidthX, y + m_ViewHeightY);
+    }
+
     void MATRIX_CALL RemoteOperateUnit(void *pObj);
     void OperateUnit(ERobotUnitType type, ERobotUnitKind kind);
     void SuperDjeans(ERobotUnitType type, ERobotUnitKind kind, int pilon, bool ld_from_history = false);

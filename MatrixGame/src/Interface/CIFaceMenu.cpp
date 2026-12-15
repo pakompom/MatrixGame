@@ -11,6 +11,8 @@
 #include "../MatrixGame.h"
 #include "../MatrixSide.hpp"
 
+#include <input.hpp>
+#include <algorithm>
 #include <stdexcept>
 
 CInterface *CIFaceMenu::m_MenuGraphics;
@@ -66,36 +68,39 @@ void CIFaceMenu::CreateMenu(
 {
     DTRACE();
 
-    //
-    CInterface *main = NULL, *ifs = g_IFaceList->m_First;
-
-    main = m_MenuGraphics;
-
-    // while(ifs){
-    //    if(ifs->m_strName == IF_BASE){
-    //        main = ifs;
-    //        break;
-    //    }
-    //    ifs = ifs->m_NextInterface;
-    //}
-    //
-    // if(!main)
-    //    return;
-
+    auto* main = m_MenuGraphics;
     m_InterfaceParent = parent;
     m_Caller = caller;
 
-    int h = 0, w = 0, h_clean = 0;
-
-    h += TOPLINE_HEIGHT + BOTTOMLINE_HEIGHT;
-    h_clean = (elements * UNIT_HEIGHT);
-    h += h_clean;
+    // Keep the 512px atlas (frame, highlight, text) at its native resolution.
+    // Scale only the final quads and hit boxes, giving touch 38px rows.
+    int scale = 1;
+#ifdef MATRIX_HOSTED
+    if (Input::usingTouch()) {
+        scale = 2;
+        width = std::max(width, WEAPON_MENU_WIDTH);
+    }
+#endif
+    const int h_clean = elements * UNIT_HEIGHT;
+    const int h = TOPLINE_HEIGHT + h_clean + BOTTOMLINE_HEIGHT;
     width += CURSIK_WIDTH;
-    w += width + RIGHTLINE_WIDTH + LEFTLINE_WIDTH;
-
-    int cursik_hpos = 0;
-    int idx = GetIndexFromTK(ERobotUnitType(Float2Int(caller->m_Param1)), ERobotUnitKind(Float2Int(caller->m_Param2)));
-    cursik_hpos = (idx * UNIT_HEIGHT) + TOPLINE_HEIGHT;
+    const int w = width + RIGHTLINE_WIDTH + LEFTLINE_WIDTH;
+    const int idx = GetIndexFromTK(ERobotUnitType(Float2Int(caller->m_Param1)),
+                                   ERobotUnitKind(Float2Int(caller->m_Param2)));
+    const int cursik_hpos = idx * UNIT_HEIGHT + TOPLINE_HEIGHT;
+    if (scale > 1) {
+        // Keep both the tapped part and the 3D preview visible.
+        constexpr int margin = 12;
+        const auto preview = g_MatrixMap->GetPlayerSide()->m_Constructor->GetRenderRect();
+        const int left = std::min(int(caller->m_PosElInX), preview.left) - margin - w * scale;
+        const int right = std::max(int(caller->m_PosElInX + caller->m_xSize), preview.right) + margin;
+        const int maxX = int(g_ScreenX) - margin - w * scale;
+        const int maxY = int(g_ScreenY) - margin - h * scale;
+        x = right <= maxX || left < margin ? right : left;
+        y = int(caller->m_PosElInY + caller->m_ySize * 0.5f) - scale * (11 + idx * UNIT_HEIGHT + UNIT_HEIGHT / 2);
+        x = std::clamp(x, margin, std::max(margin, maxX));
+        y = std::clamp(y, margin, std::max(margin, maxY));
+    }
 
     // Ramka preparation
     if (m_RamTex) {
@@ -104,7 +109,6 @@ void CIFaceMenu::CreateMenu(
     }
 
     m_RamTex = CACHE_CREATE_TEXTUREMANAGED();
-    // Draw the shit! to the fucking textures, fuck off y'all. KidRock motherfuckers!
 
     D3DLOCKED_RECT lr_src, lr_dest;
 
@@ -261,12 +265,14 @@ void CIFaceMenu::CreateMenu(
 
     m_Ramka = HNew(g_MatrixHeap) CIFaceStatic;
     m_Ramka->m_strName = IF_POPUP_RAMKA;
-    // if(main->m_xPos > x){
     x -= Float2Int(main->m_xPos);
-    //}
-    // if(main->m_yPos > y){
     y -= Float2Int(main->m_yPos);
-    //}
+    const auto scaleElement = [=](CIFaceElement* element) {
+        if (scale == 1) return;
+        element->m_xSize *= scale;
+        element->m_ySize *= scale;
+        element->RecalcPos(x + (element->m_xPos - x) * scale, y + (element->m_yPos - y) * scale, false);
+    };
     m_Ramka->m_xPos = (float)x;
     m_Ramka->m_yPos = (float)y;
     m_Ramka->m_zPos = 0;
@@ -278,6 +284,7 @@ void CIFaceMenu::CreateMenu(
 
     m_Ramka->ElementGeomInit((void *)m_Ramka);
     main->AddElement(m_Ramka);
+    scaleElement(m_Ramka);
     m_Ramka->SetVisibility(true);
 
     // Selector preparation
@@ -292,7 +299,7 @@ void CIFaceMenu::CreateMenu(
     m_Selector = HNew(g_MatrixHeap) CIFaceStatic;
     m_Selector->m_strName = IF_POPUP_SELECTOR;
     m_Selector->m_xPos = (float)x;
-    m_Selector->m_yPos = (float)y + 11;
+    m_Selector->m_yPos = (float)y + 11 + (scale > 1 ? UNIT_HEIGHT * idx : 0);
     m_Selector->m_zPos = 0;
     m_Selector->m_xSize = (float)w;
     m_Selector->m_ySize = (float)18;
@@ -302,6 +309,7 @@ void CIFaceMenu::CreateMenu(
 
     m_Selector->ElementGeomInit((void *)m_Selector);
     main->AddElement(m_Selector);
+    scaleElement(m_Selector);
     m_Selector->SetVisibility(false);
 
     // Catchers
@@ -324,7 +332,7 @@ void CIFaceMenu::CreateMenu(
         catcher->m_yPos = (float)y + 11 + (UNIT_HEIGHT * i);
         catcher->m_zPos = 0;
         catcher->m_xSize = (float)(w - 8);
-        catcher->m_ySize = (float)19;
+        catcher->m_ySize = UNIT_HEIGHT;
         catcher->m_DefState = IFACE_NORMAL;
 
         catcher->SetStateImage(IFACE_NORMAL, m_RamTex, (float)w * 2, (float)(11 + (UNIT_HEIGHT * i)), (float)tex_height,
@@ -332,6 +340,7 @@ void CIFaceMenu::CreateMenu(
 
         catcher->ElementGeomInit((void *)catcher);
         main->AddElement(catcher);
+        scaleElement(catcher);
         catcher->SetVisibility(false);
         catcher->m_nId = POPUP_SELECTOR_CATCHERS_ID;
         catcher->m_iParam = i;
@@ -356,6 +365,7 @@ void CIFaceMenu::CreateMenu(
 
     if (m_CursikImage) {
         m_Cursor = main->CreateStaticFromImage(float(x + LEFT_SPACE), float(y + cursik_hpos), 0, (*m_CursikImage));
+        scaleElement(m_Cursor);
         m_Cursor->SetVisibility(false);
         m_Cursor->m_strName = IF_POPUP_CURSOR;
     }
@@ -388,14 +398,17 @@ void CIFaceMenu::SetSelectorPos(const float &x, const float &y, int pos) {
 }
 
 void CIFaceMenu::OnMenuItemPress() {
-    bool rmode = false;
-    if (m_Selector && m_Selector->ElementCatch(g_MatrixMap->m_Cursor.GetPos())) {
-        CalcSelectedItem(true);
+    // A tap need not have hovered a row. Resolve it from this press,
+    // including the last pixel of each row outside the highlight.
+    for (auto* row = m_MenuGraphics->m_FirstElement; row; row = row->m_NextElement) {
+        if (row->m_nId == POPUP_SELECTOR_CATCHERS_ID && row->ElementCatch(g_MatrixMap->m_Cursor.GetPos())) {
+            m_CurMenuPos = row->m_iParam;
+            CalcSelectedItem(true);
+            ResetMenu(false);
+            return;
+        }
     }
-    else {
-        rmode = true;
-    }
-    ResetMenu(rmode);
+    ResetMenu(true);
 }
 
 void CIFaceMenu::ResetMenu(bool canceled) {
@@ -403,38 +416,29 @@ void CIFaceMenu::ResetMenu(bool canceled) {
 
     // restore saved robot configuration
     if (m_RobotConfig) {
-        if (canceled) {
-            if (m_InterfaceParent == MENU_PARENT_PILON1) {
-                ps->m_Constructor->SuperDjeans(MRT_WEAPON, m_RobotConfig->m_Weapon[0].m_nKind, 0);
-            }
-            else if (m_InterfaceParent == MENU_PARENT_PILON2) {
-                ps->m_Constructor->SuperDjeans(MRT_WEAPON, m_RobotConfig->m_Weapon[1].m_nKind, 1);
-            }
-            else if (m_InterfaceParent == MENU_PARENT_PILON3) {
-                ps->m_Constructor->SuperDjeans(MRT_WEAPON, m_RobotConfig->m_Weapon[2].m_nKind, 2);
-            }
-            else if (m_InterfaceParent == MENU_PARENT_PILON4) {
-                ps->m_Constructor->SuperDjeans(MRT_WEAPON, m_RobotConfig->m_Weapon[3].m_nKind, 3);
-            }
-            else if (m_InterfaceParent == MENU_PARENT_PILON5) {
-                ps->m_Constructor->SuperDjeans(MRT_WEAPON, m_RobotConfig->m_Weapon[4].m_nKind, 4);
+        // Opening and dismissing the menu without previewing a row must
+        // leave the build quantity and installed parts untouched.
+        if (canceled && m_CurMenuPos >= 0) {
+            if (m_InterfaceParent >= MENU_PARENT_PILON1 && m_InterfaceParent <= MENU_PARENT_PILON5) {
+                const int slot = m_InterfaceParent - MENU_PARENT_PILON1;
+                ps->m_Constructor->SuperDjeans(MRT_WEAPON, m_RobotConfig->m_Weapon[slot].m_nKind, slot);
             }
             else if (m_InterfaceParent == MENU_PARENT_HEAD) {
                 ps->m_Constructor->SuperDjeans(MRT_HEAD, m_RobotConfig->m_Head.m_nKind, 0);
             }
             else if (m_InterfaceParent == MENU_PARENT_HULL) {
-                ps->m_Constructor->SuperDjeans(MRT_ARMOR, m_RobotConfig->m_Hull.m_Unit.m_nKind, 0);
-                for (int i = 0; i < 5 && m_RobotConfig->m_Weapon[i].m_nKind; i++) {
-                    ps->m_Constructor->SuperDjeans(MRT_WEAPON, m_RobotConfig->m_Weapon[i].m_nKind, i);
+                // Restore exact slots as for a history entry, including
+                // occupied slots after a gap.
+                ps->m_Constructor->SuperDjeans(MRT_ARMOR, m_RobotConfig->m_Hull.m_Unit.m_nKind, 0, true);
+                for (int i = 0; i < MAX_WEAPON_CNT; ++i) {
+                    if (m_RobotConfig->m_Weapon[i].m_nKind)
+                        ps->m_Constructor->SuperDjeans(MRT_WEAPON, m_RobotConfig->m_Weapon[i].m_nKind, i);
                 }
                 ps->m_Constructor->SuperDjeans(MRT_HEAD, m_RobotConfig->m_Head.m_nKind, 0);
             }
             else if (m_InterfaceParent == MENU_PARENT_CHASSIS) {
                 ps->m_Constructor->SuperDjeans(MRT_CHASSIS, m_RobotConfig->m_Chassis.m_nKind, 0);
             }
-            // ps->m_Constructor->SuperDjeans
-            // int cfg = ps->m_ConstructPanel->m_CurrentConfig;
-            // ps->m_ConstructPanel->m_Configs[cfg] = *m_RobotConfig;
         }
         HDelete(SRobotConfig, m_RobotConfig, g_MatrixHeap);
         m_RobotConfig = NULL;

@@ -1140,6 +1140,16 @@ bool CInterface::OnMouseLBDown() {
         while (pObjectsList != NULL) {
             if (pObjectsList->GetVisibility()) {
                 if (pObjectsList->ElementCatch(g_MatrixMap->m_Cursor.GetPos())) {
+#ifdef MATRIX_HOSTED
+                    // Tap anywhere in a part slot, including the transparent
+                    // area around its icon. Mouse clicks still cycle parts.
+                    if (m_strName == IF_BASE && pObjectsList->m_nId == POPUP_REACTION_ELEMENT_ID &&
+                        Input::usingTouch()) {
+                        if (pObjectsList->GetState() != IFACE_DISABLED)
+                            pObjectsList->OnMouseRBDown();
+                        return true;
+                    }
+#endif
                     if (pObjectsList->m_nId == PERSONAL_ICON_ID) {
                         pObjectsList->OnMouseLBDown();
                     }
@@ -3425,8 +3435,29 @@ void CIFaceList::Render() {
     }
 }
 
+// The part menu and constructor are modal on touch. Even taps outside
+// their controls belong to them, so they cannot issue an order underneath.
+static CInterface* touchConstructor() {
+#ifdef MATRIX_HOSTED
+    if (!Input::usingTouch() || FLAG(g_MatrixMap->m_Flags, MMFLAG_DIALOG_MODE)) return nullptr;
+    if (FLAG(g_IFaceList->m_IfListFlags, POPUP_MENU_ACTIVE) && g_PopupMenu)
+        return g_PopupMenu->m_MenuGraphics;
+    auto* panel = g_MatrixMap->GetPlayerSide()->m_ConstructPanel;
+    if (panel && panel->IsActive()) {
+        for (auto* ui = g_IFaceList->m_First; ui; ui = ui->m_NextInterface)
+            if (ui->m_strName == IF_BASE) return ui;
+    }
+#endif
+    return nullptr;
+}
+
 bool CIFaceList::OnMouseLBDown() {
     DTRACE();
+    if (auto* modal = touchConstructor()) {
+        m_FocusedInterface = modal;
+        modal->OnMouseLBDown();
+        return true;
+    }
 
     bool bCatch = FALSE;
     CInterface *pIFace = m_First;
@@ -3471,6 +3502,11 @@ bool CIFaceList::OnMouseRBDown() {
 
 bool CIFaceList::OnMouseMove(CPoint mouse) {
     DTRACE();
+    if (auto* modal = touchConstructor()) {
+        m_FocusedInterface = modal;
+        modal->OnMouseMove(mouse);
+        return true;
+    }
 
     bool bCatch = FALSE;
     CInterface *pIFace = m_First;
@@ -3493,6 +3529,11 @@ bool CIFaceList::OnMouseMove(CPoint mouse) {
 
 void CIFaceList::OnMouseLBUp() {
     DTRACE();
+    if (auto* modal = touchConstructor()) {
+        // The down event may already have opened or closed the part menu.
+        if (modal == m_FocusedInterface) modal->OnMouseLBUp();
+        return;
+    }
     CInterface *pIFace = m_First;
     while (pIFace) {
         if (pIFace->m_VisibleAlpha) {
