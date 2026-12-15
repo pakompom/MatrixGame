@@ -1,3 +1,4 @@
+// MatrixGame modification: add filterable SG_PIXELFORMAT_RGB565 for host bitmaps.
 #if defined(SOKOL_IMPL) && !defined(SOKOL_GFX_IMPL)
 #define SOKOL_GFX_IMPL
 #endif
@@ -2682,6 +2683,7 @@ typedef enum sg_pixel_format {
     SG_PIXELFORMAT_RG8SN,
     SG_PIXELFORMAT_RG8UI,
     SG_PIXELFORMAT_RG8SI,
+    SG_PIXELFORMAT_RGB565,
 
     SG_PIXELFORMAT_R32UI,
     SG_PIXELFORMAT_R32SI,
@@ -7297,6 +7299,9 @@ inline void sg_copy_image_to_image(const sg_copy_image_to_image_desc& desc) { re
     #ifndef GL_COMPRESSED_RGB8_PUNCHTHROUGH_ALPHA1_ETC2
     #define GL_COMPRESSED_RGB8_PUNCHTHROUGH_ALPHA1_ETC2 0x9276
     #endif
+    #ifndef GL_RGB565
+    #define GL_RGB565 0x8D62
+    #endif
     #ifndef GL_COMPRESSED_R11_EAC
     #define GL_COMPRESSED_R11_EAC 0x9270
     #endif
@@ -10157,6 +10162,7 @@ _SOKOL_PRIVATE int _sg_pixelformat_bytesize(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_RG8SN:
         case SG_PIXELFORMAT_RG8UI:
         case SG_PIXELFORMAT_RG8SI:
+        case SG_PIXELFORMAT_RGB565:
             return 2;
         case SG_PIXELFORMAT_R32UI:
         case SG_PIXELFORMAT_R32SI:
@@ -11123,6 +11129,8 @@ _SOKOL_PRIVATE GLenum _sg_gl_wrap(sg_wrap w) {
 
 _SOKOL_PRIVATE GLenum _sg_gl_teximage_type(sg_pixel_format fmt) {
     switch (fmt) {
+        case SG_PIXELFORMAT_RGB565:
+            return GL_UNSIGNED_SHORT_5_6_5;
         case SG_PIXELFORMAT_R8:
         case SG_PIXELFORMAT_R8UI:
         case SG_PIXELFORMAT_RG8:
@@ -11235,6 +11243,7 @@ _SOKOL_PRIVATE GLenum _sg_gl_teximage_format(sg_pixel_format fmt) {
             return GL_RGBA_INTEGER;
         case SG_PIXELFORMAT_RG11B10F:
         case SG_PIXELFORMAT_RGB9E5:
+        case SG_PIXELFORMAT_RGB565:
             return GL_RGB;
         case SG_PIXELFORMAT_DEPTH:
         case SG_PIXELFORMAT_DEPTH16:
@@ -11310,6 +11319,7 @@ _SOKOL_PRIVATE GLenum _sg_gl_teximage_internal_format(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_RG8SN:      return GL_RG8_SNORM;
         case SG_PIXELFORMAT_RG8UI:      return GL_RG8UI;
         case SG_PIXELFORMAT_RG8SI:      return GL_RG8I;
+        case SG_PIXELFORMAT_RGB565:     return GL_RGB565;
         case SG_PIXELFORMAT_R32UI:      return GL_R32UI;
         case SG_PIXELFORMAT_R32SI:      return GL_R32I;
         case SG_PIXELFORMAT_R32F:       return GL_R32F;
@@ -11386,6 +11396,7 @@ _SOKOL_PRIVATE GLenum _sg_gl_cubeface_target(int face_index) {
 
 // see: https://www.khronos.org/registry/OpenGL-Refpages/es3.0/html/glTexImage2D.xhtml
 _SOKOL_PRIVATE void _sg_gl_init_pixelformats(bool has_bgra) {
+    _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_RGB565]);
     _sg_pixelformat_all(&_sg.formats[SG_PIXELFORMAT_R8]);
     _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_R8SN]);
     _sg_pixelformat_srm(&_sg.formats[SG_PIXELFORMAT_R8UI]);
@@ -14967,6 +14978,7 @@ _SOKOL_PRIVATE DXGI_FORMAT _sg_d3d11_base_pixel_format(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_R16SI:          return DXGI_FORMAT_R16_SINT;
         case SG_PIXELFORMAT_R16F:           return DXGI_FORMAT_R16_FLOAT;
         case SG_PIXELFORMAT_RG8:            return DXGI_FORMAT_R8G8_UNORM;
+        case SG_PIXELFORMAT_RGB565:         return DXGI_FORMAT_B5G6R5_UNORM;
         case SG_PIXELFORMAT_RG8SN:          return DXGI_FORMAT_R8G8_SNORM;
         case SG_PIXELFORMAT_RG8UI:          return DXGI_FORMAT_R8G8_UINT;
         case SG_PIXELFORMAT_RG8SI:          return DXGI_FORMAT_R8G8_SINT;
@@ -17152,6 +17164,7 @@ _SOKOL_PRIVATE MTLPixelFormat _sg_mtl_pixel_format(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_R16SI:                  return MTLPixelFormatR16Sint;
         case SG_PIXELFORMAT_R16F:                   return MTLPixelFormatR16Float;
         case SG_PIXELFORMAT_RG8:                    return MTLPixelFormatRG8Unorm;
+        case SG_PIXELFORMAT_RGB565:                 return MTLPixelFormatB5G6R5Unorm;
         case SG_PIXELFORMAT_RG8SN:                  return MTLPixelFormatRG8Snorm;
         case SG_PIXELFORMAT_RG8UI:                  return MTLPixelFormatRG8Uint;
         case SG_PIXELFORMAT_RG8SI:                  return MTLPixelFormatRG8Sint;
@@ -17535,6 +17548,11 @@ _SOKOL_PRIVATE void _sg_mtl_clear_state_cache(void) {
 
 // https://developer.apple.com/metal/Metal-Feature-Set-Tables.pdf
 _SOKOL_PRIVATE void _sg_mtl_init_caps(void) {
+    if (@available(macOS 11.0, iOS 13.0, *)) {
+        if ([_sg.mtl.device supportsFamily:MTLGPUFamilyApple1]) {
+            _sg_pixelformat_sf(&_sg.formats[SG_PIXELFORMAT_RGB565]);
+        }
+    }
     #if defined(_SG_TARGET_MACOS)
         _sg.backend = SG_BACKEND_METAL_MACOS;
     #elif defined(_SG_TARGET_IOS)
@@ -23588,6 +23606,7 @@ _SOKOL_PRIVATE VkFormat _sg_vk_format(sg_pixel_format fmt) {
         case SG_PIXELFORMAT_R16SI:          return VK_FORMAT_R16_SINT;
         case SG_PIXELFORMAT_R16F:           return VK_FORMAT_R16_SFLOAT;
         case SG_PIXELFORMAT_RG8:            return VK_FORMAT_R8G8_UNORM;
+        case SG_PIXELFORMAT_RGB565:         return VK_FORMAT_R5G6B5_UNORM_PACK16;
         case SG_PIXELFORMAT_RG8SN:          return VK_FORMAT_R8G8_SNORM;
         case SG_PIXELFORMAT_RG8UI:          return VK_FORMAT_R8G8_UINT;
         case SG_PIXELFORMAT_RG8SI:          return VK_FORMAT_R8G8_SINT;
