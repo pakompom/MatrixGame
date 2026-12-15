@@ -82,10 +82,10 @@ CMatrixBuilding::~CMatrixBuilding() {
     UnSelect();
 
     int x = Float2Int(m_Pos.x * INVERT(GLOBAL_SCALE));
-    int y = Float2Int(m_Pos.x * INVERT(GLOBAL_SCALE));
+    int y = Float2Int(m_Pos.y * INVERT(GLOBAL_SCALE));
 
     for (int i = x - 4; i < (x + 4); ++i)
-        for (int j = x - 4; j < (x + 4); ++j) {
+        for (int j = y - 4; j < (y + 4); ++j) {
             SMatrixMapUnit *mu = g_MatrixMap->UnitGetTest(i, j);
             if (mu == NULL)
                 continue;
@@ -1100,8 +1100,9 @@ static bool FindRobotForCapture(const D3DXVECTOR2 &center, CMatrixMapStatic *ms,
 void CMatrixBuilding::SetNeutral(void) {
     m_TrueColor.m_ColoredCnt = 0;
     m_TrueColor.m_Color = 0;
-    m_Side = 0;
+    // Queue cleanup needs the previous side to remove the player's portraits.
     m_BS.ClearStack();
+    m_Side = 0;
     RChange(MR_MiniMap);
 }
 
@@ -1189,10 +1190,7 @@ ECaptureStatus CMatrixBuilding::Capture(CMatrixRobotAI *by) {
                     if (m_Side == PLAYER_SIDE)
                         CSound::Play(S_PLAYER_FACTORY_CAPTURED);
 
-                    m_TrueColor.m_Color = 0;
-                    m_Side = 0;
-                    RChange(MR_MiniMap);
-                    m_BS.ClearStack();
+                    SetNeutral();
                     return CAPTURE_INPROGRESS;
                 }
                 --m_TrueColor.m_ColoredCnt;

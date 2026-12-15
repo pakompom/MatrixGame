@@ -411,7 +411,7 @@ void CMatrixRobot::RNeed(dword need) {
             DCP();
             SMatrixMapUnit *u = g_MatrixMap->UnitGet(TruncFloat(m_PosX * INVERT(GLOBAL_SCALE)),
                                                      TruncFloat(m_PosY * INVERT(GLOBAL_SCALE)));
-            if (u->IsLand() || u->IsWater()) {
+            if (u->IsLand() || u->IsWater() || !u->m_Base) {
                 roboz = g_MatrixMap->GetZ(m_PosX, m_PosY);
             }
             else {
