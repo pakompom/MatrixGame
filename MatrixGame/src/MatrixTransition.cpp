@@ -138,9 +138,7 @@ void CTransition::Render(void) {
     g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
     g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
 
-    SetColorOpSelect(0, D3DTA_TEXTURE);
-    SetAlphaOpSelect(0, D3DTA_TEXTURE);
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Plain);
 
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR));
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR));

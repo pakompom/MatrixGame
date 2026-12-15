@@ -113,10 +113,7 @@ void SInshorewave::DrawBegin(void) {
 
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE));
 
-    SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-    SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Tinted);
 
     ASSERT_DX(g_D3DD->SetTexture(0, SInshorewave::m_Tex->Tex()));
     g_D3DD->SetStreamSource(0, GET_VB(SInshorewave::m_VB), 0, sizeof(SInshoreVertex));

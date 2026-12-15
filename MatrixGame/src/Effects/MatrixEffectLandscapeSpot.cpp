@@ -534,10 +534,7 @@ void CMatrixEffectLandscapeSpot::DrawAll(void)
     ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP));
     ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP));
 
-    SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-    SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Tinted);
 
     CTextureManaged *m_LastTexture = 0;
     CMatrixEffectLandscapeSpot *el = m_First;

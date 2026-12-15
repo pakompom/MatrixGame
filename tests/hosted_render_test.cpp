@@ -1,6 +1,6 @@
 // MatrixGame - SR2 Planetary battles engine
 // Licensed under GPLv2 or any later version; see LICENSE.
-#include "Material.hpp"
+#include "Backend.hpp"
 #include "Battle.glsl.h"
 #include "MatrixInstantDraw.hpp"
 #include "MatrixRenderPipeline.hpp"
@@ -138,6 +138,37 @@ void materials() {
     SetColorOp(1, D3DTOP_MODULATE, D3DTA_TFACTOR | D3DTA_COMPLEMENT, D3DTA_CURRENT);
     CHECK(classify(state, 2).program == Program::Combiner);
 
+    // The compact program must match exactly what a D3D9 caller can
+    // observe, including a partial edit after switching between passes.
+    for (auto mode : {TextureStages::Plain, TextureStages::Sprite, TextureStages::Tinted,
+                      TextureStages::Faded, TextureStages::Terrain, TextureStages::Lit,
+                      TextureStages::TintedLit, TextureStages::TintedTerrain,
+                      TextureStages::ShadowMask, TextureStages::ProjectedShadow}) {
+        SetTextureStages(mode);
+        CHECK(state.plan.program == Program::Modulate);
+        unsigned count = 0;
+        while (count < MaxStages && state.stages[count][D3DTSS_COLOROP] != D3DTOP_DISABLE) ++count;
+        CHECK(count == (mode.secondRGB ? 2u : 1u));
+        auto direct = classify(state, count);
+        frame().state.plan = {};
+        auto stages = classify(state, count);
+        CHECK(stages.program == Program::Modulate && direct.program == stages.program);
+        CHECK(direct.rgb == stages.rgb && direct.alpha == stages.alpha);
+    }
+    SetTextureStages(TextureStages::ProjectedShadow);
+    g_D3DD->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 1);
+    CHECK(state.plan.program == Program::Modulate);
+    SetAlphaOpSelect(0, D3DTA_TEXTURE | D3DTA_COMPLEMENT);
+    CHECK(classify(state, 1).program == Program::Combiner);
+
+    CRenderPipeline terrain;
+    terrain.m_TerBot[0](0);
+    CHECK(state.plan.alpha == Diffuse && state.samplers[0][D3DSAMP_ADDRESSV] == D3DTADDRESS_CLAMP);
+    terrain.m_TerSurf[SURF_TYPE](0, true);
+    CHECK(state.plan.alpha == (TextureSample | Factor) && state.samplers[0][D3DSAMP_ADDRESSV] == D3DTADDRESS_WRAP);
+    terrain.m_TerSurf[SURF_TYPE_MACRO](0, false);
+    CHECK(classify(state, 3).program == Program::Combiner);
+
     CRenderPipeline::SetMaskStages();
     CHECK(classify(state, 2).surface == SurfaceMode::Mask);
     CRenderPipeline::SetWaterStages(false);
@@ -156,6 +187,9 @@ void materials() {
     CHECK(classify(state, 5).rgb == Factor);
     g_D3DD->SetTextureStageState(1, D3DTSS_RESULTARG, D3DTA_CURRENT);
     CHECK(classify(state, 5).program == Program::Combiner);
+    g_D3DD->SetTextureStageState(1, D3DTSS_RESULTARG, D3DTA_TEMP);
+    SetTextureStages(TextureStages::TintedLit);
+    CHECK(classify(state, 2).program == Program::Combiner);
     frame().state = saved;
 }
 

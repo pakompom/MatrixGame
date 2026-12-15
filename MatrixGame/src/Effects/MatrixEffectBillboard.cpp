@@ -145,10 +145,7 @@ void CMatrixEffectBillboard::Draw(const D3DXMATRIX &m, DWORD color, CTextureMana
     g_D3DD->SetStreamSource(0, GET_VB(m_VB), 0, sizeof(SBBoardVertex));
     g_D3DD->SetRenderState(D3DRS_TEXTUREFACTOR, color);
 
-    SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-    SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Tinted);
 
     g_D3DD->DrawPrimitive(D3DPT_TRIANGLESTRIP, 0, 2);
 

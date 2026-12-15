@@ -1,12 +1,12 @@
 // MatrixGame - SR2 Planetary battles engine
 // Licensed under GPLv2 or any later version; see LICENSE.
-#include "Material.hpp"
+#include "Backend.hpp"
 
 namespace Matrix::Render {
 namespace {
-// Most terrain, user interface and particle passes consist of a product
-// of at most three terms. Fold only operations where no intermediate
-// clamp or temporary register can change the result.
+constexpr int Invalid = -1;
+// Fold custom stages only when no intermediate clamp or temporary
+// register can change the result.
 int product(const Stage& stage, unsigned index, bool alpha, int previous) {
     auto term = [&](DWORD arg) -> int {
         switch (arg) {
@@ -33,15 +33,12 @@ int product(const Stage& stage, unsigned index, bool alpha, int previous) {
 
 MaterialPlan classify(const DrawState& state, unsigned count) {
     const auto& s = state.stages;
-    const auto mode = state.surface;
-    const bool tinted = mode == SurfaceMode::TintedReflection;
-    const bool reflection = tinted || mode == SurfaceMode::Reflection;
+    const bool reflection = state.plan.surface == SurfaceMode::Reflection;
     for (unsigned i = 0; i < count; ++i) {
         DWORD result = reflection && i == 1 ? D3DTA_TEMP : D3DTA_CURRENT;
         if (s[i][D3DTSS_RESULTARG] != result) return {};
     }
-    if (mode != SurfaceMode::None)
-        return {Program::Surface, tinted ? Factor : 0, 0, tinted ? SurfaceMode::Reflection : mode};
+    if (state.plan.program != Program::Combiner) return state.plan;
 
     if (count > 2) return {};
     int rgb = Diffuse, alpha = Diffuse;

@@ -3,11 +3,11 @@
 #pragma once
 
 #include "Image.hpp"
+#include "Material.hpp"
 #include <array>
 
 namespace Matrix::Render {
 constexpr unsigned MaxStages = 8;
-constexpr unsigned MaxTextures = 6;
 using Stage = std::array<DWORD, StageStateCount>;
 using Sampler = std::array<DWORD, SamplerStateCount>;
 struct BufferStorage {
@@ -32,7 +32,7 @@ struct DrawState {
     std::array<DWORD, RenderStateCount> render{};
     std::array<Sampler, MaxStages> samplers{};
     std::array<Stage, MaxStages> stages{};
-    SurfaceMode surface{};
+    MaterialPlan plan{};
     std::array<D3DMATRIX, TransformCount> matrix{};
     D3DMATERIAL9 material{};
     D3DLIGHT9 light{};

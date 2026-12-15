@@ -12,6 +12,7 @@
 #include "Math3D.hpp"
 #include "Form.hpp"
 #include "Helper.hpp"
+#include "TextureStages.hpp"
 
 #ifdef MATRIX_HOSTED
 #include "Draw.hpp"
@@ -254,6 +255,9 @@ inline void SetAlphaOpDisable(int stage) {
     g_D3DD->SetTextureStageState(stage, D3DTSS_ALPHAOP, D3DTOP_DISABLE);
 }
 #endif
+
+namespace TextureStages = Matrix::Render::TextureStages;
+void SetTextureStages(Matrix::Render::Modulation mode);
 
 class CExceptionD3D : public CException {
 public:

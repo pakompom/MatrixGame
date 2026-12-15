@@ -196,12 +196,18 @@ HRESULT Device::SetSamplerState(DWORD stage, D3DSAMPLERSTATETYPE state, DWORD va
 HRESULT Device::SetTextureStageState(DWORD stage, D3DTEXTURESTAGESTATETYPE state, DWORD value) {
     auto& draw = frame().state;
     auto& previous = draw.stages.at(stage).at(state);
-    if (state <= D3DTSS_RESULTARG && previous != value) draw.surface = SurfaceMode::None;
+    if (state <= D3DTSS_RESULTARG && previous != value) draw.plan = {};
     previous = value;
     return S_OK;
 }
 void Device::SetSurfaceMode(SurfaceMode mode) {
-    frame().state.surface = mode;
+    const bool tinted = mode == SurfaceMode::TintedReflection;
+    auto& plan = frame().state.plan;
+    plan = {Program::Surface, tinted ? Factor : 0, 0, tinted ? SurfaceMode::Reflection : mode};
+    if (mode == SurfaceMode::None) plan = {};
+}
+void Device::SetModulation(Modulation mode) {
+    frame().state.plan = {Program::Modulate, mode.rgb | mode.secondRGB, mode.alpha};
 }
 HRESULT Device::SetTexture(DWORD stage, Texture* texture) {
     frame().state.textures.at(stage) = texture ? texture->image() : nullptr;

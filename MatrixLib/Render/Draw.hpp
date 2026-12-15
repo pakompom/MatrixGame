@@ -108,6 +108,7 @@ struct D3DDISPLAYMODE { D3DFORMAT Format = D3DFMT_X8R8G8B8; };
 namespace Matrix::Render {
 // IDs shared with surface_fs in Battle.glsl. Stage edits cancel the shortcut.
 enum class SurfaceMode { None = 0, Mask = 1, Water = 2, Shore = 3, Reflection = 4, TintedReflection = 5 };
+struct Modulation;
 class Device;
 class Texture;
 class Surface;
@@ -180,6 +181,7 @@ public:
     HRESULT SetSamplerState(DWORD stage, D3DSAMPLERSTATETYPE state, DWORD value);
     HRESULT SetTextureStageState(DWORD stage, D3DTEXTURESTAGESTATETYPE state, DWORD value);
     void SetSurfaceMode(SurfaceMode mode);
+    void SetModulation(Modulation mode);
     HRESULT SetTexture(DWORD stage, Texture* texture);
     HRESULT SetTransform(D3DTRANSFORMSTATETYPE type, const D3DMATRIX* matrix);
     HRESULT GetTransform(D3DTRANSFORMSTATETYPE type, D3DMATRIX* matrix);

@@ -157,9 +157,7 @@ void CBillboard::SortEndDraw(const D3DXMATRIX &iview, const D3DXVECTOR3 &campos)
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA));
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA));
 
-        SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-        SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-        SetColorOpDisable(1);
+        SetTextureStages(TextureStages::Sprite);
 
         ASSERT_DX(g_D3DD->SetStreamSource(0, GET_VB(m_VB), 0, sizeof(SBillboardVertex)));
         ASSERT_DX(g_D3DD->SetIndices(GET_IB(m_IB)));
@@ -179,9 +177,7 @@ void CBillboard::SortEndDraw(const D3DXMATRIX &iview, const D3DXVECTOR3 &campos)
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE));
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ZWRITEENABLE, FALSE));
 
-        SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-        SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-        SetColorOpDisable(1);
+        SetTextureStages(TextureStages::Sprite);
 
         g_D3DD->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
 
@@ -441,9 +437,7 @@ void CBillboard::DrawNow(const D3DXMATRIX &iview) {
 
     g_D3DD->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
 
-    SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-    SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Sprite);
 
     SBillboardVertex vb[4];
 
@@ -580,9 +574,7 @@ void CBillboardLine::DrawNow(const D3DXVECTOR3 &campos) const
 
     g_D3DD->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
 
-    SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-    SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Sprite);
 
     SBillboardVertex vb[4];
 

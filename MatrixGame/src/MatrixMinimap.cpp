@@ -441,9 +441,7 @@ void CMinimap::DrawRadar(float x, float y, float radius) {
     g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
     g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
 
-    SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-    SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Tinted);
 
     SVert_V4_UV v[4];
     CInstDraw::BeginDraw(IDFVF_V4_UV);

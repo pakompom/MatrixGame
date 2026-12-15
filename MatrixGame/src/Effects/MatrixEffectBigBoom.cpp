@@ -237,10 +237,7 @@ void CMatrixEffectBigBoom::Draw(void) const {
     g_D3DD->SetIndices(GET_IB(m_IB));
     g_D3DD->SetRenderState(D3DRS_TEXTUREFACTOR, m_Color);
 
-    SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-    SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Tinted);
 
     ASSERT_DX(g_D3DD->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT3));
     // ASSERT_DX(g_D3DD->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR));

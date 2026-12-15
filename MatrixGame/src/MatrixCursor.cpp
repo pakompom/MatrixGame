@@ -281,9 +281,7 @@ void CMatrixCursor::Draw(void) const
         v[3].tu = m_u1;
         v[3].tv = m_v0;
 
-        SetAlphaOpSelect(0, D3DTA_TEXTURE);
-        SetColorOpSelect(0, D3DTA_TEXTURE);
-        SetColorOpDisable(1);
+        SetTextureStages(TextureStages::Plain);
 
         g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
         g_D3DD->SetRenderState(D3DRS_ALPHATESTENABLE, TRUE);

@@ -742,9 +742,7 @@ static void bdh(void) {
     ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP));
 
     // SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-    SetColorOpSelect(0, D3DTA_TEXTURE);
-    SetAlphaOpSelect(0, D3DTA_TEXTURE);
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Plain);
 
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT));
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT));

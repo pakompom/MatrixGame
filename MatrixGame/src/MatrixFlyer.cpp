@@ -1783,10 +1783,7 @@ void CMatrixFlyer::DrawPropeller(void) {
 
     ASSERT_DX(g_D3DD->SetFVF(VO_FVF));
 
-    SetColorOpSelect(0, D3DTA_TEXTURE);
-    SetAlphaOpSelect(0, D3DTA_TEXTURE);
-    // SetAlphaOpSelect(0, D3DTA_CURRENT);
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Plain);
 
     ASSERT_DX(g_D3DD->SetStreamSource(0, GET_VB(m_VB), 0, sizeof(SVOVertex)));
 

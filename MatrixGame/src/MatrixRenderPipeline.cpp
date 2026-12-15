@@ -459,9 +459,7 @@ static void type01(int) {
     DTRACE();
 
     ASSERT_DX(g_D3DD->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0));
-    SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-    SetAlphaOpDisable(0);
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Terrain);
 }
 
 static void type01_macro(int) {
@@ -1147,16 +1145,20 @@ static void TerBotTexM(
     ASSERT_DX(g_D3DD->SetTexture(1, g_MatrixMap->m_Macrotexture->Tex()));
 }
 
-static void TerBot([[maybe_unused]] int pass) {
-    // SetColorOpSelect(0, D3DTA_TEXTURE);
-    SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-    SetAlphaOpDisable(0);
-    SetColorOpDisable(1);
-
+static void SetTerrainSamplers(bool wrapy, bool macro) {
     g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-    g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-
+    g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, wrapy ? D3DTADDRESS_WRAP : D3DTADDRESS_CLAMP);
     g_D3DD->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
+    if (macro) {
+        g_D3DD->SetSamplerState(1, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
+        g_D3DD->SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
+        g_D3DD->SetTextureStageState(1, D3DTSS_TEXCOORDINDEX, 1);
+    }
+}
+
+static void TerBot([[maybe_unused]] int pass) {
+    SetTextureStages(TextureStages::Terrain);
+    SetTerrainSamplers(false, false);
 }
 static void TerBotM([[maybe_unused]] int pass) {
     SetColorOpSelect(0, D3DTA_TEXTURE);
@@ -1165,13 +1167,7 @@ static void TerBotM([[maybe_unused]] int pass) {
     SetColorOpAnyOrder(2, D3DTOP_MODULATE, D3DTA_DIFFUSE, D3DTA_CURRENT);
     SetColorOpDisable(3);
 
-    g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-    g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    g_D3DD->SetSamplerState(1, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
-    g_D3DD->SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-
-    g_D3DD->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
-    g_D3DD->SetTextureStageState(1, D3DTSS_TEXCOORDINDEX, 1);
+    SetTerrainSamplers(false, true);
 }
 
 static void TerBotTexM_sux(int tex, int pass) {
@@ -1442,10 +1438,8 @@ static void TerSurfTexGloss2(CTextureManaged *tex, CTextureManaged *gloss, int p
 
 static void TerSurfGloss2W(int pass, bool wrapy) {
     if (pass == 0) {
-        SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-        SetAlphaOpSelect(0, D3DTA_TEXTURE);
         SetAlphaOpDisable(1);
-        SetColorOpDisable(1);
+        SetTextureStages(TextureStages::Lit);
 
         // g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU,  D3DTADDRESS_WRAP);
         // g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV,  D3DTADDRESS_WRAP);
@@ -1483,10 +1477,8 @@ static void TerSurfGloss2W(int pass, bool wrapy) {
 
 static void TerSurfGloss2(int pass, bool wrapy) {
     if (pass == 0) {
-        SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-        SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
         SetAlphaOpDisable(1);
-        SetColorOpDisable(1);
+        SetTextureStages(TextureStages::Tinted);
 
         g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
         if (wrapy) {
@@ -1545,10 +1537,8 @@ static void TerSurfGloss2M([[maybe_unused]] int pass) {
 // void TerSurfMW_sux(int pass);
 static void TerSurfGloss2MW(int pass) {
     if (pass == 0) {
-        SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-        SetAlphaOpSelect(0, D3DTA_TEXTURE);
         SetAlphaOpDisable(1);
-        SetColorOpDisable(1);
+        SetTextureStages(TextureStages::Lit);
 
         // g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU,  D3DTADDRESS_WRAP);
         // g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV,  D3DTADDRESS_WRAP);
@@ -1583,40 +1573,14 @@ static void TerSurfTexM(CTextureManaged *tex, [[maybe_unused]] CTextureManaged *
 }
 
 static void TerSurf([[maybe_unused]] int pass, bool wrapy) {
-    SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-    SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-
-    SetAlphaOpDisable(1);
-    SetColorOpAnyOrder(1, D3DTOP_MODULATE, D3DTA_DIFFUSE, D3DTA_CURRENT);
-
-    SetColorOpDisable(2);
-
-    g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-    if (wrapy) {
-        g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-    }
-    else {
-        g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    }
-
-    g_D3DD->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
+    SetTextureStages(TextureStages::TintedTerrain);
+    SetTerrainSamplers(wrapy, false);
 }
 
 static void TerSurfW([[maybe_unused]] int pass, bool wrapy) {
-    SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-    SetAlphaOpSelect(0, D3DTA_TEXTURE);
     SetAlphaOpDisable(1);
-    SetColorOpDisable(1);
-
-    g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-    if (wrapy) {
-        g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-    }
-    else {
-        g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    }
-
-    g_D3DD->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
+    SetTextureStages(TextureStages::Lit);
+    SetTerrainSamplers(wrapy, false);
 }
 
 static void TerSurfMW([[maybe_unused]] int pass, bool wrapy) {
@@ -1633,19 +1597,7 @@ static void TerSurfMW([[maybe_unused]] int pass, bool wrapy) {
     SetAlphaOpDisable(3);
     SetColorOpDisable(3);
 
-    g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-    if (wrapy) {
-        g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-    }
-    else {
-        g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    }
-
-    g_D3DD->SetSamplerState(1, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
-    g_D3DD->SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-
-    g_D3DD->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
-    g_D3DD->SetTextureStageState(1, D3DTSS_TEXCOORDINDEX, 1);
+    SetTerrainSamplers(wrapy, true);
 }
 
 static void TerSurfM([[maybe_unused]] int pass, bool wrapy) {
@@ -1660,18 +1612,7 @@ static void TerSurfM([[maybe_unused]] int pass, bool wrapy) {
     SetColorOpAnyOrder(2, D3DTOP_MODULATE, D3DTA_DIFFUSE, D3DTA_CURRENT);
     SetColorOpDisable(3);
 
-    g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
-    if (wrapy) {
-        g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-    }
-    else {
-        g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP);
-    }
-    g_D3DD->SetSamplerState(1, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP);
-    g_D3DD->SetSamplerState(1, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP);
-
-    g_D3DD->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0);
-    g_D3DD->SetTextureStageState(1, D3DTSS_TEXCOORDINDEX, 1);
+    SetTerrainSamplers(wrapy, true);
 }
 
 static void TerSurfMW_sux(int pass, bool wrapy) {

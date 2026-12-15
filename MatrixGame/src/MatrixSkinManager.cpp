@@ -1211,23 +1211,12 @@ static bool obj_ord4(const SSkin *sk, uintptr_t user_param, int pass) {
                 // ordinal mapping
                 ASSERT_DX(g_D3DD->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0));
 
-                SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-                // SetColorOpSelect(0, D3DTA_TEXTURE);
-                // SetColorOpSelect(0, D3DTA_DIFFUSE);
-                SetAlphaOpSelect(0, D3DTA_TEXTURE);
-
-                SetColorOpAnyOrder(1, D3DTOP_MODULATE, D3DTA_TFACTOR, D3DTA_CURRENT);
-
                 if (ms->m_TexMask == NULL) {
-                    SetAlphaOpSelect(1, D3DTA_CURRENT);
-                    SetColorOpDisable(2);
-
-                    // bla
-                    // SetColorOpSelect(0, D3DTA_TEXTURE);
-                    // SetColorOpDisable(1);
-                    // SetAlphaOpDisable(0);
+                    SetTextureStages(TextureStages::TintedLit);
                 }
                 else {
+                    SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
+                    SetAlphaOpSelect(0, D3DTA_TEXTURE);
                     ASSERT_DX(g_D3DD->SetTextureStageState(0, D3DTSS_RESULTARG, D3DTA_TEMP));
                     SetColorOpSelect(1, D3DTA_TEMP);
 
@@ -1377,13 +1366,7 @@ static bool obj_ord2(const SSkin *sk, uintptr_t user_param, int pass) {
             // ordinal mapping
             ASSERT_DX(g_D3DD->SetTextureStageState(0, D3DTSS_TEXCOORDINDEX, 0));
 
-            SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-            SetAlphaOpSelect(0, D3DTA_TEXTURE);
-
-            SetColorOpAnyOrder(1, D3DTOP_MODULATE, D3DTA_TFACTOR, D3DTA_CURRENT);
-            SetAlphaOpSelect(1, D3DTA_CURRENT);
-
-            SetColorOpDisable(2);
+            SetTextureStages(TextureStages::TintedLit);
 
             return ms->m_TexGloss != NULL || ms->m_TexMask != NULL;
         }

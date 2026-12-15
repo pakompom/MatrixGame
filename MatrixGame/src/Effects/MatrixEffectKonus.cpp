@@ -114,10 +114,7 @@ void CMatrixEffectKonus::Draw(void) const
     g_D3DD->SetStreamSource(0, GET_VB(m_VB), 0, sizeof(SKonusVertex));
     g_D3DD->SetRenderState(D3DRS_TEXTUREFACTOR, m_Color);
 
-    SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-    SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Tinted);
 
     g_D3DD->DrawPrimitive(D3DPT_TRIANGLEFAN, 0, KONUS_NUM_SECTORS);
     // g_D3DD->DrawPrimitive(D3DPT_TRIANGLELIST,0, 1);

@@ -1292,9 +1292,7 @@ CTextureManaged *CVectorObject::CalcShadowTextureWOMat(int cnt, CVectorObjectAni
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MAGFILTER, D3DTEXF_POINT));
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT));
 
-    SetColorOpSelect(0, D3DTA_TFACTOR);
-    SetAlphaOpSelect(0, D3DTA_TEXTURE);
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::ShadowMask);
 
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE));
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE));

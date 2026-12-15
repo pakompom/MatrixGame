@@ -2,11 +2,12 @@
 // Licensed under GPLv2 or any later version; see LICENSE.
 #pragma once
 
-#include "Backend.hpp"
+#include "Draw.hpp"
+#include "TextureStages.hpp"
 
 namespace Matrix::Render {
+constexpr unsigned MaxTextures = 6;
 enum class Program { Combiner, Modulate, Surface, Count };
-enum Term { Invalid = -1, Diffuse = 1, TextureSample = 2, Factor = 4 };
 
 struct MaterialPlan {
     Program program = Program::Combiner;
@@ -24,5 +25,6 @@ struct MaterialPlan {
     }
 };
 
+struct DrawState;
 MaterialPlan classify(const DrawState& state, unsigned count);
 } // namespace Matrix::Render

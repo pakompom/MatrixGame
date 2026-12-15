@@ -61,6 +61,34 @@ int g_DrawFPS;
 
 int g_AvailableTexMem;
 
+// Keep the original stages live for callers that subsequently edit one channel.
+void SetTextureStages(Matrix::Render::Modulation mode) {
+    using namespace Matrix::Render;
+    if (mode.rgb == TextureSample || mode.rgb == Factor)
+        SetColorOpSelect(0, mode.rgb == TextureSample ? D3DTA_TEXTURE : D3DTA_TFACTOR);
+    else
+        SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, mode.rgb & Diffuse ? D3DTA_DIFFUSE : D3DTA_TFACTOR);
+
+    if (mode.alpha == Diffuse)
+        SetAlphaOpDisable(0);
+    else if (mode.alpha == TextureSample)
+        SetAlphaOpSelect(0, D3DTA_TEXTURE);
+    else
+        SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, mode.alpha & Diffuse ? D3DTA_DIFFUSE : D3DTA_TFACTOR);
+
+    if (mode.secondRGB == Factor) {
+        SetColorOpAnyOrder(1, D3DTOP_MODULATE, D3DTA_TFACTOR, D3DTA_CURRENT);
+        SetAlphaOpSelect(1, D3DTA_CURRENT);
+    } else if (mode.secondRGB == Diffuse) {
+        SetColorOpAnyOrder(1, D3DTOP_MODULATE, D3DTA_DIFFUSE, D3DTA_CURRENT);
+        SetAlphaOpDisable(1);
+    }
+    SetColorOpDisable(mode.secondRGB ? 2 : 1);
+#ifdef MATRIX_HOSTED
+    g_D3DD->SetModulation(mode);
+#endif
+}
+
 #ifdef DO_SMART_COLOROPS
 
 STextureStageOp g_ColorOp[8] = {

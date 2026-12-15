@@ -183,9 +183,7 @@ void CIFaceElement::Render(BYTE alpha) {
     g_D3DD->SetRenderState(D3DRS_ZENABLE, D3DZB_FALSE);
     g_D3DD->SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
     g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
-    SetColorOpSelect(0, D3DTA_TEXTURE);
-    SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Faded);
 
     g_D3DD->SetRenderState(D3DRS_TEXTUREFACTOR, ((DWORD)alpha << 24));
 
