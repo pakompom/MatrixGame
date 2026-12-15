@@ -82,9 +82,6 @@ CMatrixMap::CMatrixMap()
     m_Water = NULL;
     m_VisibleGroupsCount = 0;
 
-    m_IdsCnt = 0;
-    m_Ids = NULL;
-
     m_Side = NULL;
     m_SideCnt = 0;
 
@@ -191,7 +188,7 @@ void CMatrixMap::Clear(void) {
     GroupClear();
 
     UnitClear();
-    IdsClear();
+    m_Ids.clear();
     ClearSide();
 
     CTerSurface::ClearSurfaces();
@@ -210,19 +207,6 @@ void CMatrixMap::Clear(void) {
         m_DeviceState = NULL;
     }
 #endif
-}
-
-void CMatrixMap::IdsClear() {
-    DTRACE();
-
-    if (m_Ids) {
-        for (int i = 0; i < m_IdsCnt; i++) {
-            m_Ids[i].std::wstring::~wstring();
-        }
-        HFree(m_Ids, g_MatrixHeap);
-        m_Ids = NULL;
-    }
-    m_IdsCnt = 0;
 }
 
 void CMatrixMap::RobotPreload(void) {

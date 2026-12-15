@@ -331,8 +331,7 @@ public:
 
     CMatrixWater *m_Water;
 
-    int m_IdsCnt;
-    std::wstring *m_Ids; // Strings used in map stored inside buffer? WTF? - exweilt 07/05/2025
+    std::vector<std::wstring> m_Ids;
 
     CMatrixSideUnit *m_PlayerSide;
     CMatrixSideUnit *m_Side; // Array actually
@@ -453,10 +452,9 @@ public:
     CMatrixMap(void);
     void Clear(void);
 
-    void IdsClear(void);
-    inline const std::wstring &MapName(void) { return m_Ids[m_IdsCnt - 1]; }
-    inline ParamParser IdsGet(int no) { return m_Ids[no]; }
-    inline int IdsGetCount(void) const { return m_IdsCnt; }
+    const std::wstring &MapName() const { return m_Ids.back(); }
+    ParamParser IdsGet(int no) const { return m_Ids.at(no); }
+    int IdsGetCount() const { return static_cast<int>(m_Ids.size()); }
 
     void UnitClear(void);
 

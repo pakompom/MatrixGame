@@ -18,7 +18,7 @@
 #include "Interface/CConstructor.h"
 
 #include <memory>
-#include <new>
+#include <span>
 #include <algorithm>
 #include <vector>
 #include <set>
@@ -118,6 +118,24 @@ void CMatrixMap::PointCalcNormals(int x, int y) {
     }
 }
 
+// Map records are packed into byte columns. CDataBuf owns aligned array starts,
+// but the element count of these columns is in bytes, unlike ST_INT32 etc.
+template<class T>
+static std::span<const T> mapRecords(CDataBuf *column, int index, size_t offset = 0) {
+    static_assert(std::is_trivially_copyable_v<T> && alignof(T) <= alignof(std::max_align_t));
+    if (!column || !column->GetArraysCount())
+        throw std::runtime_error("Missing map records");
+    const auto bytes = column->GetArrayLength(index);
+    if (offset > bytes || offset % alignof(T) || (bytes - offset) % sizeof(T))
+        throw std::runtime_error("Invalid map record size");
+    if (bytes == offset)
+        return {};
+    return {reinterpret_cast<const T *>(column->GetFirst<BYTE>(index) + offset), (bytes - offset) / sizeof(T)};
+}
+
+static_assert(sizeof(SCompilePoint) == 12 && sizeof(SCompileMoveCell) == 64);
+static_assert(sizeof(SCompileBottomVert) == 8 && sizeof(CRect) == 16);
+
 static int BuildTexUnions(CStorage &stor, int lp1, int lp2) {
     CDataBuf *tuc = stor.GetBuf(DATA_TEXUINIONS, DATA_TEXUINIONS_DATA, ST_BYTE);
     if (tuc == NULL)
@@ -150,7 +168,9 @@ static int BuildTexUnions(CStorage &stor, int lp1, int lp2) {
             bmp.Fill(CPoint(0, 0), bmp.Size(), 0x00);
         }
 
-        int *un = tuc->GetFirst<int>(i);
+        auto un = mapRecords<int>(tuc, i);
+        if (un.size() != static_cast<size_t>(g_MatrixMap->m_TexUnionSize))
+            throw std::runtime_error("Invalid texture union dimensions");
 
         int xx = 0;
         int yy = 0;
@@ -346,13 +366,10 @@ void CMatrixMap::GroupBuild(CStorage &stor) {
     m_VisibleGroups = (CMatrixMapGroup **)HAlloc(cnt * sizeof(CMatrixMapGroup **), g_MatrixHeap);
     CMatrixMapGroup **md = m_Group;
 
-    //  for (int i=0; i<cnt; ++i)
-    //  {
-    //*md = HNew(g_MatrixHeap) CMatrixMapGroup();
-    //  }
-
     CDataBuf *grpc = stor.GetBuf(DATA_GROUPS, DATA_GROUPS_DATA, ST_BYTE);
-    for (DWORD i = 0; i < grpc->GetArraysCount(); ++i) {
+    for (DWORD i = 0; grpc && i < grpc->GetArraysCount(); ++i) {
+        if (grpc->GetArrayLength(i) < sizeof(WORD) * 2)
+            throw std::runtime_error("Invalid map group header");
         BYTE *g = grpc->GetFirst<BYTE>(i);
         int x = *((WORD *)g);
         g += 2;
@@ -360,6 +377,8 @@ void CMatrixMap::GroupBuild(CStorage &stor) {
         g += 2;
 
         int disp = (x / MAP_GROUP_SIZE) + (y / MAP_GROUP_SIZE) * m_GroupSize.x;
+        if (x >= m_Size.x || y >= m_Size.y || md[disp])
+            throw std::runtime_error("Invalid map group coordinates");
         md[disp] = HNew(g_MatrixHeap) CMatrixMapGroup();
         md[disp]->BuildBottom(x, y, g);
     }
@@ -951,7 +970,7 @@ int CMatrixMap::PrepareMap(CStorage &stor, const std::wstring &mapname) {
     g_LoadProgress->InitCurLP(100000);
 
     // clear section
-    IdsClear();
+    m_Ids.clear();
 
     // properties
 
@@ -1170,16 +1189,16 @@ int CMatrixMap::PrepareMap(CStorage &stor, const std::wstring &mapname) {
     auto tmp = D3DXVECTOR3(0.0f, 0.0f, -1.0f);
     D3DXVec3TransformNormal(&m_LightMain, &tmp, &m3);
 
+    const auto points = mapRecords<SCompilePoint>(stor.GetBuf(DATA_POINTS, DATA_POINTS_DATA, ST_BYTE), 0);
+    const auto cells = mapRecords<SCompileMoveCell>(stor.GetBuf(DATA_MOVE, DATA_MOVE_DATA, ST_BYTE), 0);
+    if (sizex <= 0 || sizey <= 0 || (std::uint64_t(sizex) + 1) * (std::uint64_t(sizey) + 1) != points.size())
+        throw std::runtime_error("Invalid map dimensions");
+
     UnitInit(sizex, sizey);
 
-    // loading points and units
-    CDataBuf *ptsc = stor.GetBuf(DATA_POINTS, DATA_POINTS_DATA, ST_BYTE);
     SMatrixMapUnit *mu = m_Unit;
     SMatrixMapPoint *mp = m_Point;
-    SCompilePoint *cp = ptsc->GetFirst<SCompilePoint>(0);
-
-    CDataBuf *movc = stor.GetBuf(DATA_MOVE, DATA_MOVE_DATA, ST_BYTE);
-    SCompileMoveCell *cc = movc->GetFirst<SCompileMoveCell>(0);
+    const auto *cp = points.data();
 
     SMatrixMapMove *smm = m_Move;
 
@@ -1200,7 +1219,9 @@ int CMatrixMap::PrepareMap(CStorage &stor, const std::wstring &mapname) {
             mp->lum_g = 0;
             mp->lum_b = 0;
             if (x < m_Size.x && y < m_Size.y) {
-                SCompileMoveCell *cur = cc + cp->move;
+                if (static_cast<size_t>(cp->move) >= cells.size())
+                    throw std::runtime_error("Invalid map movement index");
+                const auto *cur = &cells[cp->move];
 
                 smm->m_Zone = cur->c[0].m_Zone;
                 smm->m_Zubchik = cur->c[0].m_Zubchik;
@@ -1244,13 +1265,12 @@ int CMatrixMap::PrepareMap(CStorage &stor, const std::wstring &mapname) {
 
     {
         CDataBuf *strc = stor.GetBuf(DATA_STRINGS, DATA_STRINGS_STRING, ST_WCHAR);
-        m_IdsCnt = strc->GetArraysCount() + 1;
-        m_Ids = (std::wstring *)HAlloc(m_IdsCnt * sizeof(std::wstring), g_MatrixHeap);
-        int cnt = (m_IdsCnt - 1);
-        for (int i = 0; i < cnt; i++) {
-            new(&m_Ids[i]) std::wstring(strc->GetAsWStr(i));
-        }
-        new(&m_Ids[cnt]) std::wstring(mapname);
+        if (!strc)
+            throw std::runtime_error("Missing map strings");
+        m_Ids.reserve(strc->GetArraysCount() + 1);
+        for (DWORD i = 0; i < strc->GetArraysCount(); ++i)
+            m_Ids.emplace_back(strc->GetAsWStr(i));
+        m_Ids.emplace_back(mapname);
     }
 
     g_LoadProgress->SetCurLPPos(2000);
@@ -1371,11 +1391,16 @@ int CMatrixMap::PrepareMap(CStorage &stor, const std::wstring &mapname) {
         CDataBuf *br = stor.GetBuf(DATA_BRIDGES, DATA_BRIDGES_DATA, ST_BYTE);
         if (br) {
             for (DWORD i = 0; i < br->GetArraysCount(); ++i) {
-                const CRect *most = br->GetFirst<CRect>(i);
-
-                int dx = (most->right - most->left);
-                // int cntz = dx*(most->bottom-most->top);
-                float *z = (float *)(most + 1);
+                const auto heights = mapRecords<float>(br, i, sizeof(CRect));
+                CRect rect;
+                std::memcpy(&rect, br->GetFirst<BYTE>(i), sizeof(rect));
+                const CRect *most = &rect;
+                if (rect.IsEmpty() || rect.left < 0 || rect.top < 0 ||
+                    rect.right > m_Size.x + 1 || rect.bottom > m_Size.y + 1 ||
+                    size_t(rect.right - rect.left) * (rect.bottom - rect.top) > heights.size())
+                    throw std::runtime_error("Invalid bridge dimensions");
+                const int dx = rect.right - rect.left;
+                const float *z = heights.data();
 
                 SMatrixMapUnit *cu = UnitGet(most->left, most->top);
                 SMatrixMapPoint *cp = PointGet(most->left, most->top);

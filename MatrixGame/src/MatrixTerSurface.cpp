@@ -10,7 +10,6 @@
 #include "MatrixRenderPipeline.hpp"
 
 #include "CFile.hpp"
-#include "Mem.hpp"
 
 #include <input.hpp>
 
@@ -81,6 +80,9 @@ void CTerSurface::ClearSurfaces(void) {
         HFree(m_Surfaces, g_MatrixHeap);
     if (m_SurfacesDraw)
         HFree(m_SurfacesDraw, g_MatrixHeap);
+    m_Surfaces = nullptr;
+    m_SurfacesDraw = nullptr;
+    m_SurfacesCnt = 0;
 }
 
 //inline bool InSurf(const D3DXVECTOR2 &p, const D3DXVECTOR2 *points)
@@ -358,12 +360,12 @@ void CTerSurface::BeforeDraw(void) {
         bool expand_left = norite || ((lc <= rc) && !noleft);
 
         if (expand_left) {
-            memcpy(&m_SurfacesDraw[m_SurfaceLeft - 1], &m_SurfacesDraw[m_SurfaceLeft], sizeof(CTerSurface *) * lc);
+            std::memmove(&m_SurfacesDraw[m_SurfaceLeft - 1], &m_SurfacesDraw[m_SurfaceLeft], sizeof(CTerSurface *) * lc);
             --m_SurfaceLeft;
             m_SurfacesDraw[idx - 1] = this;
         }
         else {
-            memcopy_back_dword(&m_SurfacesDraw[idx + 1], &m_SurfacesDraw[idx], rc);
+            std::memmove(&m_SurfacesDraw[idx + 1], &m_SurfacesDraw[idx], sizeof(*m_SurfacesDraw) * rc);
             ++m_SurfaceRite;
             m_SurfacesDraw[idx] = this;
         }

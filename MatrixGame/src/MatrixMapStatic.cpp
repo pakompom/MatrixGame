@@ -13,7 +13,6 @@
 #include "MatrixFlyer.hpp"
 #include "MatrixObjectCannon.hpp"
 
-#include "Mem.hpp"
 
 bool FreeObjResources(uintptr_t user) {
     DTRACE();
@@ -847,12 +846,12 @@ void CMatrixMapStatic::Sort(const D3DXMATRIX &sort) {
         bool expand_left = norite || ((lc <= rc) && !noleft);
 
         if (expand_left) {
-            memcpy(&objects[objects_left - 1], &objects[objects_left], sizeof(PCMatrixMapStatic) * lc);
+            std::memmove(&objects[objects_left - 1], &objects[objects_left], sizeof(PCMatrixMapStatic) * lc);
             --objects_left;
             objects[idx - 1] = this;
         }
         else {
-            memcopy_back_dword(&objects[idx + 1], &objects[idx], rc);
+            std::memmove(&objects[idx + 1], &objects[idx], sizeof(*objects) * rc);
             ++objects_rite;
             objects[idx] = this;
         }
