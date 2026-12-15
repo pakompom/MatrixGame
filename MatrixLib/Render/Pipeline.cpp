@@ -2,6 +2,7 @@
 // Licensed under GPLv2 or any later version; see LICENSE.
 #include "Backend.hpp"
 #include "Material.hpp"
+#include <cfloat>
 #include <climits>
 #include "Battle.glsl.h"
 #include <bit>
@@ -393,8 +394,10 @@ void materialUniforms(Command& cmd, const DrawState& state, Renderer& renderer, 
     auto* channels = full ? cmd.material.channels : cmd.compact.channels;
     unpack(factor, r[D3DRS_TEXTUREFACTOR]);
     unpack(full ? cmd.material.fogColor : cmd.compact.fog, r[D3DRS_FOGCOLOR]);
-    if (r[D3DRS_ALPHATESTENABLE] && r[D3DRS_ALPHAFUNC] == D3DCMP_GREATEREQUAL)
-        controls[1] = (float(r[D3DRS_ALPHAREF]) - 0.5f) / 255.0f;
+    // MSAA can extrapolate vertex alpha below zero at partially covered edges.
+    // A zero cutoff would discard those samples even with alpha testing disabled.
+    const bool test = r[D3DRS_ALPHATESTENABLE] && r[D3DRS_ALPHAFUNC] == D3DCMP_GREATEREQUAL;
+    controls[1] = test && r[D3DRS_ALPHAREF] ? (float(r[D3DRS_ALPHAREF]) - 0.5f) / 255.0f : -FLT_MAX;
     if (r[D3DRS_FOGENABLE]) {
         float start = std::bit_cast<float>(r[D3DRS_FOGSTART]);
         float end = std::bit_cast<float>(r[D3DRS_FOGEND]);

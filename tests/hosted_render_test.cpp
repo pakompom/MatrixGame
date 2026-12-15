@@ -241,6 +241,36 @@ void geometry(Device& device) {
     frame().state = saved;
 }
 
+void terrainAlpha(Device& device) {
+    const auto saved = frame().state;
+    float cutoff = 0;
+    sg_trace_hooks hooks{};
+    hooks.user_data = &cutoff;
+    hooks.apply_uniforms = [](int slot, const sg_range* data, void* ctx) {
+        if (slot == UB_compact && data->size == sizeof(compact_t))
+            *static_cast<float*>(ctx) = static_cast<const compact_t*>(data->ptr)->params[1];
+    };
+    auto previous = sg_install_trace_hooks(&hooks);
+    device.SetFVF(SMatrixMapVertexBottom::FVF);
+    SetTextureStages(TextureStages::Terrain);
+    device.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
+    auto draw = [&](bool enabled, DWORD ref) {
+        device.SetRenderState(D3DRS_ALPHATESTENABLE, enabled);
+        device.SetRenderState(D3DRS_ALPHAREF, ref);
+        cutoff = 0;
+        SMatrixMapVertexBottom quad[4]{};
+        CHECK(device.DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0])) == S_OK);
+        flush();
+        return cutoff;
+    };
+    // At an MSAA edge the pixel center can lie outside the covered triangle.
+    CHECK(draw(true, 128) == 0.5f);
+    CHECK(draw(false, 128) <= -0.01f);
+    CHECK(draw(true, 0) <= -0.01f);
+    sg_install_trace_hooks(&previous);
+    frame().state = saved;
+}
+
 void maskPass(Device& device, Texture* mask, Surface* output) {
     const auto saved = frame().state;
     struct Capture {
@@ -346,6 +376,7 @@ void render() {
     Device device;
     materials();
     geometry(device);
+    terrainAlpha(device);
     fileTexture(device);
     Texture* image;
     CHECK(device.CreateTexture(8, 8, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &image, nullptr) == S_OK);
