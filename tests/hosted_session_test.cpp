@@ -4,7 +4,12 @@
 #include "MatrixMap.hpp"
 #include "MatrixLogic.hpp"
 #include "MatrixObjectBuilding.hpp"
+#include "MatrixObjectCannon.hpp"
+#include "Interface/CInterface.h"
+#include "Interface/CIFaceMenu.h"
+#include "Interface/CIFaceStatic.h"
 #include "MatrixRobot.hpp"
+#include "Image.hpp"
 #include "input.hpp"
 #include "Target.h"
 #include "Test.hpp"
@@ -12,7 +17,6 @@
 #include <MatrixPlatform/Input.hpp>
 #include <algorithm>
 #include <chrono>
-#include <cstring>
 #include <filesystem>
 #include <iostream>
 #include <memory>
@@ -38,7 +42,7 @@ struct Output {
 int renderErrors;
 struct Device {
     static void commit() { sg_commit(); ++host.frame; }
-    inline static MatrixRenderDevice host{0, 0, commit};
+    inline static MatrixRenderDevice host{0, 0, commit, {}};
     Device() { setup(); }
     static void setup() {
         sg_desc desc{};
@@ -66,7 +70,7 @@ struct Device {
 
 struct Callbacks {
     bool invalid = false, rejectText = false, resetWhileLoading = false;
-    int tick = 0, begin = 0, texts = 0, screenshots = 0, cursorFrames = 0;
+    int texts = 0, screenshots = 0, cursorFrames = 0;
     float progress = 0, music = 1;
     std::set<std::uintptr_t> images, sounds;
 } observed;
@@ -83,7 +87,6 @@ void MATRIX_CALL playSound(RobotSoundHandle sound) {
 }
 int MATRIX_CALL playing(RobotSoundHandle sound) { playSound(sound); return 0; }
 void MATRIX_CALL setValue(RobotSoundHandle sound, float) { playSound(sound); }
-float MATRIX_CALL getValue(RobotSoundHandle sound) { playSound(sound); return 1; }
 void MATRIX_CALL text(const RobotChar*, const RobotChar*, std::uint32_t, int width, int height,
                       int, int, int, int, int, Base::CRect*, SMGDRangersInterfaceText* result) {
     // Match the host's ownership and pitch even without actual font assets.
@@ -107,11 +110,9 @@ void MATRIX_CALL progress(float fraction) {
         Device::reset();
     observed.progress = fraction;
 }
-void MATRIX_CALL tick() { ++observed.tick; }
-void MATRIX_CALL begin() { ++observed.begin; }
 float MATRIX_CALL musicVolume() { return observed.music; }
 void MATRIX_CALL setMusicVolume(float value) { observed.music = value; }
-int MATRIX_ENTRY cursor(const MatrixCursorSheet* sheet, int frame) {
+int cursor(void*, const MatrixCursorSheet* sheet, int frame) {
     if (sheet) {
         if (!sheet->rgba || sheet->pitch < 4 * sheet->size || sheet->columns <= 0 ||
             sheet->size <= 0 || sheet->count <= 0) observed.invalid = true;
@@ -120,31 +121,28 @@ int MATRIX_ENTRY cursor(const MatrixCursorSheet* sheet, int frame) {
     if (frame < -1 || frame >= observed.cursorFrames) observed.invalid = true;
     return 1;
 }
-void MATRIX_ENTRY screenshot() { ++observed.screenshots; }
-int MATRIX_ENTRY copyScreen(void* pixels, int, int height, int pitch) {
-    std::memset(pixels, 0x7f, std::size_t(height) * pitch);
-    return 1;
-}
+void screenshot(void*) { ++observed.screenshots; }
 
-void battle(MatrixLaunch launch, const std::string& map, int frames, int expectedResult = 0, bool pilot = false) {
+void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, int frames,
+            int expectedResult = 0, bool pilot = false) {
     std::cerr << "Loading " << map << '\n';
     observed = {};
     observed.resetWhileLoading = expectedResult == 1;
-    auto target = *launch.target;
+    auto target = *output.target;
     target.generation = Device::host.generation;
-    launch.target = &target;
+    output.target = &target;
     auto name = Base::robotText(Matrix::Text::fromUtf8(map));
     launch.map = name.c_str();
     MatrixError error{};
-    MatrixSession* session = matrix_session_begin(&launch, &error);
+    MatrixSession* session = matrix_session_begin(&launch, &output, &error);
     if (!session) throw std::runtime_error(error.message);
     const auto release = [](MatrixSession* s) { matrix_session_end(s, nullptr, nullptr); };
     std::unique_ptr<MatrixSession, decltype(release)> owner(session, release);
-    CHECK(!matrix_session_begin(&launch, nullptr));
-    CHECK(observed.begin == 1 && observed.progress > .9f);
+    CHECK(!matrix_session_begin(&launch, &output, nullptr));
+    CHECK(observed.progress > .9f);
     if (observed.resetWhileLoading) CHECK(target.generation != Device::host.generation);
     CHECK(observed.texts > 0);
-    if (launch.cursor) CHECK(observed.cursorFrames > 0);
+    if (output.cursor) CHECK(observed.cursorFrames > 0);
 
     const auto step = [&](int elapsed, std::initializer_list<MatrixEvent> events) {
         const int status = matrix_session_step(session, elapsed, 0, events.begin(), int(events.size()), &error);
@@ -156,7 +154,7 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
     };
     const auto draw = [&] {
         target.generation = Device::host.generation;
-        if (matrix_session_draw(session, launch.target, &error) == MatrixFailure)
+        if (matrix_session_draw(session, output.target, &error) == MatrixFailure)
             throw std::runtime_error(error.message);
         Device::commit();
     };
@@ -164,13 +162,13 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
     CHECK(step(10, {{MatrixMotion, 0, 512, 384, 0, 0}}) == MatrixRunning);
     draw();
     CHECK(step(10, {{MatrixFocus, 0, 0, 0, 0, 0}}) == MatrixRunning);
-    const int paused = observed.tick;
+    const int paused = g_MatrixMap->GetTime();
     CHECK(step(5000, {}) == MatrixRunning);
-    CHECK(observed.tick == paused);
+    CHECK(g_MatrixMap->GetTime() == paused);
     CHECK(step(5000, {{MatrixFocus, 1, 0, 0, 0, 0}}) == MatrixRunning);
     CHECK(press(Key::F9) == MatrixRunning && observed.screenshots == 1);
     CHECK(press(Key::Enter) == MatrixRunning);
-    CHECK(step(16, {{MatrixPan, 0, 0, 0, 10, 5}, {MatrixWheel, 0, 512, 384, 0, 1}}) == MatrixRunning);
+    CHECK(step(16, {{MatrixWheel, 0, 512, 384, 0, 1}}) == MatrixRunning);
     if (expectedResult == 4) {
         // Custom maps can have unmatched lightning endpoints. A matched
         // pair must also survive one endpoint expiring before its partner.
@@ -193,24 +191,85 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
         // accept clicks, including the small slots and the promoted robot.
         auto* base = g_MatrixMap->GetPlayerSide()->m_ActiveObject;
         CHECK(base && base->IsBuilding());
-        const auto& queue = base->AsBuilding()->m_BS;
+        auto& queue = base->AsBuilding()->m_BS;
         const auto click = [&](int x, int y) {
             CHECK(step(20, {{MatrixButtonDown, Key::MouseLeft, x, y, 0, 0},
                             {MatrixButtonUp, Key::MouseLeft, x, y, 0, 0}}) == MatrixRunning);
             draw();
         };
+        unsigned time = 0;
+        const auto tap = [&](int x, int y) {
+            time += 400;
+            CHECK(step(16, {{MatrixFingerDown, 0, x, y, time, 1.f},
+                            {MatrixFingerUp, 0, x, y, time + 35, 1.f}}) == MatrixRunning);
+            draw();
+        };
         draw();
         click(938, 633); // constructor
+        auto* player = g_MatrixMap->GetPlayerSide();
+        auto* chassis = g_IFaceList->m_ChassisPilon;
+        CHECK(chassis && chassis->GetVisibility());
+        const int original = int(chassis->m_Param2);
+        const auto chooseChassis = [&](int kind) {
+            tap(int(chassis->m_PosElInX + chassis->m_xSize / 2), int(chassis->m_PosElInY + chassis->m_ySize / 2));
+            CHECK(g_PopupMenu->GetMenuParent() == MENU_PARENT_CHASSIS);
+            const auto* frame = g_PopupMenu->GetRamka();
+            CHECK(frame->m_PosElInX >= 0 && frame->m_PosElInY >= 0);
+            CHECK(frame->m_PosElInX + frame->m_xSize <= g_ScreenX && frame->m_PosElInY + frame->m_ySize <= g_ScreenY);
+            auto* row = CIFaceMenu::m_MenuGraphics->m_FirstElement;
+            while (row && (row->m_nId != POPUP_SELECTOR_CATCHERS_ID || row->m_iParam != kind - 1))
+                row = row->m_NextElement;
+            CHECK(row && row->m_ySize >= 36);
+            tap(int(row->m_PosElInX + row->m_xSize / 2), int(row->m_PosElInY + row->m_ySize - 1));
+            CHECK(g_PopupMenu->GetMenuParent() == MENU_PARENT_UNDEF);
+            CHECK(player->m_ConstructPanel->IsActive() && int(chassis->m_Param2) == kind);
+        };
+        chooseChassis(original == 1 ? 2 : 1);
+        chooseChassis(original);
         click(778, 549); // increase quantity to three
         click(778, 549);
         click(837, 564); // build
         CHECK(queue.GetItemsCnt() == 3);
+        auto* queued = queue.GetTopItem()->AsRobot();
+        auto* icon = queued->GetMedTexture();
+        const auto checkPortrait = [](CTextureManaged* texture, int size) {
+            CHECK(texture && texture->GetSizeX() == size && texture->GetSizeY() == size);
+            const auto& image = *texture->DX()->image();
+            CHECK(image.target() && image.modified && image.pixels.bytes.empty());
+            CHECK(image.gpu && image.gpu->generation == Device::host.generation);
+        };
+        checkPortrait(icon, 64);
+        checkPortrait(queued->GetBigTexture(), 256);
+        Device::reset();
+        draw();
+        CHECK(queued->GetMedTexture() == icon);
+        for (auto* item = queue.GetTopItem(); item; item = item->m_NextStackItem) {
+            checkPortrait(item->AsRobot()->GetMedTexture(), 64);
+            checkPortrait(item->AsRobot()->GetBigTexture(), 256);
+        }
         click(685, 682); // cancel the second robot
         CHECK(queue.GetItemsCnt() == 2);
         click(700, 640);
         CHECK(queue.GetItemsCnt() == 1);
         click(700, 640);
         CHECK(queue.GetItemsCnt() == 0);
+
+        // A release between ticks must use the final coordinates, even if
+        // the previous preview was invalid. Aim slightly off the pad centre.
+        Base::CPoint pads[MAX_PLACES];
+        const int available = base->AsBuilding()->GetPlacesForTurrets(pads);
+        CHECK(available > 0);
+        const float x = pads[0].x * GLOBAL_SCALE_MOVE, y = pads[0].y * GLOBAL_SCALE_MOVE;
+        const auto pad = g_MatrixMap->m_Camera.Project({x, y, g_MatrixMap->GetZ(x, y)}, g_MatrixMap->GetIdentityMatrix());
+        g_IFaceList->BeginBuildTurret(1);
+        CHECK(player->m_CurrentAction == BUILDING_TURRET);
+        tap(int(pad.x) + 18, int(pad.y));
+        CHECK(player->m_CurrentAction == NOTHING_SPECIAL);
+        CHECK(queue.GetItemsCnt() == 1 && queue.GetTopItem()->IsCannon());
+        CHECK(queue.GetTopItem()->AsCannon()->m_Place == g_MatrixMap->m_RN.FindInPL(pads[0]));
+        CHECK(base->AsBuilding()->GetPlacesForTurrets(pads) == available - 1);
+        queue.DeleteItem(1);
+        CHECK(base->AsBuilding()->GetPlacesForTurrets(pads) == available);
     }
     if (expectedResult) {
         CHECK(step(10, {{MatrixButtonDown, Key::MouseLeft, 420, 325, 0, 0},
@@ -221,6 +280,9 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
     }
     if (pilot) {
         auto& player = *g_MatrixMap->GetPlayerSide();
+        for (auto* item = CMatrixMapStatic::GetFirstLogic(); item; item = item->GetNextLogic())
+            if (item->IsLiveRobot() && item->GetSide() != player.m_Id)
+                CHECK(!item->AsRobot()->GetBigTexture() && !item->AsRobot()->GetMedTexture());
         auto* robot = CMatrixMapStatic::GetFirstLogic();
         while (robot && (!robot->IsLiveRobot() || robot->GetSide() != player.m_Id))
             robot = robot->GetNextLogic();
@@ -229,24 +291,6 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
         player.Select(ROBOT, nullptr);
         CHECK(press(Key::Enter) == MatrixRunning);
         CHECK(player.IsRobotMode());
-        const auto& unit = *robot->AsRobot();
-        const float startX = unit.m_PosX, startY = unit.m_PosY;
-        CHECK(step(20, {{MatrixPan, 0, 0, 0, -3, 5}}) == MatrixRunning);
-        CHECK(!Input::isKeyPressed(KA_UNIT_FORWARD) && !Input::isKeyPressed(KA_UNIT_RIGHT));
-        CHECK(step(20, {{MatrixPan, 0, 0, 0, -48, 65}}) == MatrixRunning);
-        CHECK(Input::isKeyPressed(KA_UNIT_FORWARD) && Input::isKeyPressed(KA_UNIT_RIGHT));
-        for (int i = 0; i < 10; ++i) CHECK(step(20, {}) == MatrixRunning);
-        CHECK(unit.m_PosX != startX || unit.m_PosY != startY);
-        CHECK(step(20, {{MatrixPan, 0, 0, 0, 135, -135}}) == MatrixRunning);
-        CHECK(Input::isKeyPressed(KA_UNIT_BACKWARD) && Input::isKeyPressed(KA_UNIT_LEFT));
-        CHECK(step(20, {{MatrixKeyDown, Key::Left, 0, 0, 0, 0},
-                        {MatrixPanEnd, 0, 0, 0, 0, 0}}) == MatrixRunning);
-        CHECK(!Input::isKeyPressed(KA_UNIT_BACKWARD) && !Input::isKeyPressed(KA_UNIT_LEFT));
-        CHECK(Input::isVKeyPressed(Key::Left));
-        CHECK(step(20, {{MatrixPan, 0, 0, 0, 40, 50},
-                        {MatrixFocus, 0, 0, 0, 0, 0}, {MatrixFocus, 1, 0, 0, 0, 0}}) == MatrixRunning);
-        CHECK(!Input::isKeyPressed(KA_UNIT_FORWARD) && !Input::isKeyPressed(KA_UNIT_LEFT));
-        CHECK(!Input::isVKeyPressed(Key::Left));
         CHECK(press(Key::Escape) == MatrixRunning && !player.IsArcadeMode());
     }
     int status = MatrixRunning;
@@ -254,7 +298,7 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
         status = step(20, {});
         if (status == MatrixRunning) draw();
     }
-    CHECK(observed.tick > paused);
+    CHECK(g_MatrixMap->GetTime() > paused);
     if (expectedResult) {
         const auto key = [&](Key code) {
             CHECK(press(code) == MatrixRunning);
@@ -287,8 +331,7 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
     CHECK(stats.m_BuildRobot >= 0 && stats.m_KillRobot >= 0 && stats.m_BuildTurret >= 0 &&
           stats.m_KillTurret >= 0 && stats.m_KillBuilding >= 0);
     CHECK(renderErrors == 0);
-    std::cerr << "Finished " << map << " (" << observed.tick << " updates, "
-              << observed.texts << " text images, battle time " << stats.m_Time << " ms)\n";
+    std::cerr << "Finished " << map << " (" << observed.texts << " text images, battle time " << stats.m_Time << " ms)\n";
 }
 }
 
@@ -305,11 +348,11 @@ int main(int argc, char** argv) {
         auto defeat = Base::robotText(L"Поражение");
         auto planet = Base::robotText(L"Планета");
         auto invalid = Base::robotText(L"MissingSessionTest.cmap");
-        auto settings = SRobotsSettings::generate_default_settings();
+        auto settings = MatrixBattleSettings::generate_default_settings();
         settings.m_ResolutionX = 1024;
         settings.m_ResolutionY = 768;
-        SMGDRangersInterface callbacks{nullptr, createSound, destroySound, playSound, playing,
-            setValue, setValue, getValue, getValue, text, freeText, progress, tick, begin, musicVolume, setMusicVolume};
+        MatrixBattleServices callbacks{createSound, destroySound, playSound, playing,
+            setValue, setValue, text, freeText, progress, musicVolume, setMusicVolume};
         MatrixRenderTarget target{};
         target.device = &Device::host;
         target.generation = Device::host.generation;
@@ -320,16 +363,17 @@ int main(int argc, char** argv) {
         target.pass.swapchain.sample_count = target.samples = 1;
         MatrixLaunch launch{MatrixSessionVersion, sizeof(MatrixLaunch), sizeof(settings), 721,
             argv[1], path.c_str(), invalid.c_str(), language.c_str(), briefing.c_str(), victory.c_str(),
-            defeat.c_str(), planet.c_str(), &settings, &callbacks, &target, nullptr, screenshot, copyScreen, nullptr};
+            defeat.c_str(), planet.c_str(), &settings, &callbacks};
+        MatrixOutput sinks{&target, nullptr, screenshot, nullptr};
         if (argc > 2) {
             CHECK(argc != 5 || std::string(argv[4]) == "pilot");
-            battle(launch, argv[2], argc >= 4 ? std::stoi(argv[3]) : 50, 0, argc == 5);
+            battle(launch, sinks, argv[2], argc >= 4 ? std::stoi(argv[3]) : 50, 0, argc == 5);
         } else {
             MatrixError error{};
             MatrixLaunch incompatible = launch;
             ++incompatible.version;
-            CHECK(!matrix_session_begin(&incompatible, &error) && error.message[0]);
-            CHECK(!matrix_session_begin(&launch, &error) && error.message[0]);
+            CHECK(!matrix_session_begin(&incompatible, &sinks, &error) && error.message[0]);
+            CHECK(!matrix_session_begin(&launch, &sinks, &error) && error.message[0]);
             CHECK(observed.images.empty() && observed.sounds.empty());
 
             // A callback can fail after numerous game and GPU resources have
@@ -338,12 +382,12 @@ int main(int argc, char** argv) {
             auto training = Base::robotText(L"training.cmap");
             launch.map = training.c_str();
             observed.rejectText = true;
-            CHECK(!matrix_session_begin(&launch, &error) && error.message[0]);
+            CHECK(!matrix_session_begin(&launch, &sinks, &error) && error.message[0]);
             CHECK(observed.texts > 0 && observed.images.empty() && observed.sounds.empty());
             CHECK(!observed.invalid);
-            battle(launch, "training.cmap", 40, 4);
-            launch.cursor = cursor;
-            battle(launch, "Atoll.cmap", 40, 1);
+            battle(launch, sinks, "training.cmap", 40, 4);
+            sinks.cursor = cursor;
+            battle(launch, sinks, "Atoll.cmap", 40, 1);
         }
         CHECK(fs::current_path() == initial);
         return 0;
