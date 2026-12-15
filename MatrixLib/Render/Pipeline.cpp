@@ -454,6 +454,17 @@ void materialUniforms(Command& cmd, const DrawState& state, Renderer& renderer, 
     channels[1] = target.mask();
 }
 
+void applyUniforms(const Command& cmd, const Command* previous = nullptr) {
+    if (!previous || std::memcmp(&previous->model, &cmd.model, sizeof(cmd.model)))
+        sg_apply_uniforms(UB_model, {&cmd.model, sizeof(cmd.model)});
+    if (cmd.program != Program::Combiner) {
+        if (!previous || std::memcmp(&previous->compact, &cmd.compact, sizeof(cmd.compact)))
+            sg_apply_uniforms(UB_compact, {&cmd.compact, sizeof(cmd.compact)});
+    } else if (!previous || std::memcmp(&previous->material, &cmd.material, sizeof(cmd.material))) {
+        sg_apply_uniforms(UB_material, {&cmd.material, sizeof(cmd.material)});
+    }
+}
+
 void bindBuffer(Geometry& src, Stream& stream, std::shared_ptr<BufferStorage>& pinned,
                 sg_buffer& handle, int& offset) {
     if (src.dynamic) {
@@ -700,14 +711,7 @@ void flush() {
         if (cmd.indexed && !cmd.indices) cmd.bindings.index_buffer = indices;
         if (!previous || std::memcmp(&previous->bindings, &cmd.bindings, sizeof(cmd.bindings)))
             sg_apply_bindings(cmd.bindings);
-        if (!previous || std::memcmp(&previous->model, &cmd.model, sizeof(cmd.model)))
-            sg_apply_uniforms(UB_model, {&cmd.model, sizeof(cmd.model)});
-        if (cmd.program != Program::Combiner) {
-            if (!previous || std::memcmp(&previous->compact, &cmd.compact, sizeof(cmd.compact)))
-                sg_apply_uniforms(UB_compact, {&cmd.compact, sizeof(cmd.compact)});
-        } else if (!previous || std::memcmp(&previous->material, &cmd.material, sizeof(cmd.material))) {
-            sg_apply_uniforms(UB_material, {&cmd.material, sizeof(cmd.material)});
-        }
+        applyUniforms(cmd, previous);
         sg_draw(cmd.first, cmd.count, 1);
         previous = &cmd;
     }
@@ -761,12 +765,11 @@ void uploadTarget(Image& image) {
     pass.label = "Matrix restore texture";
     pass.attachments.colors[0] = image.gpu->attachment;
     pass.action.colors[0].load_action = SG_LOADACTION_DONTCARE;
-    r.reserve(uniformBytes(Program::Modulate));
+    r.reserve(uniformBytes(cmd.program));
     sg_begin_pass(pass);
     sg_apply_pipeline(pipeline);
     sg_apply_bindings(cmd.bindings);
-    sg_apply_uniforms(UB_model, {&cmd.model, sizeof(cmd.model)});
-    sg_apply_uniforms(UB_compact, {&cmd.compact, sizeof(cmd.compact)});
+    applyUniforms(cmd);
     sg_draw(0, 4, 1);
     sg_end_pass();
 }
