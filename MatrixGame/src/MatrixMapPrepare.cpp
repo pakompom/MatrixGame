@@ -1705,6 +1705,7 @@ void CMatrixMap::StaticPrepare(int ocnt, bool skip_progress) {
 }
 
 void CMatrixMap::Restart(void) {
+    m_Selection = {};
     m_BeforeWinCount = 0;
     m_BeforeWinLooseDialogCount = 0;
     if (SETFLAG(m_Flags, MMFLAG_WIN))

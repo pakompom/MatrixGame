@@ -34,7 +34,6 @@
 #include "Logic/MatrixTactics.h"
 #include "BattleHost.hpp"
 #include "MatrixSampleStateManager.hpp"
-#include "MatrixMultiSelection.hpp"
 
 #include "Effects/MatrixEffectLandscapeSpot.hpp"
 
@@ -2156,20 +2155,20 @@ void CMatrixMap::Draw(void) {
 
     RESETFLAG(m_Flags, MMFLAG_OBJECTS_DRAWN);
     if (FLAG(g_Flags, GFLAG_STENCILAVAILABLE) && g_Config.m_IzvratMS) {
-        bool domask = CMultiSelection::DrawAllPass1Begin();
+        bool domask = m_Selection.DrawPass1();
         DrawObjects();
         DrawLandscape();
         if (CTerSurface::IsSurfacesPresent())
             DrawLandscapeSurfaces();
         if (domask) {
-            CMultiSelection::DrawAllPass2Begin();
+            m_Selection.DrawPass2();
             SETFLAG(m_Flags, MMFLAG_OBJECTS_DRAWN);
             DrawObjects();
 
             // g_D3DD->SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
             // CMatrixMapGroup::BeforeDrawAll();
             // DrawLandscape();
-            CMultiSelection::DrawAllPassEnd();
+            m_Selection.DrawPassEnd();
         }
     }
     else {
@@ -2228,7 +2227,7 @@ void CMatrixMap::Draw(void) {
     // m_Minimap.Draw();
 
     CMatrixProgressBar::DrawAll();
-    CMultiSelection::DrawAll();
+    m_Selection.Draw();
 
     //#ifdef _DEBUG
     //

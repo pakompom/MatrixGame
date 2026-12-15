@@ -23,7 +23,6 @@
 #include "MatrixObjectCannon.hpp"
 #include "MatrixFlyer.hpp"
 #include "Interface/CCounter.h"
-#include "MatrixMultiSelection.hpp"
 
 #include <algorithm>
 #include <stdexcept>
@@ -482,15 +481,7 @@ void CMatrixSideUnit::LogicTakt(int ms) {
     }
     else {
         DCP();
-        if (CMultiSelection::m_GameSelection) {
-            SCallback cbs;
-            cbs.mp = g_MatrixMap->m_Cursor.GetPos();
-            cbs.calls = 0;
-
-            CMultiSelection::m_GameSelection->Update(g_MatrixMap->m_Cursor.GetPos(),
-                                                     TRACE_ROBOT /*|TRACE_FLYER*/ | TRACE_BUILDING,
-                                                     SideSelectionCallBack, (uintptr_t)&cbs);
-        }
+        g_MatrixMap->m_Selection.Update(g_MatrixMap->m_Cursor.GetPos());
         DCP();
         PumpGroups();
         DCP();
@@ -545,13 +536,6 @@ void CMatrixSideUnit::LogicTakt(int ms) {
         m_Arcaded->AsRobot()->ShowHitpoint();
     }
     DCP();
-}
-
-void CMatrixSideUnit::OnMouseMove() {
-    DTRACE();
-    if (m_Id == PLAYER_SIDE && IsRobotMode() && g_IFaceList->m_InFocus != INTERFACE) {
-        CMatrixRobotAI *robot = ((CMatrixRobotAI *)GetArcadedObject());
-    }
 }
 
 void CMatrixSideUnit::UpdateTurretPreview(const CPoint& mouse, int ms) {
@@ -661,13 +645,22 @@ void CMatrixSideUnit::MoveSelectedGroup(const D3DXVECTOR2 &destination) {
     }
 }
 
-void CMatrixSideUnit::OnLButtonDown(const CPoint& mouse) {
+void CMatrixSideUnit::CancelOrder() {
+    if (m_CurrentAction == BUILDING_TURRET) {
+        m_CannonForBuild.Delete();
+        m_CurrentAction = NOTHING_SPECIAL;
+        g_IFaceList->ResetBuildCaMode();
+    }
+    else g_IFaceList->ResetOrderingMode();
+}
+
+void CMatrixSideUnit::ApplyPendingOrder() {
     DTRACE();
     if (IsArcadeMode())
         return;
 
     if (m_CurrentAction == BUILDING_TURRET) {
-        UpdateTurretPreview(mouse);
+        UpdateTurretPreview(g_MatrixMap->m_Cursor.GetPos());
         if (!m_CannonForBuild.m_CanBuildFlag || g_MatrixMap->IsPaused())
             return;
         CMatrixCannon *ca = g_MatrixMap->StaticAdd<CMatrixCannon>(true);
@@ -760,80 +753,36 @@ void CMatrixSideUnit::OnLButtonDown(const CPoint& mouse) {
             if (IS_TRACE_STOP_OBJECT(pObject) && pObject->IsLive() && pObject->GetSide() == PLAYER_SIDE) {
                 RESETFLAG(g_IFaceList->m_IfListFlags, PREORDER_REPAIR | ORDERING_MODE);
 
-                PGOrderRepair(SelGroupToLogicGroup(), (CMatrixBuilding *)pObject);
+                PGOrderRepair(SelGroupToLogicGroup(), pObject);
             }
         }
     }
 }
 
-void CMatrixSideUnit::OnLButtonDouble(
-    [[maybe_unused]] const CPoint &mouse)
-{
-    DTRACE();
-    if (IsArcadeMode())
+void CMatrixSideUnit::SelectNearbyRobots(CMatrixMapStatic *center) {
+    if (IsArcadeMode() || !IS_TRACE_STOP_OBJECT(center) || !center->IsLiveRobot() || center->GetSide() != m_Id)
         return;
 
-    CMatrixMapStatic *pObject = GetObjectUnderCursor();
-
-    if (pObject == TRACE_STOP_NONE ||
-        !(IS_TRACE_STOP_OBJECT(pObject) && pObject->IsLiveRobot() && pObject->GetSide() == PLAYER_SIDE))
-        return;
-
-    if (IS_TRACE_STOP_OBJECT(pObject) && pObject->IsLiveRobot() && pObject->GetSide() == PLAYER_SIDE) {
-        D3DXVECTOR3 o_pos = pObject->GetGeoCenter();
-        CMatrixMapStatic *st = CMatrixMapStatic::GetFirstLogic();
-
-        if (GetCurGroup()) {
-            SelectedGroupUnselect();
-            GetCurSelGroup()->RemoveAll();
-        }
-
-        while (st) {
-            if (st->GetSide() == PLAYER_SIDE && st->IsLiveRobot()) {
-                auto tmp = o_pos - st->GetGeoCenter();
-                if (D3DXVec3LengthSq(&tmp) <=
-                    FRIENDLY_SEARCH_RADIUS * FRIENDLY_SEARCH_RADIUS) {
-                    GetCurSelGroup()->AddObject(st, -4);
-                }
-            }
-            st = st->GetNextLogic();
-        }
+    if (GetCurGroup()) SelectedGroupUnselect();
+    auto *selection = GetCurSelGroup();
+    selection->RemoveAll();
+    for (auto *obj = CMatrixMapStatic::GetFirstLogic(); obj; obj = obj->GetNextLogic()) {
+        if (obj->GetSide() != m_Id || !obj->IsLiveRobot()) continue;
+        const auto d = center->GetGeoCenter() - obj->GetGeoCenter();
+        if (D3DXVec3LengthSq(&d) <= FRIENDLY_SEARCH_RADIUS * FRIENDLY_SEARCH_RADIUS)
+            selection->AddObject(obj, -4);
     }
     CreateGroupFromCurrent();
-    if (GetCurGroup() && GetCurGroup()->GetObjectsCnt() == 1) {
-        Select(ROBOT, NULL);
-    }
-    else if (GetCurGroup() && GetCurGroup()->GetObjectsCnt() > 1) {
-        Select(GROUP, NULL);
-    }
+    if (GetCurGroup() && GetCurGroup()->GetObjectsCnt())
+        Select(GetCurGroup()->GetObjectsCnt() == 1 ? ROBOT : GROUP, nullptr);
 }
 
-void CMatrixSideUnit::OnLButtonUp(const CPoint &) {
-    DTRACE();
-    if (IsArcadeMode())
-        return;
-
-    CMatrixMapStatic *pObject = GetObjectUnderCursor();
-
-    if (pObject == TRACE_STOP_NONE)
-        return;
-
-    if (IS_TRACE_STOP_OBJECT(pObject)) {}
-}
-
-void CMatrixSideUnit::OnRButtonDown(const CPoint &) {
-    DTRACE();
-    if (IsArcadeMode())
-        return;
-    DCP();
+void CMatrixSideUnit::IssueContextOrder() {
+    if (IsArcadeMode()) return;
     if (IS_PREORDERING && m_CurrentAction == BUILDING_TURRET) {
-        DCP();
-        g_IFaceList->ResetOrderingMode();
-        m_CannonForBuild.Delete();
-        m_CurrentAction = NOTHING_SPECIAL;
+        CancelOrder();
         return;
     }
-    DCP();
 
     if (!IS_PREORDERING && GetCurGroup() &&
         (m_CurrSel == GROUP_SELECTED || m_CurrSel == ROBOT_SELECTED || m_CurrSel == FLYER_SELECTED)) {
@@ -854,43 +803,40 @@ void CMatrixSideUnit::OnRButtonDown(const CPoint &) {
     }
 }
 
-void CMatrixSideUnit::OnRButtonUp(const CPoint &) {
-    DTRACE();
-    if (IsArcadeMode())
-        return;
-}
+void CMatrixSideUnit::FinishSelection(bool toggle) {
+    auto &drag = g_MatrixMap->m_Selection;
+    if (!drag.Active()) return;
+    auto *selection = GetCurSelGroup();
+    drag.End(selection);
+    const int units = selection->GetRobotsCnt() + selection->GetFlyersCnt();
+    if (units > 0) selection->RemoveBuildings();
 
-void CMatrixSideUnit::OnRButtonDouble(const CPoint &) {
-    DTRACE();
-    if (IsArcadeMode())
-        return;
-
-    //   if(m_CurrentAction == BUILDING_TURRET)
-    //       return;
-
-    //   CMatrixMapStatic* pObject = GetObjectUnderCursor();
-    //   if(pObject == TRACE_STOP_NONE) return;
-    //
-    // 	if(pObject == TRACE_STOP_LANDSCAPE){
-    //       if(m_CurrentAction == CAPTURING_ROBOT || m_CurrentAction == GETING_IN_ROBOT){
-    //           m_CurrentAction = NOTHING_SPECIAL;
-    //       }
-    //       if(m_CurrSel == BUILDING_SELECTED || m_CurrSel == BASE_SELECTED){
-    //           Select(HELICOPTER, NULL);
-    //           return;
-    //       }
-    //}else if(pObject == TRACE_STOP_WATER){
-    //       if(m_CurrentAction == CAPTURING_ROBOT || m_CurrentAction == GETING_IN_ROBOT){
-    //           m_CurrentAction = NOTHING_SPECIAL;
-    //       }
-    //	if(!(m_CurrSel == ROBOT_SELECTED)) Select(HELICOPTER, NULL);
-    //       return;
-    //}
+    toggle = toggle && units > 0 && GetCurGroup();
+    if (units > 1 || toggle) {
+        if (toggle) {
+            // Removing an existing member also unlinks it from the selection.
+            for (auto *item = selection->m_FirstObject; item;) {
+                auto *next = item->m_NextObject;
+                if (GetCurGroup() && GetCurGroup()->FindObject(item->GetObject()))
+                    RemoveObjectFromSelectedGroup(item->GetObject());
+                item = next;
+            }
+            if (selection->m_FirstObject) AddToCurrentGroup();
+        }
+        else CreateGroupFromCurrent();
+        auto *group = GetCurGroup();
+        if (group && group->GetRobotsCnt() && group->GetFlyersCnt()) group->SortFlyers();
+        Select(GROUP, nullptr);
+    }
+    else if (units == 1 || selection->GetBuildingsCnt()) {
+        SelectSingle(selection->m_FirstObject->GetObject());
+    }
 }
 
 bool CMatrixSideUnit::SelectSingle(CMatrixMapStatic *object) {
     if (!IS_TRACE_STOP_OBJECT(object) || object->GetSide() != m_Id)
         return false;
+    if (object->IsLiveRobot() && object->AsRobot()->IsCrazy()) return false;
     if (object->IsLiveRobot() || object->IsFlyer()) {
         CreateGroupFromCurrent(object);
         Select(object->IsFlyer() ? FLYER : ROBOT, nullptr);
@@ -912,13 +858,7 @@ void CMatrixSideUnit::Select(ESelType type, CMatrixMapStatic *pObject) {
     if (m_CurrSel == BUILDING_SELECTED || m_CurrSel == BASE_SELECTED) {
         g_IFaceList->DeletePersonal();
         g_IFaceList->DeleteDynamicTurrets();
-        if (m_CurrentAction == BUILDING_TURRET) {
-            m_CannonForBuild.Delete();
-            m_CurrentAction = NOTHING_SPECIAL;
-        }
-        // RESETFLAG(g_IFaceList->m_IfListFlags, TURRET_BUILD_MODE | FLYER_BUILD_MODE);
-        g_IFaceList->ResetOrderingMode();
-
+        CancelOrder();
         ((CMatrixBuilding *)m_ActiveObject)->UnSelect();
     }
 
@@ -1088,22 +1028,6 @@ void CMatrixSideUnit::ShowOrderState() {
         SETFLAG(g_IFaceList->m_IfListFlags, AUTO_PROTECT_ON);
     else
         RESETFLAG(g_IFaceList->m_IfListFlags, AUTO_PROTECT_ON);
-}
-
-bool CMatrixSideUnit::GetObjectUnderCursor(const CPoint &, float *pWorldX, float *pWorldY, int *pMapX, int *pMapY) {
-    DTRACE();
-    if (g_MatrixMap->m_TraceStopObj) {
-        *pMapX = int(g_MatrixMap->m_TraceStopPos.x / GLOBAL_SCALE);
-        *pMapY = int(g_MatrixMap->m_TraceStopPos.y / GLOBAL_SCALE);
-        *pWorldX = (float)*pMapX * GLOBAL_SCALE;
-        *pWorldY = (float)*pMapY * GLOBAL_SCALE;
-        return TRUE;
-    }
-    return FALSE;
-}
-
-CMatrixMapStatic *CMatrixSideUnit::GetObjectUnderCursor() {
-    return g_MatrixMap->m_TraceStopObj;
 }
 
 void CMatrixSideUnit::RobotStop(void *) {
@@ -1576,22 +1500,11 @@ void CMatrixSideUnit::RemoveObjectFromSelectedGroup(CMatrixMapStatic *o) {
 }
 
 void CMatrixSideUnit::RemoveFromSelection(CMatrixMapStatic *o) {
-    if (CMultiSelection::m_GameSelection) {
-        CMultiSelection::m_GameSelection->Remove(o);
-    }
+    g_MatrixMap->m_Selection.Remove(o);
 }
 
 bool CMatrixSideUnit::FindObjectInSelection(CMatrixMapStatic *o) {
-    DTRACE();
-    if (GetCurGroup() && GetCurGroup()->FindObject(o)) {
-        return true;
-    }
-
-    if (CMultiSelection::m_GameSelection && CMultiSelection::m_GameSelection->FindItem(o)) {
-        return true;
-    }
-
-    return false;
+    return (GetCurGroup() && GetCurGroup()->FindObject(o)) || g_MatrixMap->m_Selection.Contains(o);
 }
 
 void CMatrixSideUnit::InitPlayerSide() {
@@ -1696,111 +1609,6 @@ void CMatrixSideUnit::SetCurGroup(CMatrixGroup *group) {
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////////////////
-void SideSelectionCallBack(CMatrixMapStatic *ms, uintptr_t param) {
-    DTRACE();
-    if (!ms ||
-        (ms->GetObjectType() != OBJECT_TYPE_ROBOTAI && ms->GetObjectType() != OBJECT_TYPE_FLYER &&
-         ms->GetObjectType() != OBJECT_TYPE_BUILDING) ||
-        ms->GetSide() != PLAYER_SIDE)
-        return;
-
-    if (ms->GetObjectType() == OBJECT_TYPE_ROBOTAI) {
-        if (((CMatrixRobotAI *)ms)->m_CurrState == ROBOT_DIP)
-            return;
-    }
-    else if (ms->GetObjectType() == OBJECT_TYPE_BUILDING) {
-        if (((CMatrixBuilding *)ms)->State() == BUILDING_DIP ||
-            ((CMatrixBuilding *)ms)->State() == BUILDING_DIP_EXPLODED)
-            return;
-    }
-
-    CMatrixSideUnit *my_side = g_MatrixMap->GetPlayerSide();
-    CMatrixGroup *cursel = my_side->GetCurSelGroup();
-
-    static CPoint prev_mp(0, 0);
-
-    SCallback *cbs = (SCallback *)param;
-
-    CPoint mp = cbs->mp;
-    cbs->calls++;
-
-    if (mp.x == -1 && mp.y == -1) {
-        // end
-        if (prev_mp.x != mp.x || prev_mp.y != mp.y) {
-            cursel->RemoveAll();
-        }
-        if ((cursel->GetRobotsCnt() + cursel->GetFlyersCnt()) == 9)
-            return;
-
-        cursel->AddObject(ms, -4);
-        prev_mp = mp;
-    }
-    else {
-        // Update
-        // if(ms->GetObjectType() == OBJECT_TYPE_ROBOTAI && !((CMatrixRobotAI*)ms)->IsSelected()){
-        //((CMatrixRobotAI*)ms)->SelectByGroup();
-        //((CMatrixRobotAI*)ms)->GetSelection()->SetColor(SEL_COLOR_TMP);
-        //}else if(ms->GetObjectType() == OBJECT_TYPE_FLYER && !((CMatrixFlyer*)ms)->IsSelected()){
-        //((CMatrixFlyer*)ms)->SelectByGroup();
-        //((CMatrixFlyer*)ms)->GetSelection()->SetColor(SEL_COLOR_TMP);
-        //}
-        cursel->AddObject(ms, -4);
-        // if(tmp1 && tmp2 && 0){
-        //    if(prev_mp.x != mp.x || prev_mp.y != mp.y){
-        //        static int calles3;
-        //        calles3++;
-        //        CDText::T("ccc", calles3);
-        //
-        //        CMatrixGroupObject* o2 = tmp2->m_FirstObject;
-        //        while(o2){
-        //            if(!tmp1->FindObject(o2->GetObject()) && !cursel->FindObject(o2->GetObject()) &&
-        //            ((!my_side->m_CurGroup) || (my_side->m_CurGroup &&
-        //            !my_side->m_CurGroup->FindObject(o2->GetObject())))){
-        //                if(o2->GetObject() && o2->GetObject()->GetObjectType() == OBJECT_TYPE_ROBOTAI){
-        //                    static int calles2;
-        //                    calles2++;
-        //                    CDText::T("bbb", calles2);
-        //
-        //                    ((CMatrixRobotAI*)o2->GetObject())->UnSelect();
-        //                }else if(ms->GetObjectType() == OBJECT_TYPE_FLYER){
-        //                    ((CMatrixFlyer*)o2->GetObject())->UnSelect();
-        //                }
-        //            }
-        //            o2 = o2->m_NextObject;
-        //        }
-        //        tmp2->RemoveAll();
-        //        CMatrixGroupObject* o1 = tmp1->m_FirstObject;
-        //        while(o1){
-        //            tmp2->AddObject(o1->GetObject(), -4);
-        //            if(o1->GetObject() && o1->GetObject()->GetObjectType() == OBJECT_TYPE_ROBOTAI){
-        //                if(!((CMatrixRobotAI*)o1->GetObject())->IsSelected()){
-        //                    static int calles;
-        //                    calles++;
-        //                    CDText::T("aaa", calles);
-        //                    ((CMatrixRobotAI*)o1->GetObject())->SelectByGroup();
-        //                    ((CMatrixRobotAI*)o1->GetObject())->GetSelection()->SetColor(SEL_COLOR_TMP);
-
-        //                }
-        //            }else if(ms->GetObjectType() == OBJECT_TYPE_FLYER){
-        //                if(!((CMatrixFlyer*)o1->GetObject())->IsSelected()){
-        //                    ((CMatrixFlyer*)o1->GetObject())->SelectByGroup();
-        //                    ((CMatrixFlyer*)o1->GetObject())->m_Selection->SetColor(SEL_COLOR_TMP);
-        //                }
-        //            }
-
-        //            o1 = o1->m_NextObject;
-        //        }
-        //        tmp1->RemoveAll();
-        //    }
-        //    tmp1->AddObject(ms, -4);
-        //}
-        prev_mp = mp;
-    }
-}
-
-////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
 void CMatrixSideUnit::CalcStrength() {
     DTRACE();
     int c_base = 0;

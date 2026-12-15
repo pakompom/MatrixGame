@@ -27,7 +27,6 @@
 #include "Interface/MatrixHint.hpp"
 #include "Interface/CHistory.h"
 #include "MatrixSampleStateManager.hpp"
-#include "MatrixMultiSelection.hpp"
 
 #include <new>
 #include <fstream>
@@ -175,7 +174,6 @@ static void static_init(void) {
     CMatrixFlyer::StaticInit();
     CMatrixMapGroup::StaticInit();
     CInterface::StaticInit();
-    CMultiSelection::StaticInit();
     CTerSurface::StaticInit();
     CBottomTextureUnion::StaticInit();
     CSkinManager::StaticInit();

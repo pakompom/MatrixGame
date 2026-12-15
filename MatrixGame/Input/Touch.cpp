@@ -1,10 +1,8 @@
 // MatrixGame - SR2 Planetary battles engine
 // Licensed under GPLv2 or any later version; see LICENSE.
 #include "Touch.hpp"
-#include "MatrixFormGame.hpp"
 #include "MatrixMap.hpp"
 #include "MatrixRobot.hpp"
-#include "MatrixMultiSelection.hpp"
 #include "Interface/CInterface.h"
 #include "Interface/CIFaceMenu.h"
 #include "input.hpp"
@@ -27,6 +25,11 @@ bool focus(Point point) {
     g_MatrixMap->m_Cursor.SetPos(point);
     g_IFaceList->UpdatePointerFocus();
     return g_IFaceList->m_InFocus == INTERFACE;
+}
+void confirmOrder(CMatrixSideUnit& side) {
+    side.ApplyPendingOrder();
+    // A missed touch ends the command. Mouse users can keep aiming.
+    if (IS_PREORDERING_NOSELECT || side.m_CurrentAction == BUILDING_TURRET) side.CancelOrder();
 }
 float distance(Point a, Point b) { return std::hypot(float(a.x - b.x), float(a.y - b.y)); }
 
@@ -56,14 +59,6 @@ CMatrixMapStatic* nearPoint(Point p, float radius, bool enemies, CMatrixMapStati
     return best;
 }
 
-void cancelOrder() {
-    auto& side = *g_MatrixMap->GetPlayerSide();
-    if (side.m_CurrentAction == BUILDING_TURRET) {
-        side.m_CannonForBuild.Delete();
-        side.m_CurrentAction = NOTHING_SPECIAL;
-    }
-    g_IFaceList->ResetOrderingMode();
-}
 }
 
 TouchControls::TouchControls(float scale) : active(scale > 0) {
@@ -86,10 +81,9 @@ void TouchControls::syncMode() {
 }
 
 void TouchControls::reset() {
-    if (active) g_IFaceList->HideHint();
-    if (active && CMultiSelection::m_GameSelection) {
-        CMultiSelection::m_GameSelection->End(false);
-        CMultiSelection::m_GameSelection = nullptr;
+    if (active) {
+        g_IFaceList->HideHint();
+        g_MatrixMap->m_Selection.End();
     }
     fingers[0] = fingers[1] = {};
     glide = {};
@@ -103,7 +97,8 @@ bool TouchControls::back() {
     reset();
     if (popup()) g_PopupMenu->ResetMenu(true);
     else if (constructor()) g_MatrixMap->GetPlayerSide()->m_ConstructPanel->ResetGroupNClose();
-    else if (IS_PREORDERING || g_MatrixMap->GetPlayerSide()->m_CurrentAction == BUILDING_TURRET) cancelOrder();
+    else if (IS_PREORDERING || g_MatrixMap->GetPlayerSide()->m_CurrentAction == BUILDING_TURRET)
+        g_MatrixMap->GetPlayerSide()->CancelOrder();
     else return false; // the regular Escape binding exits the pilot or opens the menu
     return true;
 }
@@ -244,15 +239,12 @@ void TouchControls::tap(Point p, std::uint32_t time) {
     doubleTap = robot && !twice && !IS_PREORDERING;
     lastTime = time;
     lastTap = p;
-    if (IS_PREORDERING_NOSELECT) {
-        if (side.GetCurGroup()) side.OnLButtonDown(p);
-        if (IS_PREORDERING_NOSELECT) cancelOrder();
-    }
-    else if (robot && twice) side.OnLButtonDouble(p);
-    else if (!side.SelectSingle(target) && side.GetCurGroup()) side.OnRButtonDown(p);
+    if (IS_PREORDERING_NOSELECT) confirmOrder(side);
+    else if (robot && twice) side.SelectNearbyRobots(target);
+    else if (!side.SelectSingle(target) && side.GetCurGroup()) side.IssueContextOrder();
 }
 
-void TouchControls::release(CFormMatrixGame& form, Finger& f, Finger& other, std::uint32_t time) {
+void TouchControls::release(Finger& f, Finger& other, std::uint32_t time) {
     auto& map = *g_MatrixMap;
     auto& side = *map.GetPlayerSide();
     const auto p = f.pos;
@@ -280,21 +272,19 @@ void TouchControls::release(CFormMatrixGame& form, Finger& f, Finger& other, std
     }
     case Minimap:
         if (!focus(p) || g_IFaceList->m_FocusedInterface->m_strName != IF_MINI_MAP) break;
-        if (IS_PREORDERING_NOSELECT && side.GetCurGroup()) side.OnLButtonDown(p);
-        else if (!f.moved && time - f.down >= OrderDelay && side.GetCurGroup()) side.OnRButtonDown(p);
+        if (IS_PREORDERING_NOSELECT) confirmOrder(side);
+        else if (!f.moved && time - f.down >= OrderDelay && side.GetCurGroup()) side.IssueContextOrder();
         else map.m_Minimap.ButtonClick(nullptr);
         break;
     case Place:
         if (!focus(p) && side.m_CurrentAction == BUILDING_TURRET) {
             map.UpdatePointerTrace();
-            side.OnLButtonDown(p);
-            if (side.m_CurrentAction == BUILDING_TURRET) cancelOrder();
+            confirmOrder(side);
         }
         break;
     case Marquee:
         // The finger owns the selection even when released over a HUD panel.
-        g_IFaceList->m_InFocus = UNKNOWN;
-        form.MouseKey(B_UP, Key::MouseLeft, p.x, p.y);
+        side.FinishSelection(isKeyPressed(KA_SHIFT));
         break;
     case World:
         if (!f.moved && (time - f.down < MarqueeDelay || IS_PREORDERING)) tap(p, time);
@@ -304,7 +294,7 @@ void TouchControls::release(CFormMatrixGame& form, Finger& f, Finger& other, std
     f.role = Free;
 }
 
-void TouchControls::contact(CFormMatrixGame& form, const Event& e) {
+void TouchControls::contact(const Event& e) {
     if (!active) g_IFaceList->HideHint();
     active = true;
     syncMode();
@@ -330,7 +320,7 @@ void TouchControls::contact(CFormMatrixGame& form, const Event& e) {
             f.moved = true;
             if (f.role == World) {
                 if (f.age >= MarqueeDelay && !IS_PREORDERING) {
-                    CMultiSelection::m_GameSelection = CMultiSelection::Begin(f.start);
+                    g_MatrixMap->m_Selection.Begin(f.start);
                     f.role = Marquee;
                 } else f.role = Pan;
             }
@@ -340,7 +330,10 @@ void TouchControls::contact(CFormMatrixGame& form, const Event& e) {
         case Camera: transform(); break;
         case Drive: steer(f); break;
         case Place:
-        case Marquee: form.MouseMove(p.x, p.y); break;
+        case Marquee:
+            g_MatrixMap->m_Cursor.SetPos(p);
+            if (f.role == Marquee) g_MatrixMap->m_Selection.Update(p);
+            break;
         case Minimap:
             if (f.moved && !IS_PREORDERING) {
                 g_MatrixMap->m_Cursor.SetPos(p);
@@ -353,7 +346,7 @@ void TouchControls::contact(CFormMatrixGame& form, const Event& e) {
             break;
         default: break;
         }
-        if (e.kind == Event::FingerUp) release(form, f, other, e.timestamp);
+        if (e.kind == Event::FingerUp) release(f, other, e.timestamp);
         return;
     }
 }

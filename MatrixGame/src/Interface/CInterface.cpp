@@ -1175,7 +1175,7 @@ bool CInterface::OnMouseLBDown() {
                     else if (pObjectsList->m_strName == IF_MAP_PANEL) {
                         if (IS_PREORDERING_NOSELECT) {
                             RESETFLAG(g_IFaceList->m_IfListFlags, MINIMAP_BUTTON_DOWN);
-                            g_MatrixMap->GetPlayerSide()->OnLButtonDown(CPoint(0, 0));
+                            g_MatrixMap->GetPlayerSide()->ApplyPendingOrder();
                         }
                         else {
                             SETFLAG(g_IFaceList->m_IfListFlags, MINIMAP_BUTTON_DOWN);
@@ -1212,7 +1212,7 @@ bool CInterface::OnMouseRBDown() {
             if (pObjectsList->GetVisibility()) {
                 if (pObjectsList->ElementCatch(g_MatrixMap->m_Cursor.GetPos())) {
                     if (pObjectsList->m_strName == IF_MAP_PANEL) {
-                        g_MatrixMap->GetPlayerSide()->OnRButtonDown(CPoint(0, 0));
+                        g_MatrixMap->GetPlayerSide()->IssueContextOrder();
                         if (IS_PREORDERING_NOSELECT) {
                             SETFLAG(g_IFaceList->m_IfListFlags, MINIMAP_BUTTON_DOWN);
                         }
@@ -4115,11 +4115,7 @@ void MATRIX_CALL CIFaceList::PlayerAction(void *object) {
         SETFLAG(m_IfListFlags, ORDERING_MODE);
     }
     else if (element->m_strName == IF_ORDER_CANCEL) {
-        if (ps->m_CurrentAction == BUILDING_TURRET) {
-            ps->m_CannonForBuild.Delete();
-            ps->m_CurrentAction = NOTHING_SPECIAL;
-        }
-        ResetOrderingMode();
+        ps->CancelOrder();
     }
     else if (element->m_strName == IF_ORDER_STOP) {
         ps->PGOrderStop(ps->SelGroupToLogicGroup());

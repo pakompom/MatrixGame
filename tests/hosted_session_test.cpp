@@ -10,7 +10,6 @@
 #include "Interface/CIFaceMenu.h"
 #include "Interface/CIFaceStatic.h"
 #include "MatrixRobot.hpp"
-#include "MatrixMultiSelection.hpp"
 #include "Image.hpp"
 #include "input.hpp"
 #include <MatrixPlatform/RenderTarget.h>
@@ -333,7 +332,7 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
                        {Event::FingerMove, 0, 470, 380, 1030, 1},
                        {Event::FingerUp, 0, 470, 380, 1080, 1}}) == MatrixRunning);
         const auto delta = camera.GetXYStrategy() - start;
-        CHECK(D3DXVec2Length(&delta) > 1 && !CMultiSelection::m_GameSelection);
+        CHECK(D3DXVec2Length(&delta) > 1 && !g_MatrixMap->m_Selection.Active());
         const auto settled = camera.GetXYStrategy();
         CHECK(step(20, {}) == MatrixRunning && camera.GetXYStrategy() == settled);
         CHECK(step(0, {{Event::FingerDown, 0, 470, 380, 1200, 1},
@@ -345,9 +344,9 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
         CHECK(D3DXVec2Dot(&glide, &delta) < 0 && D3DXVec2Length(&glide) < D3DXVec2Length(&delta));
         CHECK(step(0, {{Event::FingerDown, 0, 420, 325, 2000, 1},
                        {Event::FingerMove, 0, 470, 380, 2230, 1}}) == MatrixRunning);
-        CHECK(CMultiSelection::m_GameSelection);
+        CHECK(g_MatrixMap->m_Selection.Active());
         CHECK(step(0, {{Event::Cancel}}) == MatrixRunning);
-        CHECK(!CMultiSelection::m_GameSelection);
+        CHECK(!g_MatrixMap->m_Selection.Active());
 
         // Two separate 64-bit contacts sharing low bits must stay distinct.
         constexpr auto a = 1LL << 33, b = 2LL << 33;
@@ -390,8 +389,16 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
         CHECK(step(20, {}) == MatrixRunning);
         draw();
         const auto point = camera.Project(robot->GetGeoCenter(), g_MatrixMap->GetIdentityMatrix());
-        CHECK(step(0, {{Event::FingerDown, 0, int(point.x), int(point.y), 30, 1},
-                       {Event::FingerUp, 0, int(point.x), int(point.y), 46, 1}}) == MatrixRunning);
+        const int x = int(point.x), y = int(point.y);
+        // A held drag across the SDL timestamp wrap must still commit the group.
+        CHECK(step(0, {{Event::FingerDown, 0, x - 45, y - 45, 0xffffff00u, 1},
+                       {Event::FingerMove, 0, x + 45, y + 45, 0xfffffff0u, 1}}) == MatrixRunning);
+        CHECK(g_MatrixMap->m_Selection.Active() && g_MatrixMap->m_Selection.Contains(robot));
+        draw();
+        CHECK(step(0, {{Event::FingerUp, 0, x + 45, y + 45, 10, 1}}) == MatrixRunning);
+        CHECK(!g_MatrixMap->m_Selection.Active() && player.GetCurGroup() && player.GetCurGroup()->FindObject(robot));
+        CHECK(step(0, {{Event::FingerDown, 0, x, y, 30, 1},
+                       {Event::FingerUp, 0, x, y, 46, 1}}) == MatrixRunning);
         CHECK(player.GetCurSelObject() == robot);
         CHECK(step(0, {{Event::FingerDown, 0, 675, 500, 60, 1},
                        {Event::FingerUp, 0, 675, 500, 85, 1}}) == MatrixRunning);

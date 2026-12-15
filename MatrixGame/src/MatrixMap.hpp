@@ -58,6 +58,7 @@
 #define SHADER_TIME 500
 
 #include "MatrixCamera.hpp"
+#include "MatrixMultiSelection.hpp"
 #include "VectorObject.hpp"
 #include "MatrixSide.hpp"
 #include "MatrixMapGroup.hpp"
@@ -389,6 +390,7 @@ public:
     int m_VKeyDown{0};
 
     CMatrixCursor m_Cursor;
+    CMultiSelection m_Selection;
 
     int m_IntersectFlagTracer;
     int m_IntersectFlagFindObjects;

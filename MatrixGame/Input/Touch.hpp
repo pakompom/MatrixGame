@@ -5,7 +5,6 @@
 #include "BaseDef.hpp"
 #include "MatrixMath.hpp"
 
-class CFormMatrixGame;
 class CMatrixMapStatic;
 enum EKeyAction : int;
 
@@ -38,13 +37,13 @@ class TouchControls {
     void steer(Finger& finger);
     void aim(const Finger& finger);
     void tap(Point p, std::uint32_t time);
-    void release(CFormMatrixGame& form, Finger& finger, Finger& other, std::uint32_t time);
+    void release(Finger& finger, Finger& other, std::uint32_t time);
 
 public:
     explicit TouchControls(float scale);
     bool active;
     float scale() const noexcept { return dp; }
-    void contact(CFormMatrixGame& form, const Event& event);
+    void contact(const Event& event);
     void update(int elapsedMs);
     void reset();
     bool back();

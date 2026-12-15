@@ -3,7 +3,6 @@
 #include "BattleInput.hpp"
 #include "MatrixFormGame.hpp"
 #include "MatrixMap.hpp"
-#include "MatrixMultiSelection.hpp"
 #include "Interface/CInterface.h"
 #include "input.hpp"
 #include <algorithm>
@@ -34,10 +33,7 @@ void BattleInput::cancel() {
     g_MatrixMap->m_VKeyDown = 0;
     g_MatrixMap->MouseCam(false);
     RESETFLAG(g_IFaceList->m_IfListFlags, MINIMAP_BUTTON_DOWN | MINIMAP_ENABLE_DRAG);
-    if (auto*& selection = CMultiSelection::m_GameSelection) {
-        selection->End(false);
-        selection = nullptr;
-    }
+    g_MatrixMap->m_Selection.End();
 }
 
 void BattleInput::dispatch(CFormMatrixGame& form, const Event& e) {
@@ -50,7 +46,7 @@ void BattleInput::dispatch(CFormMatrixGame& form, const Event& e) {
     case Event::FingerDown:
     case Event::FingerMove:
     case Event::FingerUp:
-        if (drawn) touch.contact(form, e);
+        if (drawn) touch.contact(e);
         break;
     case Event::Motion:
     case Event::ButtonDown:

@@ -12,7 +12,6 @@
 #include "Effects/MatrixEffectPointLight.hpp"
 #include "Effects/MatrixEffectPath.hpp"
 #include "Interface/CInterface.h"
-#include "MatrixMultiSelection.hpp"
 #include "MatrixMapStatic.hpp"
 #include "Interface/CIFaceMenu.h"
 #include "BattleHost.hpp"
@@ -430,25 +429,6 @@ static CMatrixEffectPath *path = 0;
 static CMatrixEffectSelection *sel = 0;
 static CMatrixEffectRepair *repair = 0;
 
-void selcallback(CMatrixMapStatic *ms, uintptr_t param) {
-    if (ms->GetObjectType() == OBJECT_TYPE_MAPOBJECT)
-        g_MatrixMap->m_DI.T(utils::format(L"%llu", (uintptr_t)ms).c_str(), L"Mesh", 1000);
-    else if (ms->IsRobot())
-        g_MatrixMap->m_DI.T(utils::format(L"%llu", (uintptr_t)ms).c_str(), L"Robot", 1000);
-    else if (ms->IsCannon())
-        g_MatrixMap->m_DI.T(utils::format(L"%llu", (uintptr_t)ms).c_str(), L"Cannon", 1000);
-    else if (ms->IsBuilding())
-        g_MatrixMap->m_DI.T(utils::format(L"%llu", (uintptr_t)ms).c_str(), L"Building", 1000);
-    else if (ms->GetObjectType() == OBJECT_TYPE_FLYER)
-        g_MatrixMap->m_DI.T(utils::format(L"%llu", (uintptr_t)ms).c_str(), L"Flyer", 1000);
-    SideSelectionCallBack(ms, param);
-}
-#else
-
-void selcallback(CMatrixMapStatic *ms, uintptr_t param) {
-    SideSelectionCallBack(ms, param);
-}
-
 #endif
 
 void CFormMatrixGame::MouseMove(int x, int y) {
@@ -473,15 +453,7 @@ void CFormMatrixGame::MouseMove(int x, int y) {
     }
 
     g_MatrixMap->m_Cursor.SetPos(x, y);
-    p_side->OnMouseMove();
-
-    if (CMultiSelection::m_GameSelection) {
-        SCallback cbs;
-        cbs.mp = CPoint(x, y);
-        cbs.calls = 0;
-        CMultiSelection::m_GameSelection->Update(g_MatrixMap->m_Cursor.GetPos(), TRACE_ROBOT | TRACE_BUILDING,
-                                                 selcallback, (uintptr_t)&cbs);
-    }
+    g_MatrixMap->m_Selection.Update({x, y});
 
     // interface
     SETFLAG(g_IFaceList->m_IfListFlags, MINIMAP_ENABLE_DRAG);
@@ -570,40 +542,8 @@ void CFormMatrixGame::MouseKey(ButtonStatus status, int key, int x, int y) {
     */
     DCP();
 
-    if (status == B_UP && key == Input::Key::MouseLeft) {
-        DCP();
-        CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
-        if (CMultiSelection::m_GameSelection) {
-            CMultiSelection::m_GameSelection->End();
-            auto *selection = ps->GetCurSelGroup();
-            const int units = selection->GetRobotsCnt() + selection->GetFlyersCnt();
-            if (units > 0) selection->RemoveBuildings();
-
-            const bool toggle = units > 0 && isKeyPressed(KA_SHIFT) && ps->GetCurGroup();
-            if (units > 1 || toggle) {
-                if (toggle) {
-                    // Removing an existing member also unlinks it from the selection.
-                    for (auto *item = selection->m_FirstObject; item;) {
-                        auto *next = item->m_NextObject;
-                        if (ps->GetCurGroup()->FindObject(item->GetObject()))
-                            ps->RemoveObjectFromSelectedGroup(item->GetObject());
-                        item = next;
-                    }
-                    if (selection->m_FirstObject) ps->AddToCurrentGroup();
-                }
-                else ps->CreateGroupFromCurrent();
-                auto *group = ps->GetCurGroup();
-                if (group && group->GetRobotsCnt() && group->GetFlyersCnt())
-                    group->SortFlyers();
-                ps->Select(GROUP, nullptr);
-            }
-            else if (units == 1 || selection->GetBuildingsCnt()) {
-                ps->SelectSingle(selection->m_FirstObject->GetObject());
-            }
-        }
-        CMultiSelection::m_GameSelection = NULL;
-    }
-    DCP();
+    if (status == B_UP && key == Input::Key::MouseLeft)
+        g_MatrixMap->GetPlayerSide()->FinishSelection(isKeyPressed(KA_SHIFT));
 
     if (g_IFaceList->m_InFocus == INTERFACE) {
         DCP();
@@ -621,11 +561,11 @@ void CFormMatrixGame::MouseKey(ButtonStatus status, int key, int x, int y) {
         DCP();
         if (status == B_DOWN && key == Input::Key::MouseRight) {
             DCP();
-            g_MatrixMap->GetPlayerSide()->OnRButtonDown(CPoint(x, y));
+            g_MatrixMap->GetPlayerSide()->IssueContextOrder();
         }
         else if (status == B_DOWN && key == Input::Key::MouseLeft) {
             DCP();
-            if (CMultiSelection::m_GameSelection == NULL &&
+            if (!g_MatrixMap->m_Selection.Active() &&
                 !g_MatrixMap->GetPlayerSide()->IsArcadeMode() &&
                 !IS_PREORDERING_NOSELECT &&
                 g_MatrixMap->GetPlayerSide()->m_CurrentAction != BUILDING_TURRET)
@@ -635,35 +575,13 @@ void CFormMatrixGame::MouseKey(ButtonStatus status, int key, int x, int y) {
                     dx = 2;
                     dy = 2;
                 }
-                CMultiSelection::m_GameSelection = CMultiSelection::Begin(
-                        CPoint(g_MatrixMap->m_Cursor.GetPos().x - dx, g_MatrixMap->m_Cursor.GetPos().y - dy));
-                if (CMultiSelection::m_GameSelection) {
-                    SCallback cbs;
-                    cbs.mp = g_MatrixMap->m_Cursor.GetPos();
-                    cbs.calls = 0;
-
-                    CMultiSelection::m_GameSelection->Update(g_MatrixMap->m_Cursor.GetPos(),
-                                                             TRACE_ROBOT | TRACE_BUILDING, selcallback, (uintptr_t)&cbs);
-                }
+                g_MatrixMap->m_Selection.Begin({x - dx, y - dy});
+                g_MatrixMap->m_Selection.Update({x, y});
             }
-            g_MatrixMap->GetPlayerSide()->OnLButtonDown(CPoint(x, y));
-        }
-        else if (status == B_UP && key == Input::Key::MouseRight) {
-            DCP();
-            g_MatrixMap->GetPlayerSide()->OnRButtonUp(CPoint(x, y));
-        }
-        else if (status == B_UP && key == Input::Key::MouseLeft) {
-            DCP();
-            CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
-            ps->OnLButtonUp(CPoint(x, y));
+            g_MatrixMap->GetPlayerSide()->ApplyPendingOrder();
         }
         else if (status == B_DOUBLE && key == Input::Key::MouseLeft) {
-            DCP();
-            g_MatrixMap->GetPlayerSide()->OnLButtonDouble(CPoint(x, y));
-        }
-        else if (status == B_DOUBLE && key == Input::Key::MouseRight) {
-            DCP();
-            g_MatrixMap->GetPlayerSide()->OnRButtonDouble(CPoint(x, y));
+            g_MatrixMap->GetPlayerSide()->SelectNearbyRobots(g_MatrixMap->m_TraceStopObj);
         }
     }
 }
@@ -1078,15 +996,7 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
                     }
                 }
 
-                if (isKeyPressed(KA_ORDER_CANCEL))
-                {
-                    //Канцел
-                    if (ps->m_CurrentAction == BUILDING_TURRET) {
-                        ps->m_CannonForBuild.Delete();
-                        ps->m_CurrentAction = NOTHING_SPECIAL;
-                    }
-                    g_IFaceList->ResetOrderingMode();
-                }
+                if (isKeyPressed(KA_ORDER_CANCEL)) ps->CancelOrder();
             }
             //Общее для стратегического режима
             if (isKeyPressed(KA_MINIMAP_ZOOMIN))
@@ -1162,16 +1072,8 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
         }
 
         if (vk >= Input::Key::Digit0 && vk <= Input::Key::Digit9 && !ps->IsArcadeMode() && !ps->m_ConstructPanel->IsActive()) {
-            if (CMultiSelection::m_GameSelection) {
-                CMultiSelection::m_GameSelection->End(false);
-            }
-
-            if (ps->m_CurrentAction == BUILDING_TURRET) {
-                ps->m_CannonForBuild.Delete();
-                ps->m_CurrentAction = NOTHING_SPECIAL;
-            }
-
-            g_IFaceList->ResetOrderingMode();
+            g_MatrixMap->m_Selection.End();
+            ps->CancelOrder();
 
             if (Input::isVKeyPressed(Input::Key::Control)) {
                 CMatrixMapStatic *o = CMatrixMapStatic::GetFirstLogic();

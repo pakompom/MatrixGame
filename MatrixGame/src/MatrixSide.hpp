@@ -132,11 +132,6 @@ struct SCannonForBuild {
     }
 };
 
-struct SCallback {
-    CPoint mp;
-    int calls;
-};
-
 enum EMatrixLogicActionType {
     mlat_None,
     mlat_Defence,
@@ -540,16 +535,12 @@ public:
     void Select(ESelType type, CMatrixMapStatic *object);
     void Reselect();
     void ShowOrderState(void);
-    static bool GetObjectUnderCursor(const CPoint &mouse, float *pWorldX, float *pWorldY, int *pMapX, int *pMapY);
-    CMatrixMapStatic *GetObjectUnderCursor();
-    void OnRButtonDown(const CPoint &mouse);
-    void OnRButtonDouble(const CPoint &mouse);
-    void UpdateTurretPreview(const CPoint& mouse, int ms = 0);
-    void OnLButtonDown(const CPoint &mouse);
-    void OnLButtonDouble(const CPoint &mouse);
-    void OnRButtonUp(const CPoint &mouse);
-    void OnLButtonUp(const CPoint &mouse);
-    void OnMouseMove();
+    void UpdateTurretPreview(const CPoint& point, int ms = 0);
+    void ApplyPendingOrder();
+    void IssueContextOrder();
+    void CancelOrder();
+    void SelectNearbyRobots(CMatrixMapStatic *center);
+    void FinishSelection(bool toggle);
 
     // Tactics
     // void GiveRandomOrder();
@@ -679,5 +670,3 @@ public:
     void DMTeam(int team, EMatrixLogicActionType ot, int state, const wchar *format, ...);
     void DMSide(const wchar *format, ...);
 };
-
-void SideSelectionCallBack(CMatrixMapStatic *ms, uintptr_t param);

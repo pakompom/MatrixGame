@@ -14,7 +14,6 @@
 #include "Interface/MatrixHint.hpp"
 #include <stdio.h>
 #include "BattleHost.hpp"
-#include "MatrixMultiSelection.hpp"
 
 #include <random.hpp>
 
@@ -2856,7 +2855,7 @@ void CMatrixMapLogic::Takt(int step) {
         }
     }
 
-    CMultiSelection::AddTime(step);
+    m_Selection.Tick(step);
 
     if (m_Console.IsActive()) {
         m_Console.Takt(step);
