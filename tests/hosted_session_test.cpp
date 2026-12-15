@@ -55,7 +55,7 @@ struct Device {
 };
 
 struct Callbacks {
-    bool invalid = false;
+    bool invalid = false, rejectText = false;
     int tick = 0, begin = 0, texts = 0, screenshots = 0, cursorFrames = 0;
     float progress = 0, music = 1;
     std::set<std::uintptr_t> images, sounds;
@@ -82,6 +82,7 @@ void MATRIX_CALL text(const RobotChar*, const RobotChar*, std::uint32_t, int wid
     auto* bytes = new std::uint8_t[std::size_t(width) * height * 4]{};
     auto handle = reinterpret_cast<std::uintptr_t>(bytes);
     *result = {handle, bytes, std::uint32_t(width * 4), width, height};
+    if (observed.rejectText) result->m_Pitch = 0;
     observed.images.insert(handle);
     ++observed.texts;
 }
@@ -223,6 +224,16 @@ int main(int argc, char** argv) {
             CHECK(!matrix_session_begin(&incompatible, &error) && error.message[0]);
             CHECK(!matrix_session_begin(&launch, &error) && error.message[0]);
             CHECK(observed.images.empty() && observed.sounds.empty());
+
+            // A callback can fail after numerous game and GPU resources have
+            // been allocated. The partial load must release its host buffers
+            // and leave the process ready for a second attempt.
+            auto training = Base::robotText(L"training.cmap");
+            launch.map = training.c_str();
+            observed.rejectText = true;
+            CHECK(!matrix_session_begin(&launch, &error) && error.message[0]);
+            CHECK(observed.texts > 0 && observed.images.empty() && observed.sounds.empty());
+            CHECK(!observed.invalid);
             battle(launch, "training.cmap", 40, 4);
             launch.cursor = cursor;
             battle(launch, "Atoll.cmap", 40, 1);
