@@ -4,7 +4,7 @@ Input::Key translateKey(SDL_Keycode key, SDL_Scancode scan) {
     using K = Input::Key;
     // Latin layouts use their logical letters. Non-Latin layouts retain the
     // conventional control positions; committed text arrives separately.
-    if (key >= SDLK_A && key <= SDLK_Z) return static_cast<K>(K::A + key - SDLK_A);
+    if (key >= 'a' && key <= 'z') return static_cast<K>(K::A + key - 'a');
     if (key >= 'A' && key <= 'Z') return static_cast<K>(key);
     if (scan >= SDL_SCANCODE_A && scan <= SDL_SCANCODE_Z) return static_cast<K>(K::A + static_cast<int>(scan) - SDL_SCANCODE_A);
     if (scan >= SDL_SCANCODE_1 && scan <= SDL_SCANCODE_9) return static_cast<K>(K::Digit1 + static_cast<int>(scan) - SDL_SCANCODE_1);
