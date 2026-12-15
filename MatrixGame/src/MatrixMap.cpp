@@ -1735,9 +1735,7 @@ void CMatrixMap::DrawShadowsProjFast(void) {
 
     g_D3DD->SetRenderState(D3DRS_TEXTUREFACTOR, m_ShadowColor);
 
-    SetColorOpSelect(0, D3DTA_TFACTOR);
-    SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::ProjectedShadow);
 
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR));
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR));
@@ -1837,9 +1835,7 @@ void CMatrixMap::DrawShadows(void) {
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_STENCILWRITEMASK, 0xffffffff));
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_REPLACE));
 
-    SetColorOpSelect(0, D3DTA_TEXTURE);
-    SetAlphaOpSelect(0, D3DTA_TEXTURE);
-    SetColorOpDisable(1);
+    SetTextureStages(TextureStages::Plain);
 
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_COLORWRITEENABLE, 0x0));
 
