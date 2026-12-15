@@ -791,15 +791,6 @@ void CFormMatrixGame::Keyboard(bool down, uint8_t vk)
         return;
     }
 
-    if (isKeyPressed(KA_UNIT_FORWARD) || isKeyPressed(KA_UNIT_FORWARD_ALT))
-    {
-        g_MatrixMap->GetPlayerSide()->OnForward(true);
-    }
-    if (isKeyPressed(KA_UNIT_BACKWARD) || isKeyPressed(KA_UNIT_BACKWARD_ALT))
-    {
-        g_MatrixMap->GetPlayerSide()->OnBackward(true);
-    }
-
     if (down)
     {
         if (isKeyPressed(KA_CAM_SETDEFAULT))

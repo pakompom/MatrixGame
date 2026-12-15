@@ -489,8 +489,7 @@ public:
     void MoveToHigh(int mx, int my);
 
     // Orders
-    void MoveTo(int mx, int my);
-    void MoveToBack(int mx, int my);
+    void MoveTo(int mx, int my, bool reverse = false);
     void MoveReturn(int mx, int my);
     void StopMoving();
 

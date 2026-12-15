@@ -22,7 +22,7 @@ BattleInput::~BattleInput() {
 
 bool edgeScroll() noexcept { return current && current->scrolling && !usingTouch(); }
 bool usingTouch() noexcept { return current && current->touch.active; }
-bool allowHints() noexcept { return !usingTouch() || current->touch.inspecting(); }
+bool tracksHover() noexcept { return !usingTouch() || current->touch.inspecting(); }
 float touchScale() noexcept { return current ? current->touch.scale() : 1.f; }
 float touchStrength(EKeyAction action) noexcept { return current ? current->touch.strength(action) : 0; }
 void drawTouchControls() { if (current) current->touch.draw(); }

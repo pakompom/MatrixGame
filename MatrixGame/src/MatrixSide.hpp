@@ -549,10 +549,6 @@ public:
     void OnLButtonDouble(const CPoint &mouse);
     void OnRButtonUp(const CPoint &mouse);
     void OnLButtonUp(const CPoint &mouse);
-    void OnForward(bool down);
-    void OnBackward(bool down);
-    void OnLeft(bool down);
-    void OnRight(bool down);
     void OnMouseMove();
 
     // Tactics

@@ -888,54 +888,6 @@ void CMatrixSideUnit::OnRButtonDouble(const CPoint &) {
     //}
 }
 
-void CMatrixSideUnit::OnForward(bool down) {
-    DTRACE();
-    if (!IsRobotMode() || !m_Arcaded)
-        return;
-
-    if (down && !m_Arcaded->AsRobot()->FindOrderLikeThat(ROT_MOVE_TO)) {
-        D3DXVECTOR3 vel = m_Arcaded->AsRobot()->m_Forward * m_Arcaded->AsRobot()->GetMaxSpeed();
-        float x = m_Arcaded->AsRobot()->m_PosX + vel.x;
-        float y = m_Arcaded->AsRobot()->m_PosY + vel.y;
-        m_Arcaded->AsRobot()->MoveTo(Float2Int(x / GLOBAL_SCALE_MOVE), Float2Int(y / GLOBAL_SCALE_MOVE));
-    }
-    else if (!down && m_Arcaded->AsRobot()->FindOrderLikeThat(ROT_MOVE_TO)) {
-        m_Arcaded->AsRobot()->StopMoving();
-    }
-}
-
-void CMatrixSideUnit::OnBackward(bool down) {
-    DTRACE();
-    if (!IsRobotMode() || !m_Arcaded)
-        return;
-
-    if (down && !m_Arcaded->AsRobot()->FindOrderLikeThat(ROT_MOVE_TO_BACK)) {
-        D3DXVECTOR3 vel = m_Arcaded->AsRobot()->m_Forward * m_Arcaded->AsRobot()->GetMaxSpeed();
-        float x = m_Arcaded->AsRobot()->m_PosX - vel.x;
-        float y = m_Arcaded->AsRobot()->m_PosY - vel.y;
-        m_Arcaded->AsRobot()->MoveToBack(Float2Int(x / GLOBAL_SCALE_MOVE), Float2Int(y / GLOBAL_SCALE_MOVE));
-    }
-    else if (!down && m_Arcaded->AsRobot()->FindOrderLikeThat(ROT_MOVE_TO_BACK)) {
-        m_Arcaded->AsRobot()->StopMoving();
-    }
-}
-
-void CMatrixSideUnit::OnLeft(
-    [[maybe_unused]] bool down)
-{
-    DTRACE();
-    if (!IsRobotMode() || !m_Arcaded)
-        return;
-}
-
-void CMatrixSideUnit::OnRight(
-    [[maybe_unused]] bool down)
-{
-    DTRACE();
-    if (!IsRobotMode() || !m_Arcaded)
-        return;
-}
-
 bool CMatrixSideUnit::SelectSingle(CMatrixMapStatic *object) {
     if (!IS_TRACE_STOP_OBJECT(object) || object->GetSide() != m_Id)
         return false;

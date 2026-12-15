@@ -375,8 +375,19 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
         while (robot && (!robot->IsLiveRobot() || robot->GetSide() != player.m_Id))
             robot = robot->GetNextLogic();
         CHECK(robot);
-        player.CreateGroupFromCurrent(robot);
-        player.Select(ROBOT, nullptr);
+        auto& camera = g_MatrixMap->m_Camera;
+        const auto center = robot->GetGeoCenter();
+        camera.SetXYStrategy({center.x, center.y});
+        CHECK(step(20, {}) == MatrixRunning);
+        draw();
+        const auto point = camera.Project(robot->GetGeoCenter(), g_MatrixMap->GetIdentityMatrix());
+        CHECK(step(0, {{Event::FingerDown, 0, int(point.x), int(point.y), 30, 1},
+                       {Event::FingerUp, 0, int(point.x), int(point.y), 46, 1}}) == MatrixRunning);
+        CHECK(player.GetCurSelObject() == robot);
+        CHECK(step(0, {{Event::FingerDown, 0, 675, 500, 60, 1},
+                       {Event::FingerUp, 0, 675, 500, 85, 1}}) == MatrixRunning);
+        const auto group = robot->AsRobot()->GetGroupLogic();
+        CHECK(group >= 0 && player.m_PlayerGroup[group].Order() == mpo_MoveTo);
         CHECK(press(Key::Enter) == MatrixRunning);
         CHECK(player.IsRobotMode());
         draw();
@@ -396,8 +407,10 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
         CHECK(step(20, {{Event::FingerMove, 0, 240, 526, 410, 1, 7, 1},
                         {Event::FingerUp, 0, 667, 260, 440, 1, 7, 2}}) == MatrixRunning);
         CHECK(Input::actionStrength(KA_UNIT_BACKWARD) == 1 && !Input::isKeyPressed(KA_FIRE));
-        CHECK(step(0, {{Event::KeyDown, Key::W}, {Event::FingerUp, 0, 240, 526, 480, 1, 7, 1}}) == MatrixRunning);
+        CHECK(robot->AsRobot()->FindOrderLikeThat(ROT_MOVE_TO_BACK));
+        CHECK(step(20, {{Event::KeyDown, Key::W}, {Event::FingerUp, 0, 240, 526, 480, 1, 7, 1}}) == MatrixRunning);
         CHECK(Input::isVKeyPressed(Key::W) && !Input::isKeyPressed(KA_UNIT_BACKWARD));
+        CHECK(robot->AsRobot()->FindOrderLikeThat(ROT_MOVE_TO));
         CHECK(step(0, {{Event::FingerDown, 0, 650, 275, 500, 1}, {Event::Focus, 0}, {Event::Focus, 1}}) == MatrixRunning);
         CHECK(!Input::isVKeyPressed(Key::W) && !Input::isKeyPressed(KA_FIRE));
         CHECK(press(Key::Escape) == MatrixRunning && !player.IsArcadeMode());

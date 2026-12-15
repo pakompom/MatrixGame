@@ -919,49 +919,34 @@ void CMatrixRobotAI::LogicTakt(int ms) {
 
     DCP();
 
-    // ORDERS PROCESSING/////////////////////////////////////////////////////
-
-    if (this == (CMatrixRobotAI *)g_MatrixMap->GetPlayerSide()
-                        ->GetArcadedObject() /* && !Input::is_down(Input::Key::MouseRight)*/) {
-        if (isKeyPressed(KA_UNIT_LEFT) || isKeyPressed(KA_UNIT_LEFT_ALT)) RotateRobotLeft();
-        if (isKeyPressed(KA_UNIT_RIGHT) || isKeyPressed(KA_UNIT_RIGHT_ALT)) RotateRobotRight();
-        if (isKeyPressed(KA_FIRE))
-        {
-            if (!FindOrderLikeThat(ROT_FIRE) && g_IFaceList->m_InFocus != INTERFACE) {
+    // Sample the pilot once per simulation step. A change of direction
+    // replaces the movement order, while its speed can vary continuously.
+    const bool piloted = this == g_MatrixMap->GetPlayerSide()->GetArcadedObject();
+    const auto drive = piloted ? Input::driveAxes() : Input::DriveAxes{};
+    if (piloted) {
+        if (drive.throttle != 0 && !FindOrderLikeThat(drive.throttle < 0 ? ROT_MOVE_TO_BACK : ROT_MOVE_TO)) {
+            const auto v = m_Forward * std::copysign(m_maxSpeed, drive.throttle);
+            MoveTo(Float2Int((m_PosX + v.x) / GLOBAL_SCALE_MOVE), Float2Int((m_PosY + v.y) / GLOBAL_SCALE_MOVE),
+                   drive.throttle < 0);
+        }
+        if (drive.turn < 0) RotateRobotLeft();
+        if (drive.turn > 0) RotateRobotRight();
+        if (isKeyPressed(KA_FIRE)) {
+            if (!FindOrderLikeThat(ROT_FIRE) && g_IFaceList->m_InFocus != INTERFACE)
                 Fire(g_MatrixMap->m_TraceStopPos);
-            }
         }
-        else {
-            if (FindOrderLikeThat(ROT_FIRE)) {
-                StopFire();
-            }
-        }
+        else if (FindOrderLikeThat(ROT_FIRE)) StopFire();
     }
-    DCP();
 
     if (FLAG(m_ObjectState, ROBOT_FLAG_ROT_LEFT | ROBOT_FLAG_ROT_RIGHT)) {
-        D3DXVECTOR3 dest;
+        const float ang = FLAG(m_ObjectState, ROBOT_FLAG_ROT_LEFT) ? -GRAD2RAD(90.0f) : GRAD2RAD(90.0f);
         D3DXMATRIX rot_mat;
-
-        float ang = 0;
-
-        if (FLAG(m_ObjectState, ROBOT_FLAG_ROT_LEFT)) {
-            ang -= GRAD2RAD(90.0f);
-        } else {
-            ang += GRAD2RAD(90.0f);
-        }
-
-        dest = m_Forward * m_maxSpeed;
         D3DXMatrixRotationZ(&rot_mat, ang);
+        D3DXVECTOR3 dest = m_Forward * m_maxSpeed;
         D3DXVec3TransformCoord(&dest, &dest, &rot_mat);
         dest.x += m_PosX;
         dest.y += m_PosY;
-
-        const bool left = FLAG(m_ObjectState, ROBOT_FLAG_ROT_LEFT);
-        const float turn = this == g_MatrixMap->GetPlayerSide()->GetArcadedObject()
-            ? std::max(Input::actionStrength(left ? KA_UNIT_LEFT : KA_UNIT_RIGHT),
-                       Input::actionStrength(left ? KA_UNIT_LEFT_ALT : KA_UNIT_RIGHT_ALT)) : 0;
-        RotateRobot(dest, nullptr, turn > 0 ? turn : 1.f);
+        RotateRobot(dest, nullptr, drive.turn == 0 ? 1.f : std::abs(drive.turn));
         RESETFLAG(m_ObjectState, ROBOT_FLAG_ROT_LEFT | ROBOT_FLAG_ROT_RIGHT);
     }
     DCP();
@@ -983,13 +968,10 @@ void CMatrixRobotAI::LogicTakt(int ms) {
             case ROT_MOVE_TO:
             case ROT_MOVE_TO_BACK: {
                 DCP();
-                if (this == (CMatrixRobotAI *)g_MatrixMap->GetPlayerSide()->GetArcadedObject()) {
-                    const float forward = std::max(Input::actionStrength(KA_UNIT_FORWARD), Input::actionStrength(KA_UNIT_FORWARD_ALT));
-                    const float reverse = std::max(Input::actionStrength(KA_UNIT_BACKWARD), Input::actionStrength(KA_UNIT_BACKWARD_ALT));
-                    const float throttle = forward > 0 ? forward : -reverse;
-                    if (throttle != 0) {
-                        const D3DXVECTOR3 dest = D3DXVECTOR3(m_PosX, m_PosY, 0) + m_Forward * (m_maxSpeed * throttle);
-                        LowLevelMove(ms, dest, true, true, false, throttle < 0);
+                if (piloted) {
+                    if (drive.throttle != 0) {
+                        const D3DXVECTOR3 dest = D3DXVECTOR3(m_PosX, m_PosY, 0) + m_Forward * (m_maxSpeed * drive.throttle);
+                        LowLevelMove(ms, dest, true, true, false, drive.throttle < 0);
                     }
                     else StopMoving();
                     MapPosCalc();
@@ -1107,32 +1089,7 @@ void CMatrixRobotAI::LogicTakt(int ms) {
 
                 m_OrdersList[0].GetParams(&f1, &f2, &f3, &type);
 
-                if (g_MatrixMap->GetPlayerSide()->GetArcadedObject() == this) {
-                    m_WeaponDir.x = g_MatrixMap->m_TraceStopPos.x;
-                    m_WeaponDir.y = g_MatrixMap->m_TraceStopPos.y;
-                    // if(IS_TRACE_STOP_OBJECT(g_MatrixMap->m_TraceStopObj))
-                    //             m_WeaponDir.z = g_MatrixMap->m_TraceStopObj->GetGeoCenter().z;
-                    // else
-                    m_WeaponDir.z = g_MatrixMap->m_TraceStopPos.z;
-                }
-                else {
-                    /*
-                                        D3DXVECTOR2 napr = D3DXVECTOR2(f1, f2) - D3DXVECTOR2(m_PosX, m_PosY);
-                                        D3DXVECTOR2 naprN;
-                                        D3DXVec2Normalize(&naprN, &napr);
-
-                                        float Cos = m_Forward.x*naprN.x + m_Forward.y*naprN.y;
-                                        float needAngle = float(acos(Cos));
-
-                                        if(fabs(needAngle) <= MAX_HULL_ANGLE)
-                                            RotateHull(D3DXVECTOR3(f1, f2, 0));
-                                        else
-                                            RotateRobot(D3DXVECTOR3(f1, f2, 0));
-                    */
-                    m_WeaponDir.x = f1;
-                    m_WeaponDir.y = f2;
-                    m_WeaponDir.z = f3;
-                }
+                m_WeaponDir = piloted ? g_MatrixMap->m_TraceStopPos : D3DXVECTOR3(f1, f2, f3);
                 for (int nC = 0; nC < m_WeaponsCnt; ++nC) {
                     if (m_Weapons[nC].IsEffectPresent()) {
                         if (m_Weapons[nC].GetWeaponType() == WEAPON_REPAIR) {
@@ -3177,15 +3134,7 @@ void CMatrixRobotAI::WallAvoid(const D3DXVECTOR3 &o, const D3DXVECTOR3 &dest) {
         float cos = dest_n.x * m_CollAvoid.x + dest_n.y * m_CollAvoid.y;
         float angle = (float)acos(cos);
 
-        if (this == g_MatrixMap->GetPlayerSide()->GetArcadedObject())
-        {
-            if (isKeyPressed(KA_UNIT_LEFT) || isKeyPressed(KA_UNIT_RIGHT))
-            {
-                ZeroMemory(&m_CollAvoid, sizeof(D3DXVECTOR3));
-            }
-        }
-
-        if (angle >= GRAD2RAD(90)) {
+        if (angle >= GRAD2RAD(90) || (this == g_MatrixMap->GetPlayerSide()->GetArcadedObject() && Input::driveAxes().turn != 0)) {
             ZeroMemory(&m_CollAvoid, sizeof(D3DXVECTOR3));
         }
     }
@@ -4696,11 +4645,7 @@ bool CMatrixRobotAI::HaveBomb(void) const {
     return false;
 }
 
-void CMatrixRobotAI::MoveTo(int mx, int my) {
-    // if(this == g_MatrixMap->GetPlayerSide()->GetArcadedObject()){
-    //    ASSERT(1);
-    //}
-
+void CMatrixRobotAI::MoveTo(int mx, int my, bool reverse) {
     DTRACE();
 
     RemoveOrder(ROT_MOVE_TO);
@@ -4711,36 +4656,7 @@ void CMatrixRobotAI::MoveTo(int mx, int my) {
     if (order == NULL)
         return;
 
-    order->SetOrder(ROT_MOVE_TO, (float)mx, (float)my, 0, 0);
-
-    m_ZoneDes = -1;
-    m_ZonePathCnt = 0;
-    m_ZonePathNext = -1;
-    // m_ZoneNear = -1;
-    m_MovePathCnt = 0;
-    m_MovePathCur = 0;
-    m_DesX = mx;
-    m_DesY = my;
-
-#if (defined _DEBUG) && !(defined _RELDEBUG)
-    if (m_DesX < 0 || m_DesX >= g_MatrixMap->m_SizeMove.x)
-        debugbreak();
-    if (m_DesY < 0 || m_DesY >= g_MatrixMap->m_SizeMove.y)
-        debugbreak();
-#endif
-}
-
-void CMatrixRobotAI::MoveToBack(int mx, int my) {
-    DTRACE();
-
-    RemoveOrder(ROT_MOVE_TO);
-    RemoveOrder(ROT_MOVE_TO_BACK);
-    RemoveOrder(ROT_STOP_MOVE);
-
-    SOrder *order = AllocPlaceForOrderOnTop();
-    if (order == NULL)
-        return;
-    order->SetOrder(ROT_MOVE_TO_BACK, (float)mx, (float)my, 0, 0);
+    order->SetOrder(reverse ? ROT_MOVE_TO_BACK : ROT_MOVE_TO, (float)mx, (float)my, 0, 0);
 
     m_ZoneDes = -1;
     m_ZonePathCnt = 0;

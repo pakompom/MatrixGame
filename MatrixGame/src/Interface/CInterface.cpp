@@ -3569,7 +3569,12 @@ void CIFaceList::UpdatePointerFocus() {
 }
 
 void CIFaceList::LogicTakt(int ms) {
-    UpdatePointerFocus();
+#ifdef MATRIX_HOSTED
+    // A touch contact owns its target from down to up. Aiming or panning
+    // across a panel must not move focus into the UI.
+    if (Input::tracksHover())
+#endif
+        UpdatePointerFocus();
 
     CInterface *i = m_First;
     while (i) {
@@ -4886,7 +4891,7 @@ void CIFaceList::ShowHint(const CIFaceElement &element) {
     if (m_CurrentHint || element.m_Hint.HintTemplate.empty()) return;
     if (name == IF_BASE_COUNTHZ && FLAG(m_IfListFlags, POPUP_MENU_ACTIVE)) return;
 #ifdef MATRIX_HOSTED
-    if (!Input::allowHints()) return;
+    if (!Input::tracksHover()) return;
 #endif
     AddHintReplacements(name);
     auto *hint = CMatrixHint::Build(element.m_Hint.HintTemplate, name.c_str());

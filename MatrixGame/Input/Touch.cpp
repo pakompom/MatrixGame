@@ -81,6 +81,7 @@ void TouchControls::syncMode() {
     if (pilot != driving) {
         reset();
         pilot = driving;
+        if (pilot) focus({g_ScreenX / 2, g_ScreenY / 2});
     }
 }
 
@@ -110,6 +111,7 @@ void TouchControls::begin(Finger& f, Finger& other) {
     auto& map = *g_MatrixMap;
     auto& side = *map.GetPlayerSide();
     if (other.role == Hud || other.role == Minimap || other.role == Consumed || other.role == Marquee) return;
+    const auto cursor = map.m_Cursor.GetPos();
     bool button = false;
     const bool hit = focus(g_IFaceList->TouchPoint(f.pos, dp, &button));
     if (dialog() || popup() || constructor() || hit) {
@@ -121,6 +123,7 @@ void TouchControls::begin(Finger& f, Finger& other) {
         return;
     }
     if (pilot) {
+        map.m_Cursor.SetPos(cursor); // steering does not aim the turret
         if (other.role != Drive && f.pos.x < g_ScreenX * .43f && f.pos.y > g_ScreenY * .43f) {
             f.role = Drive;
             return;
@@ -178,11 +181,7 @@ void TouchControls::steer(Finger& f) {
     f.start.x = std::clamp(f.start.x, f.pos.x - limit, f.pos.x + limit);
     f.start.y = std::clamp(f.start.y, f.pos.y - limit, f.pos.y + limit);
     turn = axis(f.pos.x - f.start.x);
-    const float last = throttle;
     throttle = axis(f.start.y - f.pos.y);
-    auto& side = *g_MatrixMap->GetPlayerSide();
-    if (last <= 0 && throttle > 0) side.OnForward(true);
-    if (last >= 0 && throttle < 0) side.OnBackward(true);
 }
 
 float TouchControls::strength(EKeyAction action) const noexcept {
@@ -200,6 +199,7 @@ void TouchControls::aim(const Finger& f) {
     auto& map = *g_MatrixMap;
     lock = nearPoint(f.pos, 26 * dp, true, lock);
     const auto pos = lock ? screen(*lock) : Point{f.pos.x, std::max(0, f.pos.y - int(22 * dp))};
+    g_IFaceList->m_InFocus = UNKNOWN;
     map.m_Cursor.SetPos(pos);
     map.UpdatePointerTrace();
     if (lock && map.m_TraceStopObj == lock) map.m_TraceStopPos = lock->GetGeoCenter();
