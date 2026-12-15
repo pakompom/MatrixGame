@@ -79,7 +79,6 @@ struct Call {
 };
 
 void panCamera(float dx, float dy) {
-    if (g_MatrixMap->GetPlayerSide()->IsArcadeMode() || FLAG(g_MatrixMap->m_Flags, MMFLAG_DIALOG_MODE)) return;
     auto& camera = g_MatrixMap->m_Camera;
     // Use the same view-relative directions and map boundary as keyboard
     // scrolling. A drag spans the visible ground width at the current zoom.
@@ -112,6 +111,7 @@ struct MatrixSession {
     fps_counter<240> fps;
     bool started = false, edgeScroll = false, failed = false;
     bool pointerMoved = true, drawn = false;
+    D3DXVECTOR2 drive{0, 0};
 
     explicit MatrixSession(const MatrixLaunch& request)
         : callbacks(*request.callbacks), warp(request.warp), screenshot(request.screenshot),
@@ -146,6 +146,24 @@ struct MatrixSession {
         return ok;
     }
 
+    void pan(float dx, float dy) {
+        if (FLAG(g_MatrixMap->m_Flags, MMFLAG_DIALOG_MODE)) return;
+        auto& side = *g_MatrixMap->GetPlayerSide();
+        if (!side.IsArcadeMode()) return panCamera(dx, dy);
+        if (!side.IsRobotMode()) return;
+
+        // GameTouch reports the inverse drag for camera panning. In direct
+        // control follow the fingers, with up meaning forward. Clamp travel
+        // so reversing direction never requires dragging back across the view.
+        const float scale = 10.f / std::min(g_ScreenX, g_ScreenY);
+        const bool forward = Matrix::Host::pilotAction(KA_UNIT_FORWARD);
+        const bool backward = Matrix::Host::pilotAction(KA_UNIT_BACKWARD);
+        drive.x = std::clamp(drive.x - dx * scale, -1.f, 1.f);
+        drive.y = std::clamp(drive.y + dy * scale, -1.f, 1.f);
+        if (!forward && Matrix::Host::pilotAction(KA_UNIT_FORWARD)) side.OnForward(true);
+        if (!backward && Matrix::Host::pilotAction(KA_UNIT_BACKWARD)) side.OnBackward(true);
+    }
+
     void dispatch(const MatrixEvent& e) {
         using namespace Matrix::Windowing;
         using Key = Matrix::Input::Key;
@@ -160,6 +178,7 @@ struct MatrixSession {
             if (e.code) SETFLAG(g_Flags, GFLAG_APPACTIVE);
             else {
                 RESETFLAG(g_Flags, GFLAG_APPACTIVE);
+                drive = {0, 0};
                 g_MatrixMap->MouseCam(false);
                 RESETFLAG(g_IFaceList->m_IfListFlags, MINIMAP_BUTTON_DOWN | MINIMAP_ENABLE_DRAG);
                 if (CMultiSelection::m_GameSelection) {
@@ -201,7 +220,10 @@ struct MatrixSession {
             send(WheelEvent{0, std::clamp(e.dy, -16.f, 16.f), x, y});
             break;
         case MatrixPan:
-            if (std::isfinite(e.dx) && std::isfinite(e.dy)) panCamera(e.dx, e.dy);
+            if (std::isfinite(e.dx) && std::isfinite(e.dy)) pan(e.dx, e.dy);
+            break;
+        case MatrixPanEnd:
+            drive = {0, 0};
             break;
         default: throw std::invalid_argument("Invalid battle input event");
         }
@@ -221,6 +243,9 @@ struct MatrixSession {
             lgr.add_ticks(delta);
             Base::SRemindCore::Takt(delta);
             form->Takt(delta);
+            if ((drive.x || drive.y) && (!g_MatrixMap->GetPlayerSide()->IsRobotMode() ||
+                                         FLAG(g_MatrixMap->m_Flags, MMFLAG_DIALOG_MODE)))
+                drive = {0, 0};
         }
         if (FLAG(g_Flags, GFLAG_APPCLOSE)) return 0;
         return FLAG(g_Flags, GFLAG_EXITLOOP) ? g_ExitState : MatrixRunning;
@@ -256,6 +281,17 @@ bool valid(MatrixSession* session, const Call& call, MatrixError* error) noexcep
 
 namespace Matrix::Host {
 bool edgeScroll() noexcept { return active && active->edgeScroll; }
+bool pilotAction(EKeyAction action) noexcept {
+    if (!active) return false;
+    constexpr float deadZone = .3f;
+    switch (action) {
+    case KA_UNIT_FORWARD: return active->drive.y > deadZone;
+    case KA_UNIT_BACKWARD: return active->drive.y < -deadZone;
+    case KA_UNIT_LEFT: return active->drive.x < -deadZone;
+    case KA_UNIT_RIGHT: return active->drive.x > deadZone;
+    default: return false;
+    }
+}
 bool supportsCursor() noexcept { return active && active->cursor; }
 bool setCursor(const MatrixCursorSheet* sheet, int frame) noexcept {
     return supportsCursor() && active->cursor(sheet, frame);

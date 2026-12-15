@@ -35,7 +35,7 @@ struct MatrixError {
 
 enum MatrixEventKind : std::int32_t {
     MatrixKeyDown, MatrixKeyUp, MatrixMotion, MatrixButtonDown, MatrixButtonUp,
-    MatrixButtonDouble, MatrixWheel, MatrixFocus, MatrixClose, MatrixPan
+    MatrixButtonDouble, MatrixWheel, MatrixFocus, MatrixClose, MatrixPan, MatrixPanEnd
 };
 struct MatrixEvent {
     MatrixEventKind kind;

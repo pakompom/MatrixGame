@@ -1,6 +1,10 @@
 // MatrixGame - SR2 Planetary battles engine
 // Licensed under GPLv2 or any later version; see LICENSE.
 #include "Session.hpp"
+#include "MatrixMap.hpp"
+#include "MatrixLogic.hpp"
+#include "MatrixRobot.hpp"
+#include "input.hpp"
 #include "Target.h"
 #include "Test.hpp"
 #include <MatrixPlatform/File.hpp>
@@ -112,7 +116,7 @@ int MATRIX_ENTRY copyScreen(void* pixels, int, int height, int pitch) {
     return 1;
 }
 
-void battle(MatrixLaunch launch, const std::string& map, int frames, int expectedResult = 0) {
+void battle(MatrixLaunch launch, const std::string& map, int frames, int expectedResult = 0, bool pilot = false) {
     std::cerr << "Loading " << map << '\n';
     observed = {};
     auto target = *launch.target;
@@ -159,6 +163,36 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
                         {MatrixButtonUp, Key::MouseLeft, 520, 425, 0, 0}}) == MatrixRunning);
         CHECK(step(10, {{MatrixButtonDown, Key::MouseMiddle, 420, 325, 0, 0},
                         {MatrixFocus, 0, 0, 0, 0, 0}, {MatrixFocus, 1, 0, 0, 0, 0}}) == MatrixRunning);
+    }
+    if (pilot) {
+        auto& player = *g_MatrixMap->GetPlayerSide();
+        auto* robot = CMatrixMapStatic::GetFirstLogic();
+        while (robot && (!robot->IsLiveRobot() || robot->GetSide() != player.m_Id))
+            robot = robot->GetNextLogic();
+        CHECK(robot);
+        player.CreateGroupFromCurrent(robot);
+        player.Select(ROBOT, nullptr);
+        CHECK(press(Key::Enter) == MatrixRunning);
+        CHECK(player.IsRobotMode());
+        const auto& unit = *robot->AsRobot();
+        const float startX = unit.m_PosX, startY = unit.m_PosY;
+        CHECK(step(20, {{MatrixPan, 0, 0, 0, -3, 5}}) == MatrixRunning);
+        CHECK(!Input::isKeyPressed(KA_UNIT_FORWARD) && !Input::isKeyPressed(KA_UNIT_RIGHT));
+        CHECK(step(20, {{MatrixPan, 0, 0, 0, -48, 65}}) == MatrixRunning);
+        CHECK(Input::isKeyPressed(KA_UNIT_FORWARD) && Input::isKeyPressed(KA_UNIT_RIGHT));
+        for (int i = 0; i < 10; ++i) CHECK(step(20, {}) == MatrixRunning);
+        CHECK(unit.m_PosX != startX || unit.m_PosY != startY);
+        CHECK(step(20, {{MatrixPan, 0, 0, 0, 135, -135}}) == MatrixRunning);
+        CHECK(Input::isKeyPressed(KA_UNIT_BACKWARD) && Input::isKeyPressed(KA_UNIT_LEFT));
+        CHECK(step(20, {{MatrixKeyDown, Key::Left, 0, 0, 0, 0},
+                        {MatrixPanEnd, 0, 0, 0, 0, 0}}) == MatrixRunning);
+        CHECK(!Input::isKeyPressed(KA_UNIT_BACKWARD) && !Input::isKeyPressed(KA_UNIT_LEFT));
+        CHECK(Input::isVKeyPressed(Key::Left));
+        CHECK(step(20, {{MatrixPan, 0, 0, 0, 40, 50},
+                        {MatrixFocus, 0, 0, 0, 0, 0}, {MatrixFocus, 1, 0, 0, 0, 0}}) == MatrixRunning);
+        CHECK(!Input::isKeyPressed(KA_UNIT_FORWARD) && !Input::isKeyPressed(KA_UNIT_LEFT));
+        CHECK(!Input::isVKeyPressed(Key::Left));
+        CHECK(press(Key::Escape) == MatrixRunning && !player.IsArcadeMode());
     }
     int status = MatrixRunning;
     for (int i = 0; i < frames && status == MatrixRunning; ++i) {
@@ -207,7 +241,7 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
 
 int main(int argc, char** argv) {
     try {
-        CHECK(argc >= 2 && argc <= 4);
+        CHECK(argc >= 2 && argc <= 5);
         const auto initial = fs::current_path();
         Output output;
         Device device;
@@ -234,7 +268,8 @@ int main(int argc, char** argv) {
             argv[1], path.c_str(), invalid.c_str(), language.c_str(), briefing.c_str(), victory.c_str(),
             defeat.c_str(), planet.c_str(), &settings, &callbacks, &target, nullptr, screenshot, copyScreen, nullptr};
         if (argc > 2) {
-            battle(launch, argv[2], argc == 4 ? std::stoi(argv[3]) : 50);
+            CHECK(argc != 5 || std::string(argv[4]) == "pilot");
+            battle(launch, argv[2], argc >= 4 ? std::stoi(argv[3]) : 50, 0, argc == 5);
         } else {
             MatrixError error{};
             MatrixLaunch incompatible = launch;

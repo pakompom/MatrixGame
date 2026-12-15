@@ -9,9 +9,12 @@ struct MatrixCursorSheet {
     int pitch, size, columns, count, hotX, hotY;
 };
 
+enum EKeyAction : int;
+
 namespace Matrix::Host {
 // Coordinates and image dimensions are in the battle's logical pixels.
 bool edgeScroll() noexcept;
+bool pilotAction(EKeyAction action) noexcept;
 bool supportsCursor() noexcept;
 bool setCursor(const MatrixCursorSheet* sheet, int frame) noexcept;
 void warpPointer(int x, int y) noexcept;
