@@ -14,6 +14,9 @@
 
 static constexpr int MAX_BB_TEXGROUPS = 64;
 static constexpr int MAX_BBOARDS = 8196;
+// Four vertices per quad. The combined sorted and additive batches share
+// one 16-bit index buffer, which can address exactly 16384 quads.
+static constexpr int MAX_BATCH = (1 << 16) / 4;
 
 CTextureManaged* CBillboard::m_SortableTex{nullptr};
 // CTextureManaged * CBillboard::m_IntenseTex{nullptr};
@@ -35,12 +38,14 @@ void CBillboard::SortEndDraw(const D3DXMATRIX &iview, const D3DXVECTOR3 &campos)
 
     int ns = 0, ni = 0;
     SBillboardVertex *vb;
+    const auto count = std::min<size_t>(MAX_BATCH, _bboards.size() + _intense_queue.size() + _draw_queue.size());
+    if (count) {
+        LOCKP_VB_DYNAMIC(m_VB, 0, count * 4 * sizeof(SBillboardVertex), &vb);
+    }
 
     if (!_bboards.empty())
     {
         ns = _bboards.size();
-
-        LOCK_VB_DYNAMIC(m_VB, &vb);
 
         for (auto bb : _bboards)
         {
@@ -63,12 +68,7 @@ void CBillboard::SortEndDraw(const D3DXMATRIX &iview, const D3DXVECTOR3 &campos)
 
     if (!_intense_queue.empty() || !_draw_queue.empty())
     {
-        int ost = (MAX_BBOARDS * 2) - ns;
-
-        if (ns == 0) {
-            // lock VB/IB if not locked yet
-            LOCK_VB_DYNAMIC(m_VB, &vb);
-        }
+        int ost = MAX_BATCH - ns;
 
         int n = 0, minvi = ns * 4;
 
@@ -102,16 +102,15 @@ void CBillboard::SortEndDraw(const D3DXMATRIX &iview, const D3DXVECTOR3 &campos)
                 --ost;
 
                 auto next = iter.next();
-                if (!next || bl->m_Tex != (*next)->m_Tex)
+                if (ost == 0 || !next || bl->m_Tex != (*next)->m_Tex)
                 {
                     // end of group
                     groups[groupscnt].cntv = n * 4;
                     groups[groupscnt].cntt = n * 2;
+                    n = 0;
                     if (++groupscnt >= MAX_BB_TEXGROUPS)
                         break;
                     groups[groupscnt].tex = NULL;
-
-                    n = 0;
                 }
 
                 if (ost <= 0)
@@ -129,13 +128,9 @@ void CBillboard::SortEndDraw(const D3DXMATRIX &iview, const D3DXVECTOR3 &campos)
         }
 
         _draw_queue.clear();
-
-        UNLOCK_VB(m_VB);
     }
-    else {
-        if (ns > 0) {
-            UNLOCK_VB(m_VB);
-        }
+    if (count) {
+        UNLOCK_VB(m_VB);
     }
 
     // draw sorted
@@ -293,16 +288,16 @@ void CBillboard::Init(void) {
     DTRACE();
 
     if (m_VB == NULL) {
-        CREATE_VB_DYNAMIC(MAX_BBOARDS * 2 * 4 * sizeof(SBillboardVertex), BILLBOARD_FVF, m_VB);
+        CREATE_VB_DYNAMIC(MAX_BATCH * 4 * sizeof(SBillboardVertex), BILLBOARD_FVF, m_VB);
     }
 
     if (m_IB == NULL) {
-        CREATE_IB16(MAX_BBOARDS * 6, m_IB);
+        CREATE_IB16(MAX_BATCH * 6, m_IB);
 
         if (m_IB != NULL) {
             WORD *p;
             LOCK_IB(m_IB, &p);
-            for (int i = 0; i < MAX_BBOARDS; ++i) {
+            for (int i = 0; i < MAX_BATCH; ++i) {
                 DWORD vol = i * 4;
                 *(DWORD *)p = vol | ((vol + 1) << 16);
                 *(DWORD *)(p + 2) = (vol + 2) | ((vol + 1) << 16);
