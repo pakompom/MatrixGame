@@ -56,7 +56,7 @@ struct Device {
 
 struct Callbacks {
     bool invalid = false;
-    int tick = 0, begin = 0, texts = 0;
+    int tick = 0, begin = 0, texts = 0, screenshots = 0;
     float progress = 0, music = 1;
     std::set<std::uintptr_t> images, sounds;
 } observed;
@@ -95,12 +95,13 @@ void MATRIX_CALL tick() { ++observed.tick; }
 void MATRIX_CALL begin() { ++observed.begin; }
 float MATRIX_CALL musicVolume() { return observed.music; }
 void MATRIX_CALL setMusicVolume(float value) { observed.music = value; }
+void MATRIX_ENTRY screenshot() { ++observed.screenshots; }
 int MATRIX_ENTRY copyScreen(void* pixels, int, int height, int pitch) {
     std::memset(pixels, 0x7f, std::size_t(height) * pitch);
     return 1;
 }
 
-void battle(MatrixLaunch launch, const std::string& map, int frames) {
+void battle(MatrixLaunch launch, const std::string& map, int frames, int expectedResult = 0) {
     std::cerr << "Loading " << map << '\n';
     observed = {};
     auto name = Base::robotText(Matrix::Text::fromUtf8(map));
@@ -135,6 +136,7 @@ void battle(MatrixLaunch launch, const std::string& map, int frames) {
     CHECK(step(5000, {}) == MatrixRunning);
     CHECK(observed.tick == paused);
     CHECK(step(5000, {{MatrixFocus, 1, 0, 0, 0, 0}}) == MatrixRunning);
+    CHECK(press(Key::F9) == MatrixRunning && observed.screenshots == 1);
     CHECK(press(Key::Enter) == MatrixRunning);
     CHECK(step(16, {{MatrixPan, 0, 0, 0, 10, 5}, {MatrixWheel, 0, 512, 384, 0, 1}}) == MatrixRunning);
     int status = MatrixRunning;
@@ -143,7 +145,26 @@ void battle(MatrixLaunch launch, const std::string& map, int frames) {
         if (status == MatrixRunning) draw();
     }
     CHECK(observed.tick > paused);
-    if (status == MatrixRunning) CHECK(step(0, {{MatrixClose, 0, 0, 0, 0, 0}}) == 0);
+    if (expectedResult) {
+        const auto key = [&](Key code) {
+            CHECK(press(code) == MatrixRunning);
+            draw();
+        };
+        CHECK(status == MatrixRunning);
+        if (expectedResult == 4) {
+            key(Key::Escape);
+            key(Key::R);
+            key(Key::Enter); // restart and return to the briefing
+            key(Key::Enter);
+            CHECK(step(20, {}) == MatrixRunning);
+        }
+        key(Key::Escape);
+        key(expectedResult == 4 ? Key::S : Key::E);
+        key(Key::Enter); // confirmation opens the statistics dialog
+        CHECK(press(Key::Enter) == expectedResult);
+    } else if (status == MatrixRunning) {
+        CHECK(step(0, {{MatrixClose, 0, 0, 0, 0, 0}}) == 0);
+    }
     SRobotGameState stats{};
     if (matrix_session_end(owner.release(), &stats, &error) == MatrixFailure)
         throw std::runtime_error(error.message);
@@ -182,7 +203,7 @@ int main(int argc, char** argv) {
         target.pass.swapchain.sample_count = target.samples = 1;
         MatrixLaunch launch{MatrixSessionVersion, sizeof(MatrixLaunch), sizeof(settings), 721,
             argv[1], path.c_str(), invalid.c_str(), language.c_str(), briefing.c_str(), victory.c_str(),
-            defeat.c_str(), planet.c_str(), &settings, &callbacks, &target, nullptr, nullptr, copyScreen};
+            defeat.c_str(), planet.c_str(), &settings, &callbacks, &target, nullptr, screenshot, copyScreen};
         if (argc > 2) {
             battle(launch, argv[2], argc == 4 ? std::stoi(argv[3]) : 50);
         } else {
@@ -192,8 +213,8 @@ int main(int argc, char** argv) {
             CHECK(!matrix_session_begin(&incompatible, &error) && error.message[0]);
             CHECK(!matrix_session_begin(&launch, &error) && error.message[0]);
             CHECK(observed.images.empty() && observed.sounds.empty());
-            battle(launch, "training.cmap", 40);
-            battle(launch, "Atoll.cmap", 40);
+            battle(launch, "training.cmap", 40, 4);
+            battle(launch, "Atoll.cmap", 40, 1);
         }
         CHECK(fs::current_path() == initial);
         return 0;
