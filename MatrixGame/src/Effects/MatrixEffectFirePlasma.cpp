@@ -12,7 +12,7 @@
 
 CMatrixEffectFirePlasma::CMatrixEffectFirePlasma(const D3DXVECTOR3 &start, const D3DXVECTOR3 &end, float speed,
                                                  DWORD hitmask, CMatrixMapStatic *skip, FIRE_END_HANDLER handler,
-                                                 DWORD user)
+                                                 uintptr_t user)
   : CMatrixEffect(), m_Pos(start), m_End(end), m_Speed(speed), m_UserData(user), m_Handler(handler), m_HitMask(hitmask),
     m_Skip(skip), m_BBLine(TRACE_PARAM_CALL start, start, FIRE_PLASMA_W * 1.4f, 0xFFFFFFFF, GetBBTexI(BBT_PLASMA1)),
     m_BB1(TRACE_PARAM_CALL start, FIRE_PLASMA_W, 0, 0xFFFFFFFF, GetBBTexI(BBT_PLASMA2)),

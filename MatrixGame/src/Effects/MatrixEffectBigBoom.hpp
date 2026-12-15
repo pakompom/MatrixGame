@@ -32,7 +32,7 @@ protected:
 
     float _m_TTL;
 
-    DWORD m_User;
+    uintptr_t m_User;
     FIRE_END_HANDLER m_Handler;
     DWORD m_hitmask;
     CMatrixMapStatic *m_skip;
@@ -48,7 +48,7 @@ protected:
     static int m_VB_ref;
 
     CMatrixEffectBigBoom(const D3DXVECTOR3 &pos, float radius, float ttl, DWORD hitmask, CMatrixMapStatic *skip,
-                         DWORD user, FIRE_END_HANDLER handler, DWORD light);
+                         uintptr_t user, FIRE_END_HANDLER handler, DWORD light);
     virtual ~CMatrixEffectBigBoom();
 
     static bool PrepareDX(void);

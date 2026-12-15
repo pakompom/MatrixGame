@@ -126,7 +126,7 @@ public:
     static CMultiSelection *Begin(const Base::CPoint &pos);
 
     void Update(const Base::CPoint &pos) { m_RB = pos; }
-    void Update(const Base::CPoint &pos, DWORD mask, SELECT_ENUM callback, DWORD param);
+    void Update(const Base::CPoint &pos, DWORD mask, SELECT_ENUM callback, uintptr_t param);
     void End(bool add_to_selection = true);
 
     static void AddTime(int ms) { m_Time += ms; }

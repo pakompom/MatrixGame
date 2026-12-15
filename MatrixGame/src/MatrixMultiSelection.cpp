@@ -198,7 +198,7 @@ void CMultiSelection::Update(
     const Base::CPoint &pos,
     DWORD mask,
     [[maybe_unused]] SELECT_ENUM callback,
-    [[maybe_unused]] DWORD param)
+    [[maybe_unused]] uintptr_t param)
 {
     m_RB = pos;
 

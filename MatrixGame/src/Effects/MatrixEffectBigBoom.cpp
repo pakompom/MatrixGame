@@ -21,7 +21,7 @@ D3D_IB CMatrixEffectBigBoom::m_IB;
 int CMatrixEffectBigBoom::m_VB_ref;
 
 CMatrixEffectBigBoom::CMatrixEffectBigBoom(const D3DXVECTOR3 &pos, float radius, float ttl, DWORD hitmask,
-                                           CMatrixMapStatic *skip, DWORD user, FIRE_END_HANDLER handler, DWORD light)
+                                           CMatrixMapStatic *skip, uintptr_t user, FIRE_END_HANDLER handler, DWORD light)
   : CMatrixEffect(), m_Radius(radius), m_TTL(ttl), _m_TTL(INVERT(ttl)), m_User(user), m_Handler(handler),
     m_hitmask(hitmask), m_skip(skip)
 #ifdef _DEBUG

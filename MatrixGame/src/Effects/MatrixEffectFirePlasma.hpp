@@ -11,7 +11,7 @@
 #define FIRE_PLASMA_L 7
 
 class CMatrixEffectFirePlasma : public CMatrixEffect {
-    DWORD m_UserData;
+    uintptr_t m_UserData;
     FIRE_END_HANDLER m_Handler;
     DWORD m_HitMask;
     CMatrixMapStatic *m_Skip;
@@ -31,7 +31,7 @@ class CMatrixEffectFirePlasma : public CMatrixEffect {
     CBillboard m_BB4;
 
     CMatrixEffectFirePlasma(const D3DXVECTOR3 &start, const D3DXVECTOR3 &end, float speed, DWORD hitmask,
-                            CMatrixMapStatic *skip, FIRE_END_HANDLER handler, DWORD user);
+                            CMatrixMapStatic *skip, FIRE_END_HANDLER handler, uintptr_t user);
     virtual ~CMatrixEffectFirePlasma();
 
 public:

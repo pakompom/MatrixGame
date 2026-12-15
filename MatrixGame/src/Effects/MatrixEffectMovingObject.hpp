@@ -42,7 +42,7 @@ struct SMOProps {
     int endoflife;   // set this flag to initiate death of object
     float distance;  // temporary. use it for your own purpose. initialy it is and distance between start and end pos
     FIRE_END_HANDLER endhandler;
-    DWORD uservalue;
+    uintptr_t uservalue;
     // SObjectCore        *attacker;  // attacker    // ха, вроде не нужно :)
     int side;  // side of attacker (if it dead)
     union {
@@ -86,7 +86,7 @@ class CMatrixEffectMovingObject : public CMatrixEffect {
     D3DXMATRIX m_Mat;
 
     CMatrixEffectMovingObject(const SMOProps &props, DWORD hitmask, CMatrixMapStatic *skip, FIRE_END_HANDLER handler,
-                              DWORD user);
+                              uintptr_t user);
     virtual ~CMatrixEffectMovingObject();
 
 public:

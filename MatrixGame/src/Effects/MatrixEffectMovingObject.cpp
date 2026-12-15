@@ -21,7 +21,7 @@ void UnloadObject(CVectorObjectAnim *o, CHeap *heap);
 ////////////////////////////////////////////////////////////////////////////////
 
 CMatrixEffectMovingObject::CMatrixEffectMovingObject(const SMOProps &props, DWORD hitmask, CMatrixMapStatic *skip,
-                                                     FIRE_END_HANDLER handler, DWORD user)
+                                                     FIRE_END_HANDLER handler, uintptr_t user)
   : CMatrixEffect(), m_Props(props) {
     DTRACE();
 

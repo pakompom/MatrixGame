@@ -104,7 +104,7 @@ void CFlamePuff::Draw(void) const {
 struct FlameData {
     D3DXVECTOR3 norm;
     FIRE_END_HANDLER handler;
-    DWORD uvalue;
+    uintptr_t uvalue;
 };
 
 static bool FlameEnum(const D3DXVECTOR3 &center, CMatrixMapStatic *ms, uintptr_t user) {
@@ -261,7 +261,7 @@ void CFlamePuff::Takt(float step) {
 
 ////////////////
 
-CMatrixEffectFlame::CMatrixEffectFlame(float ttl, DWORD hitmask, CMatrixMapStatic *skip, DWORD user,
+CMatrixEffectFlame::CMatrixEffectFlame(float ttl, DWORD hitmask, CMatrixMapStatic *skip, uintptr_t user,
                                        FIRE_END_HANDLER handler)
   : CMatrixEffect(), m_User(user), m_Handler(handler), m_hitmask(hitmask), m_skip(skip), m_TTL(ttl),
     _m_TTL(INVERT(ttl)), m_First(NULL), m_Last(NULL)
