@@ -4,7 +4,7 @@
 
 #include "HostedTypes.hpp"
 #include "MatrixMath.hpp"
-#include "Target.h"
+#include <MatrixPlatform/RenderTarget.h>
 #include <cstddef>
 #include <cstdint>
 #include <memory>

@@ -38,11 +38,11 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
         target_compile_options(MatrixHosted PRIVATE -ftrivial-auto-var-init=zero)
     endif()
 endif()
-target_include_directories(MatrixHosted PUBLIC "${game}/Hosted" "${lib}/Platform/include" PRIVATE
+target_include_directories(MatrixHosted PUBLIC
+    "${game}/Hosted" "${lib}/Platform/include" "${root}/ThirdParty/sokol" PRIVATE
     "${game}" "${game}/src" "${game}/src/Interface" "${game}/src/Text"
     "${game}/Runtime" "${game}/Resources" "${game}/Input" "${game}/Audio"
-    "${lib}/Base" "${lib}/Bitmap" "${lib}/3G" "${lib}/Render"
-    "${root}/ThirdParty/sokol")
+    "${lib}/Base" "${lib}/Bitmap" "${lib}/3G" "${lib}/Render")
 if(EMSCRIPTEN)
     target_compile_options(MatrixHosted PRIVATE -sUSE_LIBJPEG=1 -sUSE_LIBPNG=1 -sUSE_ZLIB=1)
 else()
