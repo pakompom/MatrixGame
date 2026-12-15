@@ -26,14 +26,20 @@ float touchScale() noexcept { return current ? current->touch.scale() : 1.f; }
 float touchStrength(EKeyAction action) noexcept { return current ? current->touch.strength(action) : 0; }
 void drawTouchControls() { if (current) current->touch.draw(); }
 
-void BattleInput::cancel() {
-    touch.reset();
-    clear();
+void BattleInput::cancelMouse() {
+    for (auto key : {Key::MouseLeft, Key::MouseRight, Key::MouseMiddle, Key::MouseX1, Key::MouseX2})
+        onKeyUp(key);
     wheel = 0;
-    g_MatrixMap->m_VKeyDown = 0;
     g_MatrixMap->MouseCam(false);
     RESETFLAG(g_IFaceList->m_IfListFlags, MINIMAP_BUTTON_DOWN | MINIMAP_ENABLE_DRAG);
     g_MatrixMap->m_Selection.End();
+}
+
+void BattleInput::cancel() {
+    cancelMouse();
+    touch.reset();
+    clear();
+    g_MatrixMap->m_VKeyDown = 0;
 }
 
 void BattleInput::dispatch(CFormMatrixGame& form, const Event& e) {
@@ -46,7 +52,12 @@ void BattleInput::dispatch(CFormMatrixGame& form, const Event& e) {
     case Event::FingerDown:
     case Event::FingerMove:
     case Event::FingerUp:
-        if (drawn) touch.contact(e);
+        if (!drawn) break;
+        if (!touch.active) {
+            if (e.kind != Event::FingerDown) break;
+            cancelMouse();
+        }
+        touch.contact(e);
         break;
     case Event::Motion:
     case Event::ButtonDown:

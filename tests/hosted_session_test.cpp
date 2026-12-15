@@ -348,6 +348,23 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
         CHECK(step(0, {{Event::Cancel}}) == MatrixRunning);
         CHECK(!g_MatrixMap->m_Selection.Active());
 
+        // Switching devices cancels pointer capture but preserves physical
+        // modifiers. Late releases must not steal control back.
+        CHECK(step(0, {{Event::KeyDown, Key::LeftShift},
+                       {Event::ButtonDown, Key::MouseLeft, 420, 325},
+                       {Event::ButtonDown, Key::MouseMiddle, 420, 325}}) == MatrixRunning);
+        CHECK(g_MatrixMap->m_Selection.Active() && g_MatrixMap->IsMouseCam());
+        CHECK(step(0, {{Event::FingerDown, 0, 470, 380, 2400, 1}}) == MatrixRunning);
+        CHECK(!g_MatrixMap->m_Selection.Active() && !g_MatrixMap->IsMouseCam());
+        CHECK(!Input::isVKeyPressed(Key::MouseLeft) && !Input::isVKeyPressed(Key::MouseMiddle));
+        CHECK(step(0, {{Event::ButtonUp, Key::MouseLeft, 420, 325},
+                       {Event::ButtonUp, Key::MouseMiddle, 420, 325}}) == MatrixRunning);
+        CHECK(Input::usingTouch() && Input::isVKeyPressed(Key::Shift));
+        CHECK(step(0, {{Event::KeyUp, Key::LeftShift}, {Event::Motion, 0, 420, 325},
+                       {Event::FingerMove, 0, 510, 420, 2650, 1},
+                       {Event::FingerUp, 0, 510, 420, 2670, 1}}) == MatrixRunning);
+        CHECK(!Input::usingTouch() && !g_MatrixMap->m_Selection.Active());
+
         // Two separate 64-bit contacts sharing low bits must stay distinct.
         constexpr auto a = 1LL << 33, b = 2LL << 33;
         const auto yaw = camera.GetAngleZ();

@@ -11,6 +11,7 @@ namespace Input {
 class BattleInput {
     float wheel = 0;
     bool drawn = false;
+    void cancelMouse();
     void cancel();
     void dispatch(CFormMatrixGame& form, const Event& event);
 
