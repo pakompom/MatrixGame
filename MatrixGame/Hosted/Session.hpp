@@ -56,19 +56,22 @@ struct MatrixEvent {
 };
 static_assert(sizeof(MatrixEvent) == 40 && offsetof(MatrixEvent, device) == 24);
 
-
+// The frame-driven interface is available to static hosts and the SDL
+// runtime. Only the complete run crosses the shared-library boundary.
 // A negative result indicates failure. On error the caller still owns a
 // successfully created session and must end it before starting another.
 constexpr int MatrixFailure = -1;
 constexpr int MatrixRunning = 5;
 extern "C" {
-MATRIX_EXPORT MatrixSession* MATRIX_ENTRY matrix_session_begin(const MatrixLaunch* launch, const MatrixOutput* output, MatrixError* error) noexcept;
+MatrixSession* MATRIX_ENTRY matrix_session_begin(const MatrixLaunch* launch, const MatrixOutput* output,
+                                                 MatrixError* error) noexcept;
 // Returns MatrixRunning or the original 0..4 result. Pass unscaled elapsed
 // milliseconds. Paused time is discarded and 4x mode is applied internally.
-MATRIX_EXPORT int MATRIX_ENTRY matrix_session_step(MatrixSession* session, int elapsedMs, int allowEdgeScroll,
+int MATRIX_ENTRY matrix_session_step(MatrixSession* session, int elapsedMs, int allowEdgeScroll,
                                      const MatrixEvent* events, int count, MatrixError* error) noexcept;
-MATRIX_EXPORT int MATRIX_ENTRY matrix_session_draw(MatrixSession* session, const MatrixRenderTarget* target, MatrixError* error) noexcept;
+int MATRIX_ENTRY matrix_session_draw(MatrixSession* session, const MatrixRenderTarget* target,
+                                     MatrixError* error) noexcept;
 // Copies the signed battle duration and five counters before releasing the map.
 // Returns zero on success or MatrixFailure on shutdown error.
-MATRIX_EXPORT int MATRIX_ENTRY matrix_session_end(MatrixSession* session, SRobotGameState* stats, MatrixError* error) noexcept;
+int MATRIX_ENTRY matrix_session_end(MatrixSession* session, SRobotGameState* stats, MatrixError* error) noexcept;
 }
