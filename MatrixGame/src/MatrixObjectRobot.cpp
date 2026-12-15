@@ -180,7 +180,7 @@ void CMatrixRobot::UnitDelete(int nounit) {
     }
 
     if (nounit < (m_UnitCnt - 1))
-        memcpy(m_Unit + nounit, m_Unit + nounit + 1, (m_UnitCnt - 1 - nounit) * sizeof(SMatrixRobotUnit));
+        std::move(m_Unit + nounit + 1, m_Unit + m_UnitCnt, m_Unit + nounit);
     m_UnitCnt--;
     memset(m_Unit + m_UnitCnt, 0, sizeof(SMatrixRobotUnit));
     if (m_CurrState == ROBOT_DIP) {

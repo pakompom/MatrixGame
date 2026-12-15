@@ -6,6 +6,7 @@
 #include <bit>
 #include <new>
 #include <algorithm>
+#include <iterator>
 
 #ifndef MATRIX_HOSTED
 #include <windows.h>
@@ -3063,7 +3064,7 @@ void CMatrixMap::AddEffectSpawner(float x, float y, float z, int ttl, const std:
             // sound.m_looped = par.GetStrPar(idx++,L",").GetBool();
 
             std::wstring nam(par.GetStrPar(idx++, L","));
-            if (nam.length() > (sizeof(sound.m_name) / sizeof(sound.m_name[0]))) {
+            if (nam.length() >= std::size(sound.m_name)) {
                 ERROR_S(L"Effect spawner: sound name too long!");
             }
 

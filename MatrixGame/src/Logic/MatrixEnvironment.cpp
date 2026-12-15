@@ -4,6 +4,8 @@
 // Refer to the LICENSE file included
 
 #include "MatrixEnvironment.h"
+#include <algorithm>
+#include <iterator>
 #include "MatrixRule.h"
 #include "../MatrixMap.hpp"
 #include "../MatrixRobot.hpp"
@@ -201,12 +203,12 @@ void CInfo::AddBadPlace(int place) {
     if (IsBadPlace(place))
         return;
 
-    if (m_BadPlaceCnt < 8) {
+    if (m_BadPlaceCnt < std::ssize(m_BadPlace)) {
         m_BadPlace[m_BadPlaceCnt] = place;
         m_BadPlaceCnt++;
     }
     else {
-        CopyMemory(m_BadPlace, m_BadPlace + 1, (8 - 1) * sizeof(int));
+        std::move(m_BadPlace + 1, std::end(m_BadPlace), m_BadPlace);
         m_BadPlace[m_BadPlaceCnt - 1] = place;
     }
 }
@@ -223,12 +225,12 @@ void CInfo::AddBadCoord(const CPoint &coord) {
     if (IsBadCoord(coord))
         return;
 
-    if (m_BadCoordCnt < 16) {
+    if (m_BadCoordCnt < std::ssize(m_BadCoord)) {
         m_BadCoord[m_BadCoordCnt] = coord;
         m_BadCoordCnt++;
     }
     else {
-        CopyMemory(m_BadCoord, m_BadCoord + 1, (16 - 1) * sizeof(int));
+        std::move(m_BadCoord + 1, std::end(m_BadCoord), m_BadCoord);
         m_BadCoord[m_BadCoordCnt - 1] = coord;
     }
 }
@@ -257,15 +259,16 @@ void CInfo::AddIgnore(CMatrixMapStatic *ms) {
         m_Ignore[empty] = ms;
         m_IgnoreTime[empty] = g_MatrixMap->GetTime();
     }
-    else if (m_IgnoreCnt < 16) {
+    else if (m_IgnoreCnt < std::ssize(m_Ignore)) {
         m_Ignore[m_IgnoreCnt] = ms;
         m_IgnoreTime[m_IgnoreCnt] = g_MatrixMap->GetTime();
         m_IgnoreCnt++;
     }
     else {
-        CopyMemory(m_Ignore, m_Ignore + 1, (16 - 1) * sizeof(CMatrixMapStatic *));
-        CopyMemory(m_IgnoreTime, m_IgnoreTime + 1, (16 - 1) * sizeof(int));
+        std::move(m_Ignore + 1, std::end(m_Ignore), m_Ignore);
+        std::move(m_IgnoreTime + 1, std::end(m_IgnoreTime), m_IgnoreTime);
         m_Ignore[m_IgnoreCnt - 1] = ms;
+        m_IgnoreTime[m_IgnoreCnt - 1] = g_MatrixMap->GetTime();
     }
 }
 
