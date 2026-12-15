@@ -14,6 +14,7 @@
 
 #include <stupid_logger.hpp>
 
+#include <algorithm>
 #include <vector>
 #include <list>
 
@@ -544,7 +545,7 @@ CMatrixHint *CMatrixHint::Build(const std::wstring &templatename, const wchar *b
     return Build(str, repl, baserepl);
 }
 
-CMatrixHint *CMatrixHint::Build(const std::wstring &str, CBlockPar *repl, const wchar *baserepl) {
+CMatrixHint *CMatrixHint::Build(const std::wstring &str, CBlockPar *repl, const wchar *baserepl, int wrapWidth) {
     std::wstring soundin;
     std::wstring soundout;
 
@@ -690,7 +691,9 @@ CMatrixHint *CMatrixHint::Build(const std::wstring &str, CBlockPar *repl, const 
         }
         else if (temp.starts_with(L"_TEXT:"))
         {
-            Base::CRect cr(0, 0, w, h);
+            // Reflow only auto-height text. Keep lines and textures bounded on ultrawide displays.
+            const int width = !h && w > 0 && wrapWidth > w ? std::min(wrapWidth, 2 * w) : w;
+            Base::CRect cr(0, 0, width, h);
 
             std::wstring text(temp.c_str() + 6);
 
@@ -702,7 +705,7 @@ CMatrixHint *CMatrixHint::Build(const std::wstring &str, CBlockPar *repl, const 
             utils::replace(text, L"<br>", L"\r\n");
 
             auto& label = labels.emplace_back();
-            label.render(text, font, color, w, h, alignx, aligny, w != 0, 0, 0, cr);
+            label.render(text, font, color, width, h, alignx, aligny, width != 0, 0, 0, cr);
             elems[nelem].bmp = &label.bitmap;
             elems[nelem].hem = modif;
             ++nelem;
@@ -759,68 +762,38 @@ static void adh(void) {
     g_D3DD->SetRenderState(D3DRS_ZENABLE, TRUE);
 }
 
+void CMatrixHint::AddQuad() const {
+    if (m_Scale != 1.f) {
+        ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR));
+        ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR));
+    }
+    const float left = m_PosX - .5f, top = m_PosY - .5f;
+    const float right = left + m_Texture->GetSizeX() * m_Scale;
+    const float bottom = top + m_Texture->GetSizeY() * m_Scale;
+    SVert_V4_UV v[] = {
+        {{}, {left, bottom, HINT_Z, 1}, 0, 1},
+        {{}, {left, top, HINT_Z, 1}, 0, 0},
+        {{}, {right, bottom, HINT_Z, 1}, 1, 1},
+        {{}, {right, top, HINT_Z, 1}, 1, 0},
+    };
+    CInstDraw::AddVerts(v, m_Texture);
+}
+
 void CMatrixHint::DrawNow(void) {
     bdh();
-
-    SVert_V4_UV v[4];
-    v[0].tu = 0;
-    v[0].tv = 1.0f;
-    v[1].tu = 0;
-    v[1].tv = 0.0f;
-    v[2].tu = 1.0f;
-    v[2].tv = 1.0f;
-    v[3].tu = 1.0f;
-    v[3].tv = 0.0f;
-
     CInstDraw::BeginDraw(IDFVF_V4_UV);
-
-    int szx = m_Texture->GetSizeX();
-    int szy = m_Texture->GetSizeY();
-
-    v[0].p = D3DXVECTOR4(float(m_PosX) - 0.5f, float(m_PosY + szy) - 0.5f, HINT_Z, 1.0f);
-    v[1].p = D3DXVECTOR4(float(m_PosX) - 0.5f, float(m_PosY) - 0.5f, HINT_Z, 1.0f);
-    v[2].p = D3DXVECTOR4(float(m_PosX + szx) - 0.5f, float(m_PosY + szy) - 0.5f, HINT_Z, 1.0f);
-    v[3].p = D3DXVECTOR4(float(m_PosX + szx) - 0.5f, float(m_PosY) - 0.5f, HINT_Z, 1.0f);
-
-    CInstDraw::AddVerts(v, m_Texture);
+    AddQuad();
     CInstDraw::ActualDraw();
-
     adh();
 }
 
 void CMatrixHint::DrawAll(void) {
     bdh();
-
-    SVert_V4_UV v[4];
-    v[0].tu = 0;
-    v[0].tv = 1.0f;
-    v[1].tu = 0;
-    v[1].tv = 0.0f;
-    v[2].tu = 1.0f;
-    v[2].tv = 1.0f;
-    v[3].tu = 1.0f;
-    v[3].tv = 0.0f;
-
     CInstDraw::BeginDraw(IDFVF_V4_UV);
-
-    for (CMatrixHint* h : m_hints)
-    {
-        if (!h->IsVisible())
-            continue;
-
-        int szx = h->m_Texture->GetSizeX();
-        int szy = h->m_Texture->GetSizeY();
-
-        v[0].p = D3DXVECTOR4(float(h->m_PosX) - 0.5f, float(h->m_PosY + szy) - 0.5f, HINT_Z, 1.0f);
-        v[1].p = D3DXVECTOR4(float(h->m_PosX) - 0.5f, float(h->m_PosY) - 0.5f, HINT_Z, 1.0f);
-        v[2].p = D3DXVECTOR4(float(h->m_PosX + szx) - 0.5f, float(h->m_PosY + szy) - 0.5f, HINT_Z, 1.0f);
-        v[3].p = D3DXVECTOR4(float(h->m_PosX + szx) - 0.5f, float(h->m_PosY) - 0.5f, HINT_Z, 1.0f);
-
-        CInstDraw::AddVerts(v, h->m_Texture);
+    for (auto *h : m_hints) {
+        if (h->IsVisible()) h->AddQuad();
     }
-
     CInstDraw::ActualDraw();
-
     adh();
 }
 

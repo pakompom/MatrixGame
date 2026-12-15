@@ -62,6 +62,7 @@ public:
 
     IFaceElementType m_Type;
     float m_xPos, m_yPos, m_zPos, m_xSize, m_ySize, m_PosElInX, m_PosElInY;
+    float m_DialogScale = 1.f;
     CIFaceElement *m_NextElement, *m_PrevElement;
 
     SAction m_Actions[MAX_ACTIONS];

@@ -367,7 +367,7 @@ public:
     void ConstructorButtonsInit();
     void WeaponPilonsInit();
 
-    void CreateHintButton(int x, int y, EHintButton type, DialogButtonHandler handler);
+    void CreateHintButton(const CMatrixHint &hint, int index, EHintButton type, DialogButtonHandler handler);
     void HideHintButtons();
     void HideHintButton(EHintButton butt);
     void DisableMainMenuButton(EHintButton butt);

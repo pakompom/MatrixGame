@@ -69,12 +69,14 @@ class CMatrixHint : public CMain
 
     CMatrixHint(CTextureManaged *tex, int w, int h, const std::wstring &si, const std::wstring &so);
     ~CMatrixHint();
+    void AddQuad() const;
 
 public:
     int m_PosX;
     int m_PosY;
     int m_Width;
     int m_Height;
+    float m_Scale = 1.f;
 
     static void StaticInit(void) {
     }
@@ -84,7 +86,8 @@ public:
     static CMatrixHint *Build(int border, const std::wstring &soundin, const std::wstring &soundout, SHintElement *elems,
                               CRect *otstup = nullptr);
     static CMatrixHint *Build(const std::wstring &templatename, const wchar *baserepl = nullptr);
-    static CMatrixHint *Build(const std::wstring &str, CBlockPar *repl, const wchar *baserepl = nullptr);
+    static CMatrixHint *Build(const std::wstring &str, CBlockPar *repl, const wchar *baserepl = nullptr,
+                              int wrapWidth = 0);
     void Release(void) {
         SetVisible(false);
         HDelete(CMatrixHint, this, g_MatrixHeap);

@@ -4580,61 +4580,24 @@ void CIFaceList::CreateElementRamka(CIFaceElement *element, DWORD color) {
     }
 }
 
-void CIFaceList::CreateHintButton(int x, int y, EHintButton type, DialogButtonHandler in_handler) {
-    EnableMainMenuButton(type);
-    auto handler = [in_handler](void*) { in_handler(); };
-    void *fn = NULL, *cl = NULL;
-    CIFaceElement *els = m_Hints->m_FirstElement;
-    while (els) {
-        if (type == HINT_OK && els->m_strName == IF_HINTS_OK) {
-            els->m_Actions[ON_UN_PRESS].m_function = handler;
-            els->RecalcPos((float)x, (float)y, false);
-            els->SetVisibility(true);
-            return;
-        }
-        else if (type == HINT_CANCEL && els->m_strName == IF_HINTS_CANCEL) {
-            els->m_Actions[ON_UN_PRESS].m_function = handler;
-            els->RecalcPos((float)x, (float)y, false);
-            els->SetVisibility(true);
-            return;
-        }
-        else if (type == HINT_CANCEL_MENU && els->m_strName == IF_HINTS_CANCEL_MENU) {
-            els->m_Actions[ON_UN_PRESS].m_function = handler;
-            els->RecalcPos((float)x, (float)y, false);
-            els->SetVisibility(true);
-            return;
-        }
-        else if (type == HINT_CONTINUE && els->m_strName == IF_HINTS_CONTINUE) {
-            els->m_Actions[ON_UN_PRESS].m_function = handler;
-            els->RecalcPos((float)x, (float)y, false);
-            els->SetVisibility(true);
-            return;
-        }
-        else if (type == HINT_SURRENDER && els->m_strName == IF_HINTS_SURRENDER) {
-            els->m_Actions[ON_UN_PRESS].m_function = handler;
-            els->RecalcPos((float)x, (float)y, false);
-            els->SetVisibility(true);
-            return;
-        }
-        else if (type == HINT_EXIT && els->m_strName == IF_HINTS_EXIT) {
-            els->m_Actions[ON_UN_PRESS].m_function = handler;
-            els->RecalcPos((float)x, (float)y, false);
-            els->SetVisibility(true);
-            return;
-        }
-        else if (type == HINT_RESET && els->m_strName == IF_HINTS_RESET) {
-            els->m_Actions[ON_UN_PRESS].m_function = handler;
-            els->RecalcPos((float)x, (float)y, false);
-            els->SetVisibility(true);
-            return;
-        }
-        else if (type == HINT_HELP && els->m_strName == IF_HINTS_HELP) {
-            els->m_Actions[ON_UN_PRESS].m_function = handler;
-            els->RecalcPos((float)x, (float)y, false);
-            els->SetVisibility(true);
-            return;
-        }
-        els = els->m_NextElement;
+void CIFaceList::CreateHintButton(const CMatrixHint &hint, int index, EHintButton type, DialogButtonHandler handler) {
+    if (index >= hint.GetCopyPosCnt()) return;
+    std::wstring name;
+    HintButtonId2Name(type, name);
+    for (auto *e = m_Hints->m_FirstElement; e; e = e->m_NextElement) {
+        if (e->m_strName != name) continue;
+        if (e->GetState() == IFACE_DISABLED) e->SetState(IFACE_NORMAL);
+        e->m_Actions[ON_UN_PRESS].m_function = [handler](void*) { handler(); };
+
+        // Buttons are reused by dialogs at different scales. RecalcPos moves
+        // all states while preserving their original atlas coordinates.
+        const auto &pos = hint.GetCopyPos(index);
+        e->m_xSize = Float2Int(e->m_xSize / e->m_DialogScale) * hint.m_Scale;
+        e->m_ySize = Float2Int(e->m_ySize / e->m_DialogScale) * hint.m_Scale;
+        e->m_DialogScale = hint.m_Scale;
+        e->RecalcPos(hint.m_PosX + pos.x * hint.m_Scale, hint.m_PosY + pos.y * hint.m_Scale, false);
+        e->SetVisibility(true);
+        return;
     }
 }
 

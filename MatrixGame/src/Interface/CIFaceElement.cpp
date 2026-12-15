@@ -323,8 +323,8 @@ void CIFaceElement::Reset() {
 
 bool CIFaceElement::ElementAlpha(CPoint mouse) {
 #ifdef MATRIX_HOSTED
-    // A finger can use the whole slot, including holes in an icon's artwork.
-    if (Input::usingTouch() && IsButton())
+    // Keep scaled dialogs clickable even if a mouse takes over mid-dialog.
+    if ((Input::usingTouch() || m_DialogScale != 1.f) && IsButton())
         return true;
 #endif
     // Portrait clicks already use ElementCatch's full slot. Apply the same

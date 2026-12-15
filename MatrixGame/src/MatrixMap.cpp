@@ -8,6 +8,7 @@
 #include <algorithm>
 #include <iterator>
 #include <optional>
+#include <span>
 
 #ifndef MATRIX_HOSTED
 #include <windows.h>
@@ -3186,9 +3187,49 @@ void ConfirmCancelHandler(void) {
     g_IFaceList->EnableMainMenuButton(HINT_SURRENDER);
     g_IFaceList->EnableMainMenuButton(HINT_RESET);
     g_IFaceList->EnableMainMenuButton(HINT_EXIT);
+    g_IFaceList->EnableMainMenuButton(HINT_HELP);
 
     g_IFaceList->HideHintButton(HINT_OK);
     g_IFaceList->HideHintButton(HINT_CANCEL);
+}
+
+static constexpr int DialogGap = 20;
+
+static float TouchDialogScale() {
+#ifdef MATRIX_HOSTED
+    if (Input::usingTouch()) return std::max(1.f, Input::touchScale());
+#endif
+    return 0;
+}
+
+// A briefing or result consists of a portrait and a separate text panel.
+// Place them together after the host has measured the wrapped text.
+static void LayoutDialog(std::span<CMatrixHint*> parts, bool centered, float touchScale) {
+    if (parts.empty()) return;
+    int x = DialogGap, y = 62;
+    if (touchScale) {
+        int width = -DialogGap, height = 0;
+        for (auto *h : parts) {
+            width += h->m_Width + DialogGap;
+            height = std::max(height, h->m_Height);
+        }
+        touchScale = std::min({touchScale, float(g_ScreenX - 2 * DialogGap) / std::max(width, 1),
+                               float(g_ScreenY - 2 * DialogGap) / std::max(height, 1)});
+        x = Float2Int((g_ScreenX - width * touchScale) * .5f);
+        y = Float2Int((g_ScreenY - height * touchScale) * .5f);
+    }
+
+    for (auto *h : parts) {
+        if (!touchScale && centered) {
+            h->m_PosX = (g_ScreenX - h->m_Width) / 2;
+            h->m_PosY = (g_ScreenY - h->m_Height) / 2 - Float2Int(float(g_ScreenY) * .09f);
+        } else {
+            if (touchScale) h->m_Scale = touchScale;
+            h->m_PosX = x;
+            h->m_PosY = y;
+            x += Float2Int((h->m_Width + DialogGap) * h->m_Scale);
+        }
+    }
 }
 
 static void CreateConfirmation(const wchar *hint, DialogButtonHandler handler) {
@@ -3197,23 +3238,15 @@ static void CreateConfirmation(const wchar *hint, DialogButtonHandler handler) {
     g_IFaceList->DisableMainMenuButton(HINT_SURRENDER);
     g_IFaceList->DisableMainMenuButton(HINT_RESET);
     g_IFaceList->DisableMainMenuButton(HINT_EXIT);
+    // The enlarged confirmation covers Help as well.
+    const float touchScale = TouchDialogScale();
+    if (touchScale) g_IFaceList->DisableMainMenuButton(HINT_HELP);
 
     CMatrixHint *h = CMatrixHint::Build(std::wstring(hint), hint);
-    int ww = (g_ScreenX - h->m_Width) / 2;
-    int hh = (g_ScreenY - h->m_Height) / 2 - Float2Int(float(g_ScreenY) * 0.09f);
-    h->Show(ww, hh);
-
-    if (h->GetCopyPosCnt() > 0) {
-        int x = h->m_PosX + h->GetCopyPos(0).x;
-        int y = h->m_PosY + h->GetCopyPos(0).y;
-        g_IFaceList->CreateHintButton(x, y, HINT_OK, handler);
-    }
-    if (h->GetCopyPosCnt() > 1) {
-        int x = h->m_PosX + h->GetCopyPos(1).x;
-        int y = h->m_PosY + h->GetCopyPos(1).y;
-        g_IFaceList->CreateHintButton(x, y, HINT_CANCEL, ConfirmCancelHandler);
-    }
-
+    LayoutDialog({&h, 1}, true, 2 * touchScale);
+    h->SetVisible(true);
+    g_IFaceList->CreateHintButton(*h, 0, HINT_OK, handler);
+    g_IFaceList->CreateHintButton(*h, 1, HINT_CANCEL, ConfirmCancelHandler);
     g_MatrixMap->m_DialogModeHints.push_back(h);
 }
 
@@ -3269,12 +3302,18 @@ void CMatrixMap::EnterDialogMode(const wchar *hint_i) {
 
     int cnt = bp->ParCount();
 
-    int ww = 20;
-    int hh = 62;
-
     const wchar *hint = hint_i;
     if (0 == wcscmp(hint_i, TEMPLATE_DIALOG_STATISTICS_D)) {
         hint = TEMPLATE_DIALOG_STATISTICS;
+    }
+
+    const bool menu = wcscmp(hint, TEMPLATE_DIALOG_MENU) == 0;
+    const bool stats = wcscmp(hint, TEMPLATE_DIALOG_STATISTICS) == 0;
+    const float touchScale = TouchDialogScale();
+    int wrapWidth = 0;
+    if (touchScale && !menu && !stats) {
+        // Leave the template's inset on both sides of the text.
+        wrapWidth = int((g_ScreenX - 2 * DialogGap) / touchScale) - 2 * DialogGap;
     }
 
     for (int i = 0; i < cnt; ++i) {
@@ -3293,76 +3332,29 @@ void CMatrixMap::EnterDialogMode(const wchar *hint_i) {
                 }
             }
 
-            CMatrixHint *h = CMatrixHint::Build(templ, g_MatrixData->BlockGet(PAR_REPLACE), hint);
-
-            if (0 == wcscmp(hint, TEMPLATE_DIALOG_MENU)) {
-                h->m_PosX = (g_ScreenX - h->m_Width) / 2;
-                h->m_PosY = (g_ScreenY - h->m_Height) / 2 - Float2Int(float(g_ScreenY) * 0.09f);
-                h->SetVisible(false);
-                h->SoundIn();
-            }
-            else if (0 == wcscmp(hint, TEMPLATE_DIALOG_STATISTICS)) {
-                h->m_PosX = (g_ScreenX - h->m_Width) / 2;
-                h->m_PosY = (g_ScreenY - h->m_Height) / 2 - Float2Int(float(g_ScreenY) * 0.09f);
-                h->SetVisible(true);
-            }
-            else {
-                h->Show(ww, hh);
-            }
-
-            if (h->GetCopyPosCnt() > 0) {
-                int x = h->m_PosX + h->GetCopyPos(0).x;
-                int y = h->m_PosY + h->GetCopyPos(0).y;
-
-                if (0 == wcscmp(hint, TEMPLATE_DIALOG_MENU)) {
-                    g_IFaceList->CreateHintButton(x, y, HINT_CONTINUE, OkHandler);
-                }
-                else if (0 == wcscmp(hint, TEMPLATE_DIALOG_WIN)) {
-                    g_IFaceList->CreateHintButton(x, y, HINT_OK, OkExitWinHandler);
-                }
-                else if (0 == wcscmp(hint, TEMPLATE_DIALOG_LOOSE)) {
-                    g_IFaceList->CreateHintButton(x, y, HINT_OK, OkExitLooseHandler);
-                }
-                else if (0 == wcscmp(hint, TEMPLATE_DIALOG_STATISTICS)) {
-                    if (0 == wcscmp(hint_i, TEMPLATE_DIALOG_STATISTICS_D)) {
-                        g_IFaceList->CreateHintButton(x, y, HINT_OK, OkHandler);
-                    }
-                    else {
-                        g_IFaceList->CreateHintButton(x, y, HINT_OK, OkJustExitHandler);
-                    }
-                }
-                else {
-                    g_IFaceList->CreateHintButton(x, y, HINT_OK, OkHandler);
-                }
-            }
-            if (h->GetCopyPosCnt() > 1) {
-                int x = h->m_PosX + h->GetCopyPos(1).x;
-                int y = h->m_PosY + h->GetCopyPos(1).y;
-                g_IFaceList->CreateHintButton(x, y, HINT_RESET, ResetRequestHandler);
-            }
-            if (h->GetCopyPosCnt() > 2) {
-                int x = h->m_PosX + h->GetCopyPos(2).x;
-                int y = h->m_PosY + h->GetCopyPos(2).y;
-                g_IFaceList->CreateHintButton(x, y, HINT_HELP, HelpRequestHandler);
-            }
-            if (h->GetCopyPosCnt() > 3) {
-                int x = h->m_PosX + h->GetCopyPos(3).x;
-                int y = h->m_PosY + h->GetCopyPos(3).y;
-                g_IFaceList->CreateHintButton(x, y, HINT_SURRENDER, SurrenderRequestHandler);
-            }
-            if (h->GetCopyPosCnt() > 4) {
-                int x = h->m_PosX + h->GetCopyPos(4).x;
-                int y = h->m_PosY + h->GetCopyPos(4).y;
-                g_IFaceList->CreateHintButton(x, y, HINT_EXIT, ExitRequestHandler);
-            }
-            if (h->GetCopyPosCnt() > 5) {
-                int x = h->m_PosX + h->GetCopyPos(5).x;
-                int y = h->m_PosY + h->GetCopyPos(5).y;
-                g_IFaceList->CreateHintButton(x, y, HINT_CANCEL_MENU, OkHandler);
-            }
-
-            ww += h->m_Width + 20;
+            auto *h = CMatrixHint::Build(templ, g_MatrixData->BlockGet(PAR_REPLACE), hint, wrapWidth);
             m_DialogModeHints.push_back(h);
+            wrapWidth = std::max(0, wrapWidth - h->m_Width - DialogGap);
+        }
+    }
+
+    LayoutDialog(m_DialogModeHints, menu || stats, touchScale);
+    for (auto *h : m_DialogModeHints) {
+        if (menu) {
+            h->SoundIn(); // The menu is drawn separately below any confirmation.
+            g_IFaceList->CreateHintButton(*h, 0, HINT_CONTINUE, OkHandler);
+            g_IFaceList->CreateHintButton(*h, 1, HINT_RESET, ResetRequestHandler);
+            g_IFaceList->CreateHintButton(*h, 2, HINT_HELP, HelpRequestHandler);
+            g_IFaceList->CreateHintButton(*h, 3, HINT_SURRENDER, SurrenderRequestHandler);
+            g_IFaceList->CreateHintButton(*h, 4, HINT_EXIT, ExitRequestHandler);
+            g_IFaceList->CreateHintButton(*h, 5, HINT_CANCEL_MENU, OkHandler);
+        } else {
+            h->SetVisible(true);
+            DialogButtonHandler handler = OkHandler;
+            if (wcscmp(hint, TEMPLATE_DIALOG_WIN) == 0) handler = OkExitWinHandler;
+            else if (wcscmp(hint, TEMPLATE_DIALOG_LOOSE) == 0) handler = OkExitLooseHandler;
+            else if (wcscmp(hint_i, TEMPLATE_DIALOG_STATISTICS) == 0) handler = OkJustExitHandler;
+            g_IFaceList->CreateHintButton(*h, 0, HINT_OK, handler);
         }
     }
 }
