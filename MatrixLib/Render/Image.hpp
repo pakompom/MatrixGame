@@ -55,6 +55,9 @@ struct Image {
 
     bool target() const { return usage & D3DUSAGE_RENDERTARGET; }
     bool depth() const { return pixels.format == D3DFMT_D24S8; }
+    // Water opacity and projected shadows use the red channel as alpha.
+    bool mask() const { return pixels.format == D3DFMT_A8; }
+    sg_pixel_format colorFormat() const { return mask() ? SG_PIXELFORMAT_R8 : SG_PIXELFORMAT_RGBA8; }
     void restorePixels();
     void ensureResident();
     void syncToCpu();

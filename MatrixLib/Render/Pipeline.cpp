@@ -109,12 +109,13 @@ Key keyFor(const DrawState& state, unsigned stride, sg_primitive_type type, sg_i
     Key key{};
     key.fvf = state.fvf;
     key.stride = stride;
-    key.color = f.color->host ? f.host.color : SG_PIXELFORMAT_RGBA8;
+    key.color = f.color->host ? f.host.color : f.color->colorFormat();
     key.samples = f.color->host ? f.host.samples : 1;
     key.type = type;
     key.indices = indices;
     key.culling = r[D3DRS_CULLMODE];
     key.writes = r[D3DRS_COLORWRITEENABLE] & 15;
+    if (f.color->mask()) key.writes = (key.writes >> 3) & 1;
     key.zFunc = r[D3DRS_ZENABLE] ? r[D3DRS_ZFUNC] : DWORD(D3DCMP_ALWAYS);
     key.zWrite = r[D3DRS_ZENABLE] && r[D3DRS_ZWRITEENABLE];
     key.blending = r[D3DRS_ALPHABLENDENABLE] && key.writes;
@@ -379,7 +380,7 @@ void modelUniforms(model_t& dst, const DrawState& state) {
     }
 }
 
-void materialUniforms(Command& cmd, const DrawState& state, Renderer& renderer) {
+void materialUniforms(Command& cmd, const DrawState& state, Renderer& renderer, const Image& target) {
     auto& r = state.render;
     auto& dst = cmd.material;
     unpack(dst.factor, r[D3DRS_TEXTUREFACTOR]);
@@ -406,6 +407,7 @@ void materialUniforms(Command& cmd, const DrawState& state, Renderer& renderer) 
     cmd.program = plan.program;
     if (cmd.program != Program::Combiner) {
         auto& compact = cmd.compact;
+        compact.channels[1] = target.mask();
         for (int i = 0; i < 4; ++i) {
             compact.tint[i] = ((i < 3 ? plan.rgb : plan.alpha) & Factor) ? dst.factor[i] : 1.0f;
             compact.fog[i] = dst.fogColor[i];
@@ -423,7 +425,12 @@ void materialUniforms(Command& cmd, const DrawState& state, Renderer& renderer) 
     const auto slots = plan.slots();
     for (unsigned i = 0; i < slots; ++i) {
         const auto& image = state.textures[i];
-        if (plan.samples(i, count) && image && image != frame().color && !image->host) {
+        if (plan.samples(i, count) && image && image.get() != &target && !image->host) {
+            if (image->mask()) {
+                if (i || cmd.program == Program::Combiner)
+                    throw std::logic_error("Unexpected shadow or shoreline mask stage");
+                cmd.compact.channels[0] = 1;
+            }
             image->ensureResident();
             cmd.textures[i] = image->gpu;
             cmd.bindings.views[i] = image->gpu->texture;
@@ -606,7 +613,7 @@ void enqueue(const DrawState& state, const Batch& draw) {
     try {
         cmd.viewport = state.viewport;
         modelUniforms(cmd.model, state);
-        materialUniforms(cmd, state, r);
+        materialUniforms(cmd, state, r, *frame().color);
         bindGeometry(cmd, state, draw, r);
         r.pending += uniformBytes(cmd.program);
     } catch (...) {
@@ -622,6 +629,7 @@ void clear(DWORD flags, DWORD color, float z, DWORD stencil) {
     if (flags & D3DCLEAR_TARGET) {
         float c[4];
         unpack(c, color);
+        if (frame().color->mask()) c[0] = c[3];
         r.action.colors[0].load_action = SG_LOADACTION_CLEAR;
         r.action.colors[0].clear_value = {c[0], c[1], c[2], c[3]};
     }
@@ -705,12 +713,12 @@ void uploadTarget(Image& image) {
 
     Command cmd{};
     modelUniforms(cmd.model, state);
-    materialUniforms(cmd, state, r);
+    materialUniforms(cmd, state, r, image);
     Key key{};
     key.fvf = state.fvf;
     key.program = cmd.program;
     key.stride = sizeof(Vertex);
-    key.color = SG_PIXELFORMAT_RGBA8;
+    key.color = image.colorFormat();
     key.depth = SG_PIXELFORMAT_NONE;
     key.samples = 1;
     key.type = SG_PRIMITIVETYPE_TRIANGLE_STRIP;

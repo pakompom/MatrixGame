@@ -180,12 +180,18 @@ void render() {
     CHECK(device.CreateTexture(8, 8, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8,
                                D3DPOOL_DEFAULT, &offscreen, nullptr) == S_OK);
     CHECK(device.UpdateTexture(image, offscreen) == E_FAIL);
+    CHECK(offscreen->LockRect(0, &lock, nullptr, 0) == E_FAIL);
+    offscreen->PreLoad();
+    CHECK(sg_query_image_pixelformat(offscreen->image()->gpu->image) == SG_PIXELFORMAT_R8);
+    Surface* surface;
+    CHECK(offscreen->GetSurfaceLevel(0, &surface) == S_OK);
+    CHECK(device.ColorFill(surface, nullptr, 0x7f000000) == S_OK);
+    surface->Release();
     offscreen->Release();
     CHECK(device.CreateTexture(8, 8, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
                                D3DPOOL_DEFAULT, &offscreen, nullptr) == S_OK);
     CHECK(device.UpdateTexture(image, offscreen) == S_OK);
     offscreen->PreLoad();
-    Surface* surface;
     CHECK(offscreen->GetSurfaceLevel(0, &surface) == S_OK);
     CHECK(device.ColorFill(surface, nullptr, 0xff00ff00) == S_OK);
     surface->Release();

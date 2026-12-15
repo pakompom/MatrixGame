@@ -5,8 +5,8 @@
 
 namespace Matrix::Render {
 namespace {
-// Offscreen passes use one color attachment. Readback encodes either
-// the alpha channel used for shadows or a full BGRA minimap/portrait.
+// Only minimaps and portraits need readback. Projected shadows are
+// generated and sampled on the GPU, including after device recreation.
 bool colorAttachment(D3DFORMAT format) {
     return format == D3DFMT_A8 || format == D3DFMT_X8R8G8B8 || format == D3DFMT_A8R8G8B8;
 }
@@ -53,19 +53,21 @@ void Image::ensureResident() {
     desc.height = int(pixels.height);
     desc.num_mipmaps = int(pixels.levels);
     desc.sample_count = 1;
-    desc.pixel_format = SG_PIXELFORMAT_RGBA8;
+    desc.pixel_format = colorFormat();
     Bytes converted;
     if (depth()) {
         desc.pixel_format = SG_PIXELFORMAT_DEPTH_STENCIL;
         desc.usage.depth_stencil_attachment = true;
     } else if (target()) {
         desc.usage.color_attachment = true;
-        desc.usage.copy_src = true;
+        desc.usage.copy_src = !mask();
     } else {
         restorePixels();
         const auto bc = pixels.blocks;
-        if (bc != SG_PIXELFORMAT_NONE && sg_query_pixelformat(bc).sample &&
-            !(pixels.width % 4) && !(pixels.height % 4)) {
+        if (mask()) {
+            desc.data = {pixels.bytes.data(), pixels.bytes.size()};
+        } else if (bc != SG_PIXELFORMAT_NONE && sg_query_pixelformat(bc).sample &&
+                   !(pixels.width % 4) && !(pixels.height % 4)) {
             desc.pixel_format = bc;
             desc.data = {pixels.bytes.data(), pixels.bytes.size()};
         } else {
@@ -104,7 +106,7 @@ void Image::ensureResident() {
 }
 
 void Image::syncToCpu() {
-    if (depth()) throw std::logic_error("Cannot read a depth image as color");
+    if (depth() || (target() && mask())) throw std::logic_error("Cannot read a GPU-only attachment as color");
     if (!target()) {
         // A CPU lock (or a surface copy) may change any mip level. Keep
         // these pixels authoritative from now on, including after a reset.
@@ -124,14 +126,10 @@ void Image::syncToCpu() {
             throw std::runtime_error("Matrix offscreen texture readback failed");
         auto* out = pixels.bytes.data();
         for (size_t i = 0; i < rgba.size(); i += 4) {
-            if (pixels.format == D3DFMT_A8) {
-                *out++ = rgba[i + 3];
-            } else {
-                *out++ = rgba[i + 2];
-                *out++ = rgba[i + 1];
-                *out++ = rgba[i];
-                *out++ = pixels.format == D3DFMT_X8R8G8B8 ? 255 : rgba[i + 3];
-            }
+            *out++ = rgba[i + 2];
+            *out++ = rgba[i + 1];
+            *out++ = rgba[i];
+            *out++ = pixels.format == D3DFMT_X8R8G8B8 ? 255 : rgba[i + 3];
         }
     } else {
         pixels.bytes.resize(pixels.offset(1));
@@ -140,7 +138,7 @@ void Image::syncToCpu() {
 }
 
 HRESULT Image::lock(UINT level, D3DLOCKED_RECT* lock, const RECT* area, DWORD flags) {
-    if (!lock || depth() || level >= pixels.levels || host) return E_FAIL;
+    if (!lock || depth() || (target() && mask()) || level >= pixels.levels || host) return E_FAIL;
     const int w = int(pixels.levelWidth(level)), h = int(pixels.levelHeight(level));
     const RECT rect = area ? *area : RECT{0,0,w,h};
     if (rect.left < 0 || rect.top < 0 || rect.right > w || rect.bottom > h ||

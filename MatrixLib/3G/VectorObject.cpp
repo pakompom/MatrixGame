@@ -1221,7 +1221,16 @@ CTextureManaged *CVectorObject::CalcShadowTextureWOMat(int cnt, CVectorObjectAni
         }
     }
     else {
-        if (D3D_OK != g_D3DD->CreateRenderTarget(texsize, texsize, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, TRUE,
+#ifdef MATRIX_HOSTED
+        // Keep the projected shadow as a GPU alpha mask. The hosted path
+        // samples it directly without reading a color surface back to RAM.
+        constexpr auto format = D3DFMT_A8;
+        constexpr auto lockable = FALSE;
+#else
+        constexpr auto format = D3DFMT_A8R8G8B8;
+        constexpr auto lockable = TRUE;
+#endif
+        if (D3D_OK != g_D3DD->CreateRenderTarget(texsize, texsize, format, D3DMULTISAMPLE_NONE, 0, lockable,
                                                  &newTarget, 0)) {
             ASSERT_DX(g_D3DD->SetViewport(&oldViewport));
             return NULL;
