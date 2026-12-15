@@ -6,7 +6,11 @@
 #pragma once
 
 #include "SoundDefinitions.hpp"
+#ifdef MATRIX_HOSTED
+#include "MatrixMath.hpp"
+#else
 #include "d3dx9math.h"
+#endif
 
 class CSound
 {

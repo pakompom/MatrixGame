@@ -4,7 +4,6 @@
 // Refer to the LICENSE file included
 
 #include <algorithm>
-#include <format>
 #include <stdexcept>
 
 #include "MatrixFlyer.hpp"
@@ -1681,7 +1680,7 @@ bool CMatrixFlyer::Damage(
     int idx = Weap2Index(weap);
     if (idx == -1)
     {
-        throw std::runtime_error(std::format("this should never happen: {}:{}", __FILE__, __LINE__));
+        throw std::runtime_error(std::string("Invalid battle state in ") + __func__);
     }
 
     if (m_HitPoint > g_Config.m_FlyerDamages[idx].mindamage)

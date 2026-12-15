@@ -405,7 +405,9 @@ public:
 
     CMatrixCamera m_Camera;
 
-    CDeviceState *m_DeviceState;
+#ifndef MATRIX_HOSTED
+    CDeviceState *m_DeviceState = nullptr;
+#endif
 
     SDifficulty m_Difficulty;
 
@@ -652,9 +654,11 @@ public:
     void StaticPrepare2(void* robots);
 
     void InitObjectsLights(void);  // must be called only after CreatePoolDefaultResources
-    void ReleasePoolDefaultResources(void);
     void CreatePoolDefaultResources(bool loading);  // false - restoring resources
+#ifndef MATRIX_HOSTED
+    void ReleasePoolDefaultResources(void);
     bool CheckLostDevice(void);                     // if true, device is lost
+#endif
 
     // zakker
     void ShowPortrets(void);

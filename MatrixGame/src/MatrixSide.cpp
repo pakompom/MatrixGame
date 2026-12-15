@@ -3,6 +3,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <utils.hpp>
 #include "MatrixSide.hpp"
 #include "MatrixMap.hpp"
 #include "MatrixRobot.hpp"
@@ -25,7 +26,6 @@
 
 #include <algorithm>
 #include <stdexcept>
-#include <format>
 #include <time.h>
 
 // robot->GetEnv()->m_Place -   место куда робот идет или где стоит.
@@ -340,7 +340,7 @@ void CMatrixSideUnit::GetResourceIncome(int &base_i, int &fa_i, ERes resource_ty
     }
     else
     {
-        throw std::runtime_error(std::format("this should never happen: {}:{}", __FILE__, __LINE__));
+        throw std::runtime_error(std::string("Invalid battle state in ") + __func__);
     }
 
     CMatrixMapStatic *ms = CMatrixMapStatic::GetFirstLogic();
@@ -444,7 +444,7 @@ void CMatrixSideUnit::LogicTakt(int ms) {
     }
 
     if (GetStatus() != SS_NONE) {
-        DWORD ctime = timeGetTime();
+        DWORD ctime = utils::milliseconds();
         DWORD v = (g_MatrixMap->GetStartTime() <= ctime) ? (ctime - g_MatrixMap->GetStartTime())
                                                          : (0xFFFFFFFF - g_MatrixMap->GetStartTime() + ctime);
         SetStatValue(STAT_TIME, v);
@@ -1177,7 +1177,7 @@ void CMatrixSideUnit::RobotStop(void *) {
     }
 }
 
-void __stdcall CMatrixSideUnit::PlayerAction(void *object) {
+void MATRIX_CALL CMatrixSideUnit::PlayerAction(void *object) {
     DTRACE();
     CIFaceElement *element = (CIFaceElement *)object;
 

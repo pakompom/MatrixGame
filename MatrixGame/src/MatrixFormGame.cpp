@@ -24,8 +24,12 @@
 
 #include <input.hpp>
 
+#ifndef MATRIX_HOSTED
 #include <time.h>
 #include <sys/timeb.h>
+#else
+#include "HostServices.hpp"
+#endif
 #include "stdio.h"
 
 #include <utils.hpp>
@@ -34,9 +38,11 @@
 
 #include <deque>
 #include <string>
+#ifndef MATRIX_HOSTED
 #include <chrono>
 #include <format>
 
+#endif
 namespace {
 
 using Input::isKeyPressed;
@@ -48,6 +54,7 @@ constexpr auto DOUBLEPRESS_TIME_DELTA = 200;
 
 void make_screenshot()
 {
+#ifndef MATRIX_HOSTED
     const std::wstring screenshots_dir{PathToOutputFiles(FOLDER_NAME_SCREENSHOTS)};
 
     static uint16_t index = 0;
@@ -177,6 +184,9 @@ void make_screenshot()
     bmout.SaveInPNG(filename.c_str());
 
     g_MatrixMap->m_DI.T((L"Screen shot has been saved: " + filename).c_str(), L"");
+#else
+    Matrix::Host::screenshot();
+#endif
 }
 
 CFormMatrixGame::CFormMatrixGame() : CForm() {
@@ -313,8 +323,10 @@ void CFormMatrixGame::Draw(void) {
     g_MatrixMap->Draw();
 
     ASSERT_DX(g_D3DD->EndScene());
+#ifndef MATRIX_HOSTED
     ASSERT_DX(g_D3DD->Present(NULL, NULL, NULL, NULL));
 
+#endif
 #ifdef _DEBUG
     RESETFLAG(g_Flags, GFLAG_RENDERINPROGRESS);
     RESETFLAG(g_Flags, GFLAG_EXTRAFREERES);
@@ -333,16 +345,22 @@ void CFormMatrixGame::Draw(void) {
 void CFormMatrixGame::Takt(int step) {
     DTRACE();
 
+#ifndef MATRIX_HOSTED
     if (g_MatrixMap->CheckLostDevice())
     {
         return;
     }
 
+#endif
     g_MatrixMap->Takt(step);
 
     CPoint mp = g_MatrixMap->m_Cursor.GetPos();
-
-    if (!g_MatrixMap->GetPlayerSide()->IsArcadeMode()) {
+#ifdef MATRIX_HOSTED
+    const bool scroll = Matrix::Host::edgeScroll();
+#else
+    const bool scroll = true;
+#endif
+    if (scroll && !g_MatrixMap->GetPlayerSide()->IsArcadeMode()) {
         if (mp.x >= 0 && mp.x < g_ScreenX && mp.y >= 0 && mp.y < g_ScreenY) {
             if (mp.x < MOUSE_BORDER)
                 g_MatrixMap->m_Camera.MoveLeft();
@@ -435,11 +453,6 @@ void CFormMatrixGame::MouseMove(int x, int y) {
 
     if (g_MatrixMap->IsMouseCam()) {
         g_MatrixMap->m_Camera.RotateByMouse(x - g_MatrixMap->m_Cursor.GetPosX(), y - g_MatrixMap->m_Cursor.GetPosY());
-
-        CPoint p = g_MatrixMap->m_Cursor.GetPos();
-        ClientToScreen(g_Wnd, (LPPOINT)&p);
-
-        // SetCursorPos(p.x, p.y);
 
         if (p_side->GetArcadedObject()) {
             int dx = x - g_MatrixMap->m_Cursor.GetPosX();
@@ -1686,6 +1699,7 @@ void CFormMatrixGame::SystemEvent(ESysEvent se) {
         Input::clear();
         g_MatrixMap->m_VKeyDown = 0;
     }
+#ifndef MATRIX_HOSTED
     DTRACE();
     if (se == SYSEV_DEACTIVATING) {
         if (FLAG(g_MatrixMap->m_Flags, MMFLAG_VIDEO_RESOURCES_READY)) {
@@ -1700,4 +1714,5 @@ void CFormMatrixGame::SystemEvent(ESysEvent se) {
             ClipCursor(&r);
         }
     }
+#endif
 }

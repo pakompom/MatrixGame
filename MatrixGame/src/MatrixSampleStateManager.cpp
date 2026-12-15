@@ -3,8 +3,12 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#ifndef MATRIX_HOSTED
 #include <windows.h>
 #include "d3d9types.h"
+#else
+#include "Draw.hpp"
+#endif
 #include "MatrixSampleStateManager.hpp"
 #include "MatrixGameDll.hpp"
 #include "3g.hpp"

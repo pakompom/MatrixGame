@@ -3,10 +3,13 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <bit>
 #include <new>
 #include <algorithm>
 
+#ifndef MATRIX_HOSTED
 #include <windows.h>
+#endif
 #include "MatrixMap.hpp"
 #include "MatrixMapStatic.hpp"
 #include "MatrixObject.hpp"
@@ -119,7 +122,6 @@ CMatrixMap::CMatrixMap()
 
     m_TargetMusicVolume = 1.0f;
     m_StoreCurrentMusicVolume = 1.0f;
-    m_DeviceState = NULL;
 
     // init dificulty
     m_Difficulty.k_damage_enemy_to_player = 1.0f;
@@ -202,10 +204,12 @@ void CMatrixMap::Clear(void) {
 
     m_Cursor.Clear();
 
+#ifndef MATRIX_HOSTED
     if (m_DeviceState != NULL) {
         HDelete(CDeviceState, m_DeviceState, g_MatrixHeap);
         m_DeviceState = NULL;
     }
+#endif
 }
 
 void CMatrixMap::IdsClear() {
@@ -1493,7 +1497,7 @@ void CMatrixMap::DrawLandscapeSurfaces([[maybe_unused]] bool all)
     DTRACE();
 
     for (int i = 0; i < 8; i++) {
-        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD)(&m_BiasTer))));
+        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(m_BiasTer)));
         ASSERT_DX(g_Sampler.SetState(i, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR));
         ASSERT_DX(g_Sampler.SetState(i, D3DSAMP_MINFILTER, D3DTEXF_LINEAR));
         ASSERT_DX(g_Sampler.SetState(i, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR));
@@ -1531,7 +1535,7 @@ void CMatrixMap::DrawLandscape(bool all) {
     CMatrixMapGroup::m_DPCalls = 0;
 #endif
 
-    ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD)(&m_BiasTer))));
+    ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(m_BiasTer)));
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR));
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT));
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR));
@@ -1625,7 +1629,7 @@ void CMatrixMap::DrawObjects(void) {
     // ASSERT_DX(g_D3DD->SetRenderState( D3DRS_AMBIENT, 0xFFFFFFFF));
 
     for (int i = 0; i < 8; i++) {
-        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD)(&m_BiasRobots))));
+        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(m_BiasRobots)));
         ASSERT_DX(g_Sampler.SetState(i, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR));
         ASSERT_DX(g_Sampler.SetState(i, D3DSAMP_MINFILTER, D3DTEXF_LINEAR));
         ASSERT_DX(g_Sampler.SetState(i, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR));
@@ -1664,7 +1668,7 @@ void CMatrixMap::DrawWater(void) {
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR));
 
     for (int i = 0; i < 4; i++) {
-        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD)(&m_BiasWater))));
+        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(m_BiasWater)));
 
         ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP));
         ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP));
@@ -2201,7 +2205,7 @@ void CMatrixMap::Draw(void) {
     }
 
     for (int i = 0; i < 4; i++) {
-        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD)(&(fBias)))));
+        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(fBias)));
     }
 
     CMatrixEffectLandscapeSpot::DrawAll();  // we should draw landscape spots immediately after draw landscape
@@ -2210,7 +2214,7 @@ void CMatrixMap::Draw(void) {
 
     fBias = 0.0f;
     for (int i = 0; i < 4; i++) {
-        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD)(&(fBias)))));
+        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(fBias)));
     }
 #ifndef RENDER_PROJ_SHADOWS_IN_STENCIL_PASS
     if (g_Config.m_ShowProjShadows) {
@@ -3257,6 +3261,7 @@ void ResetRequestHandler(void) {
 
 void HelpRequestHandler(void) {
     g_MatrixMap->LeaveDialogMode();
+#ifndef MATRIX_HOSTED
     std::wstring fn;
     if (CFile::FileExist(fn, L"Manual.exe")) {
         PROCESS_INFORMATION pi0;
@@ -3273,6 +3278,7 @@ void HelpRequestHandler(void) {
         CloseHandle(pi0.hProcess);
         CloseHandle(pi0.hThread);
     }
+#endif
 }
 
 void SurrenderRequestHandler(void) {

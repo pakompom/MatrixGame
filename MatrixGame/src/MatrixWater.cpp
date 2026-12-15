@@ -225,8 +225,10 @@ void CMatrixWater::Init() {
     m_WaterTex1 = (CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged, bp->ParGet(PAR_SOURCE_WATER_WATER).c_str());
     m_WaterTex2 = (CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged, bp->ParGet(PAR_SOURCE_WATER_MIRROR).c_str());
 
+#ifndef MATRIX_HOSTED
     m_WaterTex1->Tex()->SetPriority(0xFFFFFFFF);
     m_WaterTex2->Tex()->SetPriority(0xFFFFFFFF);
+#endif
 
     const int pole = (WATER_SIZE + 1) * (WATER_SIZE + 1);
     const int one_strip_idxs = (WATER_SIZE * 2 + 2);

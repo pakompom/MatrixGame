@@ -425,7 +425,9 @@ void CMatrixConfig::ReadParams(void) {
         m_GammaB.gamma = (float)g->ParGet(L"B").GetStrPar(2, L",").GetDouble();
     }
 
+#ifndef MATRIX_HOSTED
     ApplyGammaRamp();
+#endif
 
     if (cfg_par->BlockCount(CFG_ASSIGNKEY) != 0) {
         CBlockPar *ak = cfg_par->BlockGet(CFG_ASSIGNKEY);
@@ -1068,6 +1070,7 @@ void CMatrixConfig::ReadParams(void) {
     }
 }
 
+#ifndef MATRIX_HOSTED
 static void GenRamp(WORD *out, SGammaVals &vals) {
     const float brk = 1;
     const float cok = 1;
@@ -1105,4 +1108,5 @@ void CMatrixConfig::ApplyGammaRamp(void) {
     // g_D3DD->SetGammaRamp(1, D3DSGR_CALIBRATE, &newramp);
 }
 
+#endif
 CMatrixConfig g_Config;

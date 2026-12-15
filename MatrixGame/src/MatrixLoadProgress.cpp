@@ -35,7 +35,7 @@ void CLoadProgress::SetCurLP(int lp) {
     };
     m_CurLoadProcess = lp;
 
-#ifdef _DEBUG
+#if defined(_DEBUG) && !defined(MATRIX_HOSTED)
     OutputDebugStringW(utils::format(L"\n%ls", lp_props[lp].description).c_str());
 #endif
 }
@@ -47,7 +47,7 @@ void CLoadProgress::SetCurLPPos(int i) {
         if (g_RangersInterface)
             g_RangersInterface->m_ProgressBar(float(ac) / LPACCURACY);
 
-#ifdef _DEBUG
+#if defined(_DEBUG) && !defined(MATRIX_HOSTED)
         OutputDebugStringW(utils::format(L"\n%d", ac).c_str());
 #endif
 

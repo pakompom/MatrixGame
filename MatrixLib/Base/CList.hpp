@@ -70,7 +70,7 @@ public:
 
     //-------------------------------------------------------//
 
-    inline T *ListSub(T *item) throw() { return static_cast<T *>(this->sub(item)); }
+    inline T *ListSub(T *item) throw() { return static_cast<T *>(this->Sub(item)); }
 
     //-------------------------------------------------------//
 
@@ -78,7 +78,7 @@ public:
 
     //-------------------------------------------------------//
 
-    inline T *ListInsert(T *head, T *to_item) throw() { return static_cast<T *>(this->Insert(item, to_item)); }
+    inline T *ListInsert(T *head, T *to_item) throw() { return static_cast<T *>(this->Insert(head, to_item)); }
 
     //-------------------------------------------------------//
 
@@ -99,7 +99,7 @@ public:
 
             head = item;
         }
-        while (head != NULL);
+        while (head != nullptr);
     }
 };
 

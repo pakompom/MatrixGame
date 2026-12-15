@@ -29,7 +29,7 @@ struct SVisGroup {
     int x, y;  // group coord
     DWORD id;
 
-    LPDWORD invisible[(MAP_GROUP_SIZE + 1) * (MAP_GROUP_SIZE + 1)];
+    DWORD* invisible[(MAP_GROUP_SIZE + 1) * (MAP_GROUP_SIZE + 1)];
     int invisibleCount;
 
     D3DXVECTOR3 sourcePoints[(MAP_GROUP_SIZE + 1) * 4];

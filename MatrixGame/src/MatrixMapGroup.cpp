@@ -826,9 +826,8 @@ bool CMatrixMapGroup::Pick(const D3DXVECTOR3 &pos, const D3DXVECTOR3 &_dir, floa
         m_VertsTrace =
                 (D3DXVECTOR3 *)HAlloc(sizeof(D3DXVECTOR3) * (MAP_GROUP_SIZE + 1) * (MAP_GROUP_SIZE + 1), g_MatrixHeap);
         m_IdxsTrace = (int *)HAlloc(sizeof(int) * MAP_GROUP_SIZE * MAP_GROUP_SIZE * 2 * 3, g_MatrixHeap);
-        int sz = sizeof(int) * (MAP_GROUP_SIZE + 1) * (MAP_GROUP_SIZE + 1);
-        int *set = (int *)_alloca(sz);
-        memset(set, -1, sz);
+        int set[(MAP_GROUP_SIZE + 1) * (MAP_GROUP_SIZE + 1)];
+        std::fill(std::begin(set), std::end(set), -1);
 
         int x = m_PosX;
         int y = m_PosY;
@@ -896,15 +895,11 @@ bool CMatrixMapGroup::Pick(const D3DXVECTOR3 &pos, const D3DXVECTOR3 &_dir, floa
         m_VertsTraceCnt = cv;
     }
 
-    BYTE *vflags = (BYTE *)_alloca(m_VertsTraceCnt);
+    BYTE vflags[(MAP_GROUP_SIZE + 1) * (MAP_GROUP_SIZE + 1)];
 
     D3DXVECTOR3 *cv;
 
-    D3DXVECTOR3 adir;
-
-    *(((DWORD *)&adir) + 0) = *(((DWORD *)&_dir) + 0) & 0x7FFFFFFF;  // adir.x = abs(pd._dir.x);
-    *(((DWORD *)&adir) + 1) = *(((DWORD *)&_dir) + 1) & 0x7FFFFFFF;  // adir.y = abs(pd._dir.y);
-    *(((DWORD *)&adir) + 2) = *(((DWORD *)&_dir) + 2) & 0x7FFFFFFF;  // adir.z = abs(pd._dir.z);
+    const D3DXVECTOR3 adir{std::abs(_dir.x), std::abs(_dir.y), std::abs(_dir.z)};
 
     if (adir.x >= adir.y) {
         if (adir.x >= adir.z) {

@@ -100,7 +100,7 @@ static void hTestSpdTrace(
     MatrixRandom::seed(1);
     D3DXVECTOR3 pos1, pos2;
 
-    DWORD time1 = timeGetTime();
+    DWORD time1 = utils::milliseconds();
 
     for (int i = 0; i < 100000; ++i) {
         pos1.x = FRND(g_MatrixMap->m_Size.x * GLOBAL_SCALE);
@@ -115,7 +115,7 @@ static void hTestSpdTrace(
 
         g_MatrixMap->Trace(NULL, pos1, pos2, TRACE_LANDSCAPE, NULL);
     }
-    DWORD time2 = timeGetTime();
+    DWORD time2 = utils::milliseconds();
 
     g_MatrixMap->m_DI.T(L"Trace time (ms)", utils::format(L"%u", time2 - time1).c_str(), 5000);
 }

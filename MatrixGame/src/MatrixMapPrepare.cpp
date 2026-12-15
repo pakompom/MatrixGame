@@ -3,6 +3,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <utils.hpp>
 #include "MatrixMap.hpp"
 #include "MatrixLoadProgress.hpp"
 #include "Common.hpp"
@@ -16,6 +17,7 @@
 #include "ShadowStencil.hpp"
 #include "Interface/CConstructor.h"
 
+#include <memory>
 #include <new>
 #include <algorithm>
 #include <vector>
@@ -136,11 +138,8 @@ static int BuildTexUnions(CStorage &stor, int lp1, int lp2) {
     CBitmap bmp;
     bmp.CreateRGB((TEX_BOTTOM_SIZE * g_MatrixMap->m_TexUnionDim), (TEX_BOTTOM_SIZE * g_MatrixMap->m_TexUnionDim));
 
-    CBitmap **srcb = (CBitmap **)_alloca(sizeof(CBitmap *) * g_MatrixMap->IdsGetCount());
-    memset(srcb, 0, sizeof(CBitmap *) * g_MatrixMap->IdsGetCount());
-
-    CBitmap **inmapb = (CBitmap **)_alloca(sizeof(CBitmap *) * bmpc->GetArraysCount());
-    memset(inmapb, 0, sizeof(CBitmap *) * bmpc->GetArraysCount());
+    std::vector<std::unique_ptr<CBitmap>> srcb(g_MatrixMap->IdsGetCount());
+    std::vector<std::unique_ptr<CBitmap>> inmapb(bmpc->GetArraysCount());
 
     int lpc = cnt * g_MatrixMap->m_TexUnionSize;
     float deltalp = float(lp2 - lp1) / float(lpc);
@@ -165,9 +164,11 @@ static int BuildTexUnions(CStorage &stor, int lp1, int lp2) {
                 int bc = botc->GetArrayLength(un[k]);
                 int *bot = botc->GetFirst<int>(un[k]);  // get bottom texture info
 
-                if (srcb[*bot] == NULL) {
+                if (bc <= 0 || !(bc & 1) || *bot < 0 || *bot >= static_cast<int>(srcb.size()))
+                    throw std::runtime_error("Invalid terrain texture");
+                if (!srcb[*bot]) {
                     // source bitmap not yet loaded
-                    srcb[*bot] = HNew(g_CacheHeap) CBitmap();
+                    srcb[*bot] = std::make_unique<CBitmap>();
                     srcb[*bot]->LoadFromPNG(g_MatrixMap->IdsGet(*bot).c_str());
                 }
                 bmp.Copy(CPoint(xx, yy), CPoint(TEX_BOTTOM_SIZE, TEX_BOTTOM_SIZE), *srcb[*bot], CPoint(0, 0));
@@ -178,9 +179,11 @@ static int BuildTexUnions(CStorage &stor, int lp1, int lp2) {
                     int ibm = *bot++;
                     bc -= 2;
 
-                    if (inmapb[ibm] == NULL) {
+                    if (ibm < 0 || ibm >= static_cast<int>(inmapb.size()) || ids >= static_cast<int>(srcb.size()))
+                        throw std::runtime_error("Invalid terrain mask");
+                    if (!inmapb[ibm]) {
                         // source bitmap not yet loaded
-                        inmapb[ibm] = HNew(g_CacheHeap) CBitmap();
+                        inmapb[ibm] = std::make_unique<CBitmap>();
                         inmapb[ibm]->LoadFromPNG(bmpc->GetFirst<BYTE>(ibm), bmpc->GetArrayLength(ibm));
                     }
 
@@ -188,7 +191,7 @@ static int BuildTexUnions(CStorage &stor, int lp1, int lp2) {
                         // load source and mix with mask
                         if (srcb[ids] == NULL) {
                             // source bitmap not yet loaded
-                            srcb[ids] = HNew(g_CacheHeap) CBitmap();
+                            srcb[ids] = std::make_unique<CBitmap>();
                             srcb[ids]->LoadFromPNG(g_MatrixMap->IdsGet(ids).c_str());
                         }
 
@@ -274,17 +277,6 @@ static int BuildTexUnions(CStorage &stor, int lp1, int lp2) {
 
         // bmp.SaveInPNG((std::wstring(L"bla_") + i + L".png").c_str());
         CBottomTextureUnion::Get(i).MakeFromBitmap(bmp);
-    }
-
-    for (int i = 0; i < g_MatrixMap->IdsGetCount(); ++i) {
-        if (srcb[i]) {
-            HDelete(CBitmap, srcb[i], g_CacheHeap);
-        }
-    }
-    for (DWORD i = 0; i < bmpc->GetArraysCount(); ++i) {
-        if (inmapb[i]) {
-            HDelete(CBitmap, inmapb[i], g_CacheHeap);
-        }
     }
 
     return 0;
@@ -502,7 +494,7 @@ int CMatrixMap::ReloadDynamics(CStorage &stor, CMatrixMap::EReloadStep step, voi
         float *he = c3 ? c3->GetFirst<float>(0) : NULL;
         float *zf = c3_ ? c3_->GetFirst<float>(0) : NULL;
         float *scale = c4->GetFirst<float>(0);
-        int *type = c6->GetFirst<INT32>(0);
+        int *type = c6->GetFirst<int>(0);
 
         n = c0->GetArrayLength(0);
         for (int i = 0; i < n; ++i) {
@@ -617,7 +609,7 @@ int CMatrixMap::ReloadDynamics(CStorage &stor, CMatrixMap::EReloadStep step, voi
         BYTE *side = c2->GetFirst<BYTE>(0);
         BYTE *kind = c3->GetFirst<BYTE>(0);
         BYTE *shadow = c4->GetFirst<BYTE>(0);
-        int *shadowsz = c5->GetFirst<INT32>(0);
+        int *shadowsz = c5->GetFirst<int>(0);
         BYTE *ang = c6->GetFirst<BYTE>(0);
 
         int n = c0->GetArrayLength(0);
@@ -681,8 +673,8 @@ int CMatrixMap::ReloadDynamics(CStorage &stor, CMatrixMap::EReloadStep step, voi
             float *yf = c1->GetFirst<float>(0);
             BYTE *side = c2->GetFirst<BYTE>(0);
             BYTE *shadow = c3->GetFirst<BYTE>(0);
-            int *shadowsz = c4->GetFirst<INT32>(0);
-            int *grp = c5->GetFirst<INT32>(0);
+            int *shadowsz = c4->GetFirst<int>(0);
+            int *grp = c5->GetFirst<int>(0);
 
             n = c0->GetArrayLength(0);
 
@@ -749,9 +741,9 @@ int CMatrixMap::ReloadDynamics(CStorage &stor, CMatrixMap::EReloadStep step, voi
         BYTE *side = c2->GetFirst<BYTE>(0);
         BYTE *kind = c3->GetFirst<BYTE>(0);
         BYTE *shadow = c4->GetFirst<BYTE>(0);
-        int *shadowsz = c5->GetFirst<INT32>(0);
+        int *shadowsz = c5->GetFirst<int>(0);
         float *ang = c6->GetFirst<float>(0);
-        int *pr = c7 ? c7->GetFirst<INT32>(0) : NULL;
+        int *pr = c7 ? c7->GetFirst<int>(0) : NULL;
         float *addh = c8 ? c8->GetFirst<float>(0) : NULL;
 
         int n = c0->GetArrayLength(0);
@@ -1557,7 +1549,7 @@ int CMatrixMap::PrepareMap(CStorage &stor, const std::wstring &mapname) {
     StaticPrepare(allobj);
     m_Cursor.SetPos(100, 100);
 
-    m_StartTime = timeGetTime();
+    m_StartTime = utils::milliseconds();
     for (int i = 0; i < m_SideCnt; ++i) {
         // m_Side[i].SetStatus(SS_NONE);
         m_Side[i].ClearStatistics();
@@ -1752,7 +1744,7 @@ void CMatrixMap::Restart(void) {
 
     // CMatrixEffectPointLight::ClearAll();
 
-    m_StartTime = timeGetTime();
+    m_StartTime = utils::milliseconds();
     for (int i = 0; i < m_SideCnt; ++i) {
         m_Side[i].SetStatus(SS_NONE);
         m_Side[i].ClearStatistics();
@@ -1927,14 +1919,17 @@ void CMatrixMap::CreatePoolDefaultResources(bool loading) {
             ms = ms->GetNextLogic();
         }
     }
+#ifndef MATRIX_HOSTED
     else {
         m_Minimap.RestoreTexture();
         m_DI.OnResetDevice();
         CBaseTexture::OnResetDevice();
     }
 
+#endif
     SETFLAG(m_Flags, MMFLAG_VIDEO_RESOURCES_READY);
 
+#ifndef MATRIX_HOSTED
     g_Config.ApplyGammaRamp();
 
     if (m_DeviceState) {
@@ -1942,8 +1937,10 @@ void CMatrixMap::CreatePoolDefaultResources(bool loading) {
         HDelete(CDeviceState, m_DeviceState, g_MatrixHeap);
         m_DeviceState = NULL;
     }
+#endif
 }
 
+#ifndef MATRIX_HOSTED
 void CMatrixMap::ReleasePoolDefaultResources(void) {
     DTRACE();
 
@@ -2027,3 +2024,4 @@ bool CMatrixMap::CheckLostDevice(void) {
 
     return false;
 }
+#endif

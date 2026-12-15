@@ -6,6 +6,9 @@
 #include "MatrixTransition.hpp"
 #include "MatrixMap.hpp"
 #include "MatrixSampleStateManager.hpp"
+#ifdef MATRIX_HOSTED
+#include "HostServices.hpp"
+#endif
 
 void CTransition::Clear(void) {
     DTRACE();
@@ -13,7 +16,8 @@ void CTransition::Clear(void) {
     if (m_Tex) {
         g_Cache->Destroy(m_Tex);
         m_Tex = NULL;
-
+    }
+    if (m_Geom) {
         HFree(m_Geom, g_MatrixHeap);
         m_Geom = NULL;
         m_GeomCnt = 0;
@@ -23,14 +27,17 @@ void CTransition::Clear(void) {
 void CTransition::BuildTexture(void) {
     DTRACE();
 
-    HDC hdc = GetDC(g_Wnd);
-
+#ifndef MATRIX_HOSTED
     RECT r;
     GetClientRect(g_Wnd, &r);
 
     m_ScreenX = r.right - r.left;
     m_ScreenY = r.bottom - r.top;
 
+#else
+    m_ScreenX = g_ScreenX;
+    m_ScreenY = g_ScreenY;
+#endif
     CBlockPar *tra = g_MatrixData->BlockGetNE(L"Transitions");
     if (tra == NULL)
         return;
@@ -44,7 +51,16 @@ void CTransition::BuildTexture(void) {
     if (m_GeomCnt == 0)
         return;
 
+#ifdef MATRIX_HOSTED
+    CBitmap bm;
+    bm.CreateRGBA(m_ScreenX, m_ScreenY);
+    if (!Matrix::Host::copyScreenPixels(bm.Data(), m_ScreenX, m_ScreenY, bm.Pitch())) {
+        m_GeomCnt = 0;
+        return;
+    }
+#else
     WinBitmap bm;
+#endif
     CBitmap bmout;
     bmout.CreateRGB(DetermineGreaterPowerOfTwo(m_ScreenX), DetermineGreaterPowerOfTwo(m_ScreenY));
     bmout.Fill(CPoint(0, 0), bmout.Size(), 0);
@@ -95,6 +111,8 @@ void CTransition::BuildTexture(void) {
         m_Geom[i].dir *= (float)tra->ParGetName(i).GetStrPar(1, L",").GetDouble();
     }
 
+#ifndef MATRIX_HOSTED
+    HDC hdc = GetDC(g_Wnd);
     bm.SetHandle(CreateCompatibleBitmap(hdc, r.right, r.bottom));
     bm.SetDC(CreateCompatibleDC(hdc));
     if (SelectObject(bm.GetDC(), bm.GetHandle()) == 0) {
@@ -106,6 +124,7 @@ void CTransition::BuildTexture(void) {
     ReleaseDC(g_Wnd, hdc);
 
     bm.Save(true);
+#endif
 
     bmout.Copy(CPoint(0, 0), bm.Size(), bm, CPoint(0, 0));
 
@@ -170,6 +189,8 @@ void CTransition::Render(void) {
 }
 
 void CTransition::RenderToPrimaryScreen(void) {
+    if (!m_Tex) return;
+#ifndef MATRIX_HOSTED
     if (m_ScreenX != g_ScreenX || m_ScreenY != g_ScreenY) {
         float kx = float(double(g_ScreenX) / double(m_ScreenX));
         float ky = float(double(g_ScreenY) / double(m_ScreenY));
@@ -186,6 +207,7 @@ void CTransition::RenderToPrimaryScreen(void) {
     Render();
     g_D3DD->EndScene();
     g_D3DD->Present(NULL, NULL, NULL, NULL);
+#endif
 
     SETFLAG(g_MatrixMap->m_Flags, MMFLAG_TRANSITION);
 }

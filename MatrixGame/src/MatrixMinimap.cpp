@@ -881,6 +881,7 @@ void CMinimap::Draw(void) {
     ASSERT_DX(g_D3DD->SetViewport(&wp));
 }
 
+#ifndef MATRIX_HOSTED
 bool CMinimap::LoadMinimapFromCache(const std::wstring& filename, LPDIRECT3DTEXTURE9 texture)
 {
     std::error_code ec;
@@ -998,11 +999,20 @@ bool CMinimap::StoreMinimapToCache(const std::wstring& filename, LPDIRECT3DTEXTU
     return true;
 }
 
+#endif
 void CMinimap::RenderBackground(const std::wstring &name, DWORD uniq)
 {
     DTRACE();
 
-    std::wstring mmname = std::format(L"{}\\{}.{:X}", PathToOutputFiles(FOLDER_NAME_CACHE), name, uniq);
+#ifndef MATRIX_HOSTED
+    std::wstring mmname = PathToOutputFiles(FOLDER_NAME_CACHE) + L"\\" + name +
+                          utils::format(L".%X", static_cast<unsigned>(uniq));
+#else
+    // Keep the generated minimap on the GPU. Reading the render target back
+    // during loading would stall the host and require a writable cache.
+    (void)name;
+    (void)uniq;
+#endif
 
     LPDIRECT3DTEXTURE9 newTexture;
 
@@ -1011,11 +1021,13 @@ void CMinimap::RenderBackground(const std::wstring &name, DWORD uniq)
         return;
     }
 
+#ifndef MATRIX_HOSTED
     if (LoadMinimapFromCache(mmname, newTexture))
     {
         return;
     }
 
+#endif
     SETFLAG(g_MatrixMap->m_Flags, MMFLAG_DISABLE_DRAW_OBJECT_LIGHTS);
 
     IDirect3DSurface9 *newTarget;
@@ -1236,7 +1248,9 @@ void CMinimap::RenderBackground(const std::wstring &name, DWORD uniq)
 
     RESETFLAG(g_MatrixMap->m_Flags, MMFLAG_DISABLE_DRAW_OBJECT_LIGHTS);
 
+#ifndef MATRIX_HOSTED
     StoreMinimapToCache(mmname, newTexture);
+#endif
 }
 
 void CMinimap::RenderObjectToBackground(CMatrixMapStatic *s) {
@@ -1352,19 +1366,19 @@ void CMinimap::RenderObjectToBackground(CMatrixMapStatic *s) {
 // if (m_KeyDown && m_KeyScan == KEY_PGDN) {m_KeyDown = false; m_Minimap.SetOutParams(m_Minimap.GetScale() * 0.8f);}
 // if (m_KeyDown && m_KeyScan == KEY_PGUP) {m_KeyDown = false; m_Minimap.SetOutParams(m_Minimap.GetScale() * 1.25f);}
 
-void __stdcall CMinimap::ButtonZoomIn(void*)
+void MATRIX_CALL CMinimap::ButtonZoomIn(void*)
 {
     SetOutParams(GetScale() * 1.8f);
     CSound::Play(S_MAP_PLUS, SL_ALL);
 }
 
-void __stdcall CMinimap::ButtonZoomOut(void*)
+void MATRIX_CALL CMinimap::ButtonZoomOut(void*)
 {
     SetOutParams(GetScale() * 0.5f);
     CSound::Play(S_MAP_MINUS, SL_ALL);
 }
 
-void __stdcall CMinimap::ButtonClick(void*)
+void MATRIX_CALL CMinimap::ButtonClick(void*)
 {
     D3DXVECTOR2 tgt;
     if (CalcMinimap2World(tgt)) {
@@ -1388,7 +1402,7 @@ bool CMinimap::CalcMinimap2World(D3DXVECTOR2 &tgt)
     return false;
 }
 
-void __stdcall CMinimap::ShowPlayerBots(void*)
+void MATRIX_CALL CMinimap::ShowPlayerBots(void*)
 {
     CMatrixMapStatic *objects = CMatrixMapStatic::GetFirstLogic();
     while (objects) {

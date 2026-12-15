@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <MatrixPlatform/Export.hpp>
 #include "MatrixInstantDraw.hpp"
 
 #define MINIMAP_MAX_SCALE (3.0f)
@@ -188,12 +189,14 @@ public:
 
     float GetCurrentScale() { return m_TgtScale; }
 
-    void __stdcall ButtonZoomIn(void *object);
-    void __stdcall ButtonZoomOut(void *object);
-    void __stdcall ButtonClick(void *object);
-    void __stdcall ShowPlayerBots(void *object);
+    void MATRIX_CALL ButtonZoomIn(void *object);
+    void MATRIX_CALL ButtonZoomOut(void *object);
+    void MATRIX_CALL ButtonClick(void *object);
+    void MATRIX_CALL ShowPlayerBots(void *object);
 
 private:
+#ifndef MATRIX_HOSTED
     bool LoadMinimapFromCache(const std::wstring& filename, LPDIRECT3DTEXTURE9 texture);
     bool StoreMinimapToCache(const std::wstring& filename, LPDIRECT3DTEXTURE9 texture);
+#endif
 };

@@ -1330,7 +1330,16 @@ int CMatrixMapLogic::FindLocalPath(int nsh, int size, int mx, int my,  // Нач
 
     CRect re = m_RN.m_Zone[zonepath[zoneskipcnt]].m_Rect;
     for (i = 0; i < zoneskipcnt; i++) {
-        UnionRect((LPRECT)&re, (LPRECT)&re, (LPRECT)&(m_RN.m_Zone[zonepath[i]].m_Rect));
+        const CRect& area = m_RN.m_Zone[zonepath[i]].m_Rect;
+        if (area.IsEmpty()) continue;
+        if (re.IsEmpty()) {
+            re = area;
+            continue;
+        }
+        re.left = std::min(re.left, area.left);
+        re.top = std::min(re.top, area.top);
+        re.right = std::max(re.right, area.right);
+        re.bottom = std::max(re.bottom, area.bottom);
     }
     re.left = std::min(mx, re.left);
     re.top = std::min(my, re.top);
@@ -3082,11 +3091,8 @@ void CMatrixMapLogic::Takt(int step) {
         }
         ASSERT(cnt < 1000);
 
-        int sz = cnt;
-        bool *sides = (bool *)_alloca(sz);
-        bool *sides2 = (bool *)_alloca(sz);
-        memset(sides, 0, sz);
-        memset(sides2, 0, sz);
+        std::vector<byte> sides(std::max(cnt, 1));
+        std::vector<byte> sides2(sides.size());
         sides[0] = true;
 
         int scnt = 0;
@@ -3101,7 +3107,7 @@ void CMatrixMapLogic::Takt(int step) {
         CMatrixMapStatic *ms = CMatrixMapStatic::GetFirstLogic();
         for (; ms; ms = ms->GetNextLogic()) {
             int side = ms->GetSide();
-            if (sides[side])
+            if (side < 0 || side >= cnt || sides[side])
                 continue;
             if (ms->IsLiveRobot() || (ms->IsBase() && ms->IsLiveBuilding())) {
                 sides[side] = true;

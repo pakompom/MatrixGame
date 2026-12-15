@@ -10,6 +10,7 @@
 #define CURSOR_Z 0.0f
 
 void CMatrixCursor::SetVisible(bool flag) {
+#ifndef MATRIX_HOSTED
     if (!g_Config.m_SoftwareCursor) {
         if (FLAG(m_CursorFlags, CURSOR_VISIBLE) && !flag) {
             while (ShowCursor(false) >= 0)
@@ -39,6 +40,7 @@ void CMatrixCursor::SetVisible(bool flag) {
             ShowCursor(true);
         }
     }
+#endif
     INITFLAG(m_CursorFlags, CURSOR_VISIBLE, flag);
 }
 
@@ -89,6 +91,9 @@ void CMatrixCursor::Select(const std::wstring& name) {
     }
     DCP();
 
+    if (idx == g_Config.m_CursorsCnt || m_CursorSize <= 0 || m_FramesCnt < 1 ||
+        (m_FramesCnt > 1 && m_CursorTimePeriod <= 0))
+        throw std::runtime_error("Invalid cursor definition");
     if (g_Config.m_SoftwareCursor) {
         m_CursorTexture = (CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged, n.c_str());
         m_CursorTexture->MipmapOff();
@@ -97,11 +102,14 @@ void CMatrixCursor::Select(const std::wstring& name) {
         m_TexSizeXInversed = 1.0f / float(m_CursorTexture->GetSizeX());
         m_TexSizeYInversed = 1.0f / float(m_CursorTexture->GetSizeY());
 
+#ifndef MATRIX_HOSTED
         while (ShowCursor(false) >= 0)
             ;
         g_D3DD->ShowCursor(false);
+#endif
         CalcUV();
     }
+#ifndef MATRIX_HOSTED
     else {
         WinBitmap frame;
         frame.CreateRGBA(m_CursorSize, m_CursorSize);
@@ -153,6 +161,7 @@ void CMatrixCursor::Select(const std::wstring& name) {
                 ;
         DCP();
     }
+#endif
 }
 
 void CMatrixCursor::CalcUV(void) {
@@ -199,24 +208,27 @@ void CMatrixCursor::Takt(int ms) {
         }
     }
     if (oldframe != m_Frame && FLAG(m_CursorFlags, CURSOR_VISIBLE)) {
+#ifndef MATRIX_HOSTED
         if (!g_Config.m_SoftwareCursor) {
             // switch hardware icon
             SetCursor(m_CursorIcons[m_Frame]);
+            return;
         }
-        else {
-            CalcUV();
-        }
+#endif
+        CalcUV();
     }
 }
 
 void CMatrixCursor::Clear(void) {
+#ifndef MATRIX_HOSTED
     SetCursor(m_OldCursor);
-
+#endif
     if (m_CursorTexture) {
         m_CursorTexture->Unload();
         m_CursorTexture = NULL;
     }
 
+#ifndef MATRIX_HOSTED
     if (m_CursorIcons) {
         for (int i = 0; i < m_FramesCnt; ++i) {
             DestroyIcon(m_CursorIcons[i]);
@@ -224,6 +236,7 @@ void CMatrixCursor::Clear(void) {
         HFree(m_CursorIcons, g_MatrixHeap);
         m_CursorIcons = NULL;
     }
+#endif
 }
 
 void CMatrixCursor::Draw(void) const

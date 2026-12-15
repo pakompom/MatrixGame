@@ -632,7 +632,9 @@ public:
     void ReadParams(void);
     void ApplySettings(SRobotsSettings *set);
 
+#ifndef MATRIX_HOSTED
     void ApplyGammaRamp(void);
+#endif
 
     CMatrixConfig(void) : CMain() {
         m_Labels = NULL;

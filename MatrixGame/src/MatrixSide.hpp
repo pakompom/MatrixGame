@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <MatrixPlatform/Export.hpp>
 #include "VectorObject.hpp"
 #include "Effects/MatrixEffect.hpp"
 #include "Logic/MatrixRoadNetwork.hpp"
@@ -531,7 +532,7 @@ public:
     void RemoveFromSelection(CMatrixMapStatic *o);
     bool FindObjectInSelection(CMatrixMapStatic *o);
     void ResetSystemSelection();
-    void __stdcall PlayerAction(void *object);
+    void MATRIX_CALL PlayerAction(void *object);
 
     void RobotStop(void *pObject);
     void Select(ESelType type, CMatrixMapStatic *object);

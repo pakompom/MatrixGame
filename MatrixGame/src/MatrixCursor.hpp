@@ -9,31 +9,30 @@
 #define CURSOR_REVERSEANIM 2
 
 class CMatrixCursor : public CMain {
-    DWORD m_CursorFlags;
-    CPoint m_Pos;
-    CPoint m_HotSpot;
+    DWORD m_CursorFlags = 0;
+    CPoint m_Pos{0, 0};
+    CPoint m_HotSpot{0, 0};
     std::wstring m_CurCursor;
-    CTextureManaged *m_CursorTexture;
-    int m_CursorSize;
-    HICON *m_CursorIcons;
-    HCURSOR m_OldCursor;
-    int m_FramesCnt;
-    int m_FrameInc;
-    int m_Frame;
-    int m_NextCursorTime;
-    int m_CursorTimePeriod;
-    int m_CursorInTexLine;
-    float m_TexSizeXInversed, m_TexSizeYInversed;
-    float m_u0, m_v0, m_u1, m_v1;
+    CTextureManaged *m_CursorTexture = nullptr;
+    int m_CursorSize = 0;
+#ifndef MATRIX_HOSTED
+    HICON *m_CursorIcons = nullptr;
+    HCURSOR m_OldCursor = SetCursor(nullptr);
+#endif
+    int m_FramesCnt = 0;
+    int m_FrameInc = 0;
+    int m_Frame = 0;
+    int m_NextCursorTime = 0;
+    int m_CursorTimePeriod = 0;
+    int m_CursorInTexLine = 0;
+    float m_TexSizeXInversed = 0, m_TexSizeYInversed = 0;
+    float m_u0 = 0, m_v0 = 0, m_u1 = 0, m_v1 = 0;
     void CalcUV(void);
 
-    int m_Time;
+    int m_Time = 0;
 
 public:
-    CMatrixCursor(void) {
-        memset(this, 0, sizeof(CMatrixCursor));
-        m_OldCursor = SetCursor(NULL);
-    }
+    CMatrixCursor() = default;
     ~CMatrixCursor(void) { Clear(); }
 
     void Draw(void) const;
