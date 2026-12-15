@@ -4,12 +4,15 @@
 #include <chrono>
 #include <cstdint>
 #include <filesystem>
-#include <format>
 #include <fstream>
+#include <iomanip>
+#include <locale>
 #include <memory>
 #include <mutex>
 #include <ostream>
 #include <source_location>
+#include <sstream>
+#include <string>
 #include <string_view>
 #include <utility>
 
@@ -38,13 +41,20 @@ class stupid {
             const auto day = std::chrono::floor<std::chrono::days>(now);
             const std::chrono::year_month_day date(day);
             const std::chrono::hh_mm_ss time(now - day);
-            const auto line = std::format("{:04}-{:02}-{:02} {:02}:{:02}:{:02}.{:03}Z |{:05}|{}| {} | {}:{}\n",
-                int(date.year()), unsigned(date.month()), unsigned(date.day()),
-                time.hours().count(), time.minutes().count(), time.seconds().count(), time.subseconds().count(),
-                tick, label(value), text, caller.file_name(), caller.line());
+            std::ostringstream line;
+            line.imbue(std::locale::classic());
+            line << std::setfill('0') << std::setw(4) << int(date.year())
+                 << '-' << std::setw(2) << unsigned(date.month())
+                 << '-' << std::setw(2) << unsigned(date.day())
+                 << ' ' << std::setw(2) << time.hours().count()
+                 << ':' << std::setw(2) << time.minutes().count()
+                 << ':' << std::setw(2) << time.seconds().count()
+                 << '.' << std::setw(3) << time.subseconds().count()
+                 << "Z |" << std::setw(5) << tick << '|' << label(value)
+                 << "| " << text << " | " << caller.file_name() << ':' << caller.line() << '\n';
             const std::lock_guard lock(mutex_);
             if (!out_) return;
-            *out_ << line;
+            *out_ << line.str();
             out_->flush();
             if (!*out_) ++failures_;
         } catch (...) { ++failures_; }
@@ -77,7 +87,26 @@ public:
         ~entry() noexcept { if (owner_) owner_->write(value, text_, tick_, caller_); }
         template <typename... Args> void operator()(Args&&... args) noexcept {
             if (!owner_) return;
-            try { text_ = std::vformat(text_, std::make_format_args(args...)); }
+            try {
+                // Only positional {} substitutions are used. Avoid std::format,
+                // which requires a newer libc++ runtime on macOS and iOS.
+                std::string_view remaining(text_);
+                std::ostringstream output;
+                output.imbue(std::locale::classic());
+                const auto append = [&](const auto& arg) {
+                    const auto pos = remaining.find_first_of("{}");
+                    if (pos == remaining.npos || remaining.substr(pos, 2) != "{}") return false;
+                    output << remaining.substr(0, pos) << arg;
+                    remaining.remove_prefix(pos + 2);
+                    return true;
+                };
+                if (!(append(args) && ...) || remaining.find_first_of("{}") != remaining.npos) {
+                    ++owner_->failures_;
+                    return;
+                }
+                output << remaining;
+                text_ = output.str();
+            }
             catch (...) { ++owner_->failures_; } // Retain the original message on format failure.
         }
     };
