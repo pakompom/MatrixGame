@@ -111,6 +111,8 @@ if(MATRIXGAME_BUILD_HOSTED)
     add_test(NAME hosted-render COMMAND MatrixHostedRenderTest)
     if(MATRIXGAME_ASSET_ROOT)
         add_test(NAME hosted-session COMMAND MatrixHostedSessionTest "${MATRIXGAME_ASSET_ROOT}")
+        # Exercise overlapping orders and effect teardown with active robots.
+        add_test(NAME hosted-bigcrater COMMAND MatrixHostedSessionTest "${MATRIXGAME_ASSET_ROOT}" Bigcrater.cmap 100)
     endif()
 endif()
 if(MATRIXGAME_BUILD_WINDOWING)
