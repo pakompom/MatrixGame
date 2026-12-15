@@ -97,12 +97,18 @@ if(MATRIXGAME_BUILD_HOSTED)
     add_library(MatrixTestGPU STATIC sokol_dummy.c)
     target_include_directories(MatrixTestGPU PUBLIC ${PROJECT_SOURCE_DIR}/ThirdParty/sokol)
     add_executable(MatrixHostedSessionTest hosted_session_test.cpp)
-    target_include_directories(MatrixHostedSessionTest PRIVATE
-        ${PROJECT_SOURCE_DIR}/MatrixGame/src
-        ${PROJECT_SOURCE_DIR}/MatrixLib/Base
-        ${PROJECT_SOURCE_DIR}/MatrixLib/Render
-        ${PROJECT_SOURCE_DIR}/MatrixLib/Platform/include)
-    target_link_libraries(MatrixHostedSessionTest PRIVATE MatrixHosted MatrixTestGPU MatrixBuildOptions)
+    add_executable(MatrixHostedRenderTest hosted_render_test.cpp)
+    foreach(test IN ITEMS MatrixHostedSessionTest MatrixHostedRenderTest)
+        target_include_directories(${test} PRIVATE
+            ${PROJECT_SOURCE_DIR}/MatrixGame/src
+            ${PROJECT_SOURCE_DIR}/MatrixLib/3G
+            ${PROJECT_SOURCE_DIR}/MatrixLib/Base
+            ${PROJECT_SOURCE_DIR}/MatrixLib/Bitmap
+            ${PROJECT_SOURCE_DIR}/MatrixLib/Render
+            ${PROJECT_SOURCE_DIR}/MatrixLib/Platform/include)
+        target_link_libraries(${test} PRIVATE MatrixHosted MatrixTestGPU MatrixBuildOptions)
+    endforeach()
+    add_test(NAME hosted-render COMMAND MatrixHostedRenderTest)
     if(MATRIXGAME_ASSET_ROOT)
         add_test(NAME hosted-session COMMAND MatrixHostedSessionTest "${MATRIXGAME_ASSET_ROOT}")
     endif()
