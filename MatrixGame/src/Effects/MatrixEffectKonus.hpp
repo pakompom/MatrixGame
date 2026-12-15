@@ -56,16 +56,16 @@ public:
     friend class CMatrixEffect;
     friend class CVolcano;
 
-    virtual void BeforeDraw(void) {
+    virtual void BeforeDraw(void) override {
         DTRACE();
         PrepareDX();
         m_Tex->Preload();
     };
     virtual void Draw(void) const override;
-    virtual void Takt(float step);
-    virtual void Release(void);
+    virtual void Takt(float step) override;
+    virtual void Release(void) override;
 
-    virtual int Priority(void) { return 10; };
+    virtual int Priority(void) override { return 10; };
 
     void Modify(const D3DXVECTOR3 &pos, const D3DXVECTOR3 &dir) {
         DTRACE();

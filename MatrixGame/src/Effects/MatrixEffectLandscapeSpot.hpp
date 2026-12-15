@@ -78,14 +78,14 @@ public:
     friend void SpotTaktPointlight(CMatrixEffectLandscapeSpot *spot, float takt);
     friend void SpotTaktVoronka(CMatrixEffectLandscapeSpot *spot, float takt);
 
-    virtual void BeforeDraw(void) {
+    virtual void BeforeDraw(void) override {
         DTRACE();
         PrepareDX();
         m_Texture->Preload();
     };
     virtual void Draw(void) const override {};
-    virtual void Takt(float step);
-    virtual void Release(void);
+    virtual void Takt(float step) override;
+    virtual void Release(void) override;
 
 #ifdef _DEBUG
     void BeforeRelease(const char *file, int line) {
@@ -94,7 +94,7 @@ public:
     };
 #endif
 
-    virtual int Priority(void);
+    virtual int Priority(void) override;
 
     static void DrawAll(void);
 

@@ -23,11 +23,11 @@ class CMatrixEffectShleif : public CMatrixEffect {
 public:
     friend class CMatrixEffect;
 
-    virtual void BeforeDraw(void);
+    virtual void BeforeDraw(void) override;
     virtual void Draw(void) const override;
-    virtual void Takt(float);
-    virtual void Release(void);
-    virtual int Priority(void) { return 30; };
+    virtual void Takt(float) override;
+    virtual void Release(void) override;
+    virtual int Priority(void) override { return 30; };
 
     void AddSmoke(const D3DXVECTOR3 &pos, float ttl, float puffttl, float spawntime, DWORD color, bool intense,
                   float speed);

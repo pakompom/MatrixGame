@@ -87,12 +87,12 @@ public:
     friend class CMatrixEffect;
     friend class CFlamePuff;
 
-    virtual void BeforeDraw(void);
+    virtual void BeforeDraw(void) override;
     virtual void Draw(void) const override;
-    virtual void Takt(float step);
-    virtual void Release(void);
+    virtual void Takt(float step) override;
+    virtual void Release(void) override;
 
-    virtual int Priority(void) { return MAX_EFFECT_PRIORITY; };
+    virtual int Priority(void) override { return MAX_EFFECT_PRIORITY; };
 
     void AddPuff(const D3DXVECTOR3 &start, const D3DXVECTOR3 &dir, const D3DXVECTOR3 &speed);
     void SubPuff(CFlamePuff *puf);

@@ -183,7 +183,7 @@ public:
 
     DWORD GetColor(void) { return m_Color; }
 
-    virtual void BeforeDraw(void) {
+    virtual void BeforeDraw(void) override {
         if (FLAG(m_before_draw_done, BDDF_PLIGHT))
             return;
         if (m_Tex)
@@ -195,8 +195,8 @@ public:
         SETFLAG(m_before_draw_done, BDDF_PLIGHT);
     };
     virtual void Draw(void) const override;
-    virtual void Takt(float step);
-    virtual void Release(void);
+    virtual void Takt(float step) override;
+    virtual void Release(void) override;
 
-    virtual int Priority(void);
+    virtual int Priority(void) override;
 };

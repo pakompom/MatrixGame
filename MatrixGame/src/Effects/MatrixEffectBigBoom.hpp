@@ -73,10 +73,10 @@ public:
 
     const D3DXVECTOR3 &GetPos(void) const { return *(D3DXVECTOR3 *)&m_Mat._41; }
 
-    virtual void BeforeDraw(void);
+    virtual void BeforeDraw(void) override;
     virtual void Draw(void) const override;
-    virtual void Takt(float step);
-    virtual void Release(void);
+    virtual void Takt(float step) override;
+    virtual void Release(void) override;
 
-    virtual int Priority(void) { return 1000; }
+    virtual int Priority(void) override { return 1000; }
 };

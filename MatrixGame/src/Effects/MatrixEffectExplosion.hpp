@@ -148,10 +148,10 @@ class CMatrixEffectExplosion : public CMatrixEffect {
 public:
     friend class CMatrixEffect;
 
-    virtual void BeforeDraw(void);
+    virtual void BeforeDraw(void) override;
     virtual void Draw(void) const override;
-    virtual void Takt(float step);
-    virtual void Release(void);
+    virtual void Takt(float step) override;
+    virtual void Release(void) override;
 
-    virtual int Priority(void) { return m_DebCnt ? MAX_EFFECT_PRIORITY : 0; };
+    virtual int Priority(void) override { return m_DebCnt ? MAX_EFFECT_PRIORITY : 0; };
 };

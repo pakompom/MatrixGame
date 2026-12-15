@@ -36,11 +36,11 @@ public:
     friend class CMatrixEffect;
     friend struct SPointMoveTo;
 
-    virtual void BeforeDraw(void);
+    virtual void BeforeDraw(void) override;
     virtual void Draw(void) const override;
-    virtual void Takt(float);
-    virtual void Release(void);
-    virtual int Priority(void) { return MAX_EFFECT_PRIORITY; };
+    virtual void Takt(float) override;
+    virtual void Release(void) override;
+    virtual int Priority(void) override { return MAX_EFFECT_PRIORITY; };
 };
 
 #endif

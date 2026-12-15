@@ -43,12 +43,12 @@ public:
     friend class CMatrixEffect;
     friend class CMatrixEffectShorted;
 
-    virtual void BeforeDraw(void);
+    virtual void BeforeDraw(void) override;
     virtual void Draw(void) const override;
-    virtual void Takt(float step);
-    virtual void Release(void);
+    virtual void Takt(float step) override;
+    virtual void Release(void) override;
 
-    virtual int Priority(void) { return 10; };
+    virtual int Priority(void) override { return 10; };
 
     void SetPos(const D3DXVECTOR3 &pos0, const D3DXVECTOR3 &pos1);
 };

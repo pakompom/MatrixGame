@@ -294,28 +294,28 @@ public:
     void DoAnimation(int cms);
 
     virtual bool Damage(EWeapon weap, const D3DXVECTOR3 &pos, const D3DXVECTOR3 &dir, int attacker_side,
-                        CMatrixMapStatic *attaker) = 0;
-    virtual void RNeed(dword need);
+                        CMatrixMapStatic *attaker) override = 0;
+    virtual void RNeed(dword need) override;
 
-    virtual void Takt(int cms);
-    virtual void LogicTakt(int cms) = 0;
+    virtual void Takt(int cms) override;
+    virtual void LogicTakt(int cms) override = 0;
 
-    virtual bool Pick(const D3DXVECTOR3 &orig, const D3DXVECTOR3 &dir, float *outt) const;
+    virtual bool Pick(const D3DXVECTOR3 &orig, const D3DXVECTOR3 &dir, float *outt) const override;
     bool PickFull(const D3DXVECTOR3 &orig, const D3DXVECTOR3 &dir, float *outt) const;
 
-    virtual void BeforeDraw(void);
-    virtual void Draw(void);
-    virtual void DrawShadowStencil(void);
-    virtual void DrawShadowProj(void);
+    virtual void BeforeDraw(void) override;
+    virtual void Draw(void) override;
+    virtual void DrawShadowStencil(void) override;
+    virtual void DrawShadowProj(void) override;
 
-    virtual void FreeDynamicResources(void);
+    virtual void FreeDynamicResources(void) override;
 
     void OnLoad(void){};
 
-    virtual bool CalcBounds(D3DXVECTOR3 &omin, D3DXVECTOR3 &omax);
-    virtual int GetSide(void) const { return m_Side; };
-    virtual bool NeedRepair(void) const { return m_HitPoint < m_HitPointMax; }
-    virtual bool InRect(const CRect &rect) const;
+    virtual bool CalcBounds(D3DXVECTOR3 &omin, D3DXVECTOR3 &omax) override;
+    virtual int GetSide(void) const override { return m_Side; };
+    virtual bool NeedRepair(void) const override { return m_HitPoint < m_HitPointMax; }
+    virtual bool InRect(const CRect &rect) const override;
 
     void OnOutScreen(void){};
 

@@ -68,11 +68,11 @@ public:
     void SetPos(const D3DXVECTOR3 &pos) { m_Pos = pos; }
     void SetTTL(float ttl) { m_TTL = ttl; }
 
-    virtual void BeforeDraw(void);
+    virtual void BeforeDraw(void) override;
     virtual void Draw(void) const override;
-    virtual void Takt(float step);
-    virtual void Release(void);
-    virtual int Priority(void) { return 30; };
+    virtual void Takt(float step) override;
+    virtual void Release(void) override;
+    virtual int Priority(void) override { return 30; };
 };
 
 class CMatrixEffectFire : public CMatrixEffect {
@@ -107,11 +107,11 @@ public:
     void SetPos(const D3DXVECTOR3 &pos) { m_Pos = pos; }
     void SetTTL(float ttl) { m_TTL = ttl; }
 
-    virtual void BeforeDraw(void);
+    virtual void BeforeDraw(void) override;
     virtual void Draw(void) const override;
-    virtual void Takt(float step);
-    virtual void Release(void);
-    virtual int Priority(void) { return 30; };
+    virtual void Takt(float step) override;
+    virtual void Release(void) override;
+    virtual int Priority(void) override { return 30; };
 };
 
 class CMatrixEffectFireStream : public CMatrixEffect {
@@ -128,13 +128,13 @@ class CMatrixEffectFireStream : public CMatrixEffect {
 public:
     CMatrixEffectFireStream(const D3DXVECTOR3 &pos0, const D3DXVECTOR3 &pos1);
 
-    virtual void BeforeDraw(void);
+    virtual void BeforeDraw(void) override;
     virtual void Draw(void) const override { Draw(false); };
     void Draw(bool now) const;
-    virtual void Takt(float){};
-    virtual void Release(void) { HDelete(CMatrixEffectFireStream, this, m_Heap); };
+    virtual void Takt(float) override {};
+    virtual void Release(void) override { HDelete(CMatrixEffectFireStream, this, m_Heap); };
 
-    virtual int Priority(void) { return MAX_EFFECT_PRIORITY; };
+    virtual int Priority(void) override { return MAX_EFFECT_PRIORITY; };
 
     void SetPos(const D3DXVECTOR3 &pos0, const D3DXVECTOR3 &pos1) {
         m_bl1.SetPos(pos0, pos1);
@@ -175,13 +175,13 @@ class CMatrixEffectFireAnim : public CMatrixEffect {
 public:
     CMatrixEffectFireAnim(const D3DXVECTOR3 &pos, float w, float h, int ttl);
 
-    virtual void BeforeDraw(void);
+    virtual void BeforeDraw(void) override;
     virtual void Draw(void) const override { Draw(false); };
     void Draw(bool now) const;
-    virtual void Takt(float);
-    virtual void Release(void) { HDelete(CMatrixEffectFireAnim, this, m_Heap); };
+    virtual void Takt(float) override;
+    virtual void Release(void) override { HDelete(CMatrixEffectFireAnim, this, m_Heap); };
 
-    virtual int Priority(void) { return 10; };
+    virtual int Priority(void) override { return 10; };
 
     void SetPos(const D3DXVECTOR3 &pos) {
         m_Pos = pos;

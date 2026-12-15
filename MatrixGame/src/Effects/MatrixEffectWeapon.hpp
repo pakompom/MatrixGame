@@ -192,11 +192,11 @@ class CLaser : public CMatrixEffect {
 public:
     CLaser(const D3DXVECTOR3 &pos0, const D3DXVECTOR3 &pos1);
 
-    virtual void BeforeDraw(void);
+    virtual void BeforeDraw(void) override;
     virtual void Draw(void) const override;
-    virtual void Takt(float){};
-    virtual void Release(void) { HDelete(CLaser, this, m_Heap); };
-    virtual int Priority(void) { return MAX_EFFECT_PRIORITY; };
+    virtual void Takt(float) override {};
+    virtual void Release(void) override { HDelete(CLaser, this, m_Heap); };
+    virtual int Priority(void) override { return MAX_EFFECT_PRIORITY; };
 
     void SetPos(const D3DXVECTOR3 &pos0, const D3DXVECTOR3 &pos1) {
         m_bl.SetPos(pos0, pos1);
@@ -219,12 +219,12 @@ class CVolcano : public CMatrixEffect {
 public:
     CVolcano(const D3DXVECTOR3 &start, const D3DXVECTOR3 &dir, float angle);
 
-    virtual void BeforeDraw(void) { m_Konus.BeforeDraw(); };
+    virtual void BeforeDraw(void) override { m_Konus.BeforeDraw(); };
     virtual void Draw(void) const override;
-    virtual void Takt(float){};
-    virtual void Release(void) { HDelete(CVolcano, this, m_Heap); };
+    virtual void Takt(float) override {};
+    virtual void Release(void) override { HDelete(CVolcano, this, m_Heap); };
 
-    virtual int Priority(void) { return MAX_EFFECT_PRIORITY; };
+    virtual int Priority(void) override { return MAX_EFFECT_PRIORITY; };
 
     void SetPos(const D3DXVECTOR3 &pos0, const D3DXVECTOR3 &pos1, const D3DXVECTOR3 &dir) {
         m_bl1.SetPos(pos0, pos1);
@@ -291,12 +291,12 @@ public:
     int GetSideStorage(void) const { return m_SideStorage; };
     CMatrixMapStatic *GetOwner(void);
 
-    virtual void BeforeDraw(void){};
+    virtual void BeforeDraw(void) override {};
     virtual void Draw(void) const override{};
-    virtual void Takt(float step);
-    virtual void Release(void);
+    virtual void Takt(float step) override;
+    virtual void Release(void) override;
 
-    virtual int Priority(void) { return MAX_EFFECT_PRIORITY; };
+    virtual int Priority(void) override { return MAX_EFFECT_PRIORITY; };
 
     void Modify(const D3DXVECTOR3 &pos, const D3DXVECTOR3 &dir, const D3DXVECTOR3 &speed);
 

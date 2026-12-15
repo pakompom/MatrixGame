@@ -80,16 +80,16 @@ public:
     friend class CMatrixEffectDust;
     friend class CMatrixEffectMoveto;
 
-    virtual void BeforeDraw(void) {
+    virtual void BeforeDraw(void) override {
         DTRACE();
         PrepareDX();
         m_Tex->Preload();
     };
     virtual void Draw(void) const override;
-    virtual void Takt(float step);
-    virtual void Release(void);
+    virtual void Takt(float step) override;
+    virtual void Release(void) override;
 
-    virtual int Priority(void);
+    virtual int Priority(void) override;
 };
 
 class CMatrixEffectBillboardLine : public CMatrixEffect {
@@ -110,12 +110,12 @@ protected:
 public:
     friend class CMatrixEffect;
 
-    virtual void BeforeDraw(void){};
+    virtual void BeforeDraw(void) override {};
     virtual void Draw(void) const override;
-    virtual void Takt(float step);
-    virtual void Release(void);
+    virtual void Takt(float step) override;
+    virtual void Release(void) override;
 
-    virtual int Priority(void);
+    virtual int Priority(void) override;
 };
 
 #define BBS_TTL     2000
@@ -144,10 +144,10 @@ public:
 
     friend class CMatrixEffect;
 
-    virtual void BeforeDraw(void){};
+    virtual void BeforeDraw(void) override {};
     virtual void Draw(void) const override;
-    virtual void Takt(float step);
-    virtual void Release(void);
+    virtual void Takt(float step) override;
+    virtual void Release(void) override;
 
-    virtual int Priority(void) { return MAX_EFFECT_PRIORITY; };
+    virtual int Priority(void) override { return MAX_EFFECT_PRIORITY; };
 };
