@@ -1473,7 +1473,7 @@ void CMatrixBuilding::DeleteProgressBarClone(EPBCoord clone_type) {
 int CMatrixBuilding::GetPlacesForTurrets(CPoint *places) {
     // At most four pads belong to the building. A preview or click must
     // not clear the pathfinder's scratch data for the entire map.
-    if (!m_TurretsPlacesCnt) return 0;
+    if (!m_TurretsPlacesCnt || HaveMaxTurrets()) return 0;
     int ids[MAX_PLACES];
     for (int i = 0; i < m_TurretsPlacesCnt; ++i)
         ids[i] = g_MatrixMap->m_RN.FindInPL(m_TurretsPlaces[i].m_Coord);
@@ -1670,7 +1670,7 @@ void CBuildStack::TickTimer(int ms) {
             m_Timer = 0;
             m_PB.KillClone(PBC_CLONE1);
 
-            for (int i = 0; i < MAX_PLACES; i++) {
+            for (int i = 0; i < m_ParentBase->m_TurretsPlacesCnt; ++i) {
                 if (m_ParentBase->m_TurretsPlaces[i].m_Coord.x ==
                             Float2Int(m_Top->AsCannon()->m_Pos.x / GLOBAL_SCALE_MOVE) &&
                     m_ParentBase->m_TurretsPlaces[i].m_Coord.y ==

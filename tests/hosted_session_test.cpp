@@ -216,6 +216,10 @@ void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, in
         const auto chooseChassis = [&](int kind) {
             tap(int(chassis->m_PosElInX + chassis->m_xSize / 2), int(chassis->m_PosElInY + chassis->m_ySize / 2));
             CHECK(g_PopupMenu->GetMenuParent() == MENU_PARENT_CHASSIS);
+            if (kind != original) {
+                Device::reset();
+                draw();
+            }
             const auto* frame = g_PopupMenu->GetRamka();
             CHECK(frame->m_PosElInX >= 0 && frame->m_PosElInY >= 0);
             CHECK(frame->m_PosElInX + frame->m_xSize <= g_ScreenX && frame->m_PosElInY + frame->m_ySize <= g_ScreenY);
@@ -260,7 +264,9 @@ void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, in
         // A release between ticks must use the final coordinates, even if
         // the previous preview was invalid. Aim slightly off the pad centre.
         Base::CPoint pads[MAX_PLACES];
-        const int available = base->AsBuilding()->GetPlacesForTurrets(pads);
+        auto* building = base->AsBuilding();
+        const int initial = building->m_TurretsHave;
+        const int available = building->GetPlacesForTurrets(pads);
         CHECK(available > 0);
         const float x = pads[0].x * GLOBAL_SCALE_MOVE, y = pads[0].y * GLOBAL_SCALE_MOVE;
         const auto pad = g_MatrixMap->m_Camera.Project({x, y, g_MatrixMap->GetZ(x, y)}, g_MatrixMap->GetIdentityMatrix());
@@ -270,9 +276,30 @@ void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, in
         CHECK(player->m_CurrentAction == NOTHING_SPECIAL);
         CHECK(queue.GetItemsCnt() == 1 && queue.GetTopItem()->IsCannon());
         CHECK(queue.GetTopItem()->AsCannon()->m_Place == g_MatrixMap->m_RN.FindInPL(pads[0]));
-        CHECK(base->AsBuilding()->GetPlacesForTurrets(pads) == available - 1);
+        CHECK(building->GetPlacesForTurrets(pads) == available - 1);
+        CHECK(building->m_TurretsHave == initial + 1);
+        const auto limit = building->m_TurretsMax;
+        building->m_TurretsMax = EBuildingTurrets(building->m_TurretsHave);
+        CHECK(building->GetPlacesForTurrets(pads) == 0);
+        g_IFaceList->BeginBuildTurret(1);
+        CHECK(player->m_CurrentAction == NOTHING_SPECIAL);
+        building->m_TurretsMax = limit;
         queue.DeleteItem(1);
-        CHECK(base->AsBuilding()->GetPlacesForTurrets(pads) == available);
+        CHECK(building->m_TurretsHave == initial && building->GetPlacesForTurrets(pads) == available);
+
+        // A mouse click can arrive before another preview tick. After
+        // destruction the debris must no longer own the building's slot.
+        g_IFaceList->BeginBuildTurret(1);
+        player->UpdateTurretPreview({0, 0});
+        CHECK(!player->m_CannonForBuild.m_CanBuildFlag);
+        click(int(pad.x), int(pad.y));
+        CHECK(queue.GetItemsCnt() == 1 && queue.GetTopItem()->IsCannon());
+        auto* turret = queue.GetTopItem()->AsCannon();
+        queue.TickTimer(g_Config.m_Timings[UNIT_TURRET]);
+        CHECK(!queue.GetItemsCnt() && turret->m_ParentBuilding == building);
+        CHECK(turret->Damage(WEAPON_INSTANT_DEATH, turret->GetGeoCenter(), {}, 0, nullptr));
+        CHECK(!turret->m_ParentBuilding && building->m_TurretsHave == initial);
+        CHECK(building->GetPlacesForTurrets(pads) == available);
 
         // The same movement pans or selects based on contact time, even
         // when SDL delivered every sample during one stalled frame.

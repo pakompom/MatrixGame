@@ -1452,55 +1452,23 @@ bool CMatrixCannon::Damage(EWeapon weap, const D3DXVECTOR3 &pos, const D3DXVECTO
 void CMatrixCannon::ReleaseMe(void) {
     DTRACE();
 
-    CMatrixSideUnit *s = NULL;
-    if (m_ParentBuilding) {
-        for (int i = 0; i < MAX_PLACES; i++) {
-            if (m_ParentBuilding->m_TurretsPlaces[i].m_Coord.x == Float2Int(m_Pos.x / GLOBAL_SCALE_MOVE) &&
-                m_ParentBuilding->m_TurretsPlaces[i].m_Coord.y == Float2Int(m_Pos.y / GLOBAL_SCALE_MOVE)) {
-                m_ParentBuilding->m_TurretsPlaces[i].m_CannonType = -1;
-            }
+    // Destruction and eventual debris cleanup both call ReleaseMe. Give
+    // the slot back once, before a replacement can occupy the same pad.
+    if (auto* building = m_ParentBuilding) {
+        m_ParentBuilding = nullptr;
+        const CPoint pad(Float2Int(m_Pos.x / GLOBAL_SCALE_MOVE), Float2Int(m_Pos.y / GLOBAL_SCALE_MOVE));
+        for (int i = 0; i < building->m_TurretsPlacesCnt; ++i) {
+            if (building->m_TurretsPlaces[i].m_Coord == pad)
+                building->m_TurretsPlaces[i].m_CannonType = -1;
         }
-
-        if (g_MatrixMap->GetPlayerSide()->m_ActiveObject == m_ParentBuilding) {
-            g_IFaceList->CreateDynamicTurrets(m_ParentBuilding);
+        if (building->m_TurretsHave > 0) --building->m_TurretsHave;
+        auto* player = g_MatrixMap->GetPlayerSide();
+        if (player->m_ActiveObject == building && building->IsLiveBuilding() && building->GetSide() == PLAYER_SIDE) {
+            g_IFaceList->CreateDynamicTurrets(building);
+            if (player->m_CurrentAction == BUILDING_TURRET || FLAG(g_IFaceList->m_IfListFlags, PREORDER_BUILD_TURRET))
+                building->CreatePlacesShow();
         }
     }
-
-    if (m_ParentBuilding && m_ParentBuilding->m_TurretsHave) {
-        m_ParentBuilding->m_TurretsHave--;
-
-        int side = m_ParentBuilding->GetSide();
-
-        if (side != 0) {
-            CMatrixSideUnit *su = g_MatrixMap->GetSideById(side);
-            if (su->m_CurrentAction == BUILDING_TURRET || FLAG(g_IFaceList->m_IfListFlags, PREORDER_BUILD_TURRET)) {
-                m_ParentBuilding->CreatePlacesShow();
-                m_ParentBuilding = NULL;
-            }
-        }
-        CMatrixMapStatic *obj = CMatrixMapStatic::GetFirstLogic();
-    }
-
-    // old code!!!!!!! do not uncomment this!!!!!!
-    // for(int c = 1; c <= g_MatrixMap->m_SideCnt; c++){
-    //    s = g_MatrixMap->GetSideById(c);
-    //    if(s != g_MatrixMap->GetPlayerSide() && s->m_GroupsList){
-    //        CMatrixGroup* grps = s->m_GroupsList->m_FirstGroup;
-    //        while(grps){
-    //            if(grps->m_Tactics && grps->m_Tactics->GetTarget() == this){
-    //                grps->DeInstallTactics();
-    //            }
-    //            grps = grps->m_NextGroup;
-    //        }
-    //    }else{
-    //        if(s->m_CurGroup){
-    //            CMatrixTactics* t = s->m_CurGroup->GetTactics();
-    //            if(t && t->GetTarget() == this){
-    //                s->m_CurGroup->DeInstallTactics();
-    //            }
-    //        }
-    //    }
-    //}
 
     CMatrixMapStatic *objects = CMatrixMapStatic::GetFirstLogic();
 
