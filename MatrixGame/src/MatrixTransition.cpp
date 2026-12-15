@@ -7,7 +7,7 @@
 #include "MatrixMap.hpp"
 #include "MatrixSampleStateManager.hpp"
 #ifdef MATRIX_HOSTED
-#include "HostServices.hpp"
+#include "Image.hpp"
 #endif
 
 void CTransition::Clear(void) {
@@ -43,61 +43,43 @@ void CTransition::BuildTexture(void) {
         return;
     tra = tra->BlockGetNE(utils::format(L"%d.%d", m_ScreenX, m_ScreenY).c_str());
 
-    if (tra == NULL)
-        return;
-
-    m_GeomCnt = tra->ParCount();
-
-    if (m_GeomCnt == 0)
+    if (!tra || !tra->ParCount())
         return;
 
 #ifdef MATRIX_HOSTED
-    CBitmap bm;
-    bm.CreateRGBA(m_ScreenX, m_ScreenY);
-    if (!Matrix::Host::copyScreenPixels(bm.Data(), m_ScreenX, m_ScreenY, bm.Pitch())) {
-        m_GeomCnt = 0;
+    m_Tex = CACHE_CREATE_TEXTUREMANAGED();
+    m_Tex->Set(Matrix::Render::borrowScreen());
+    if (!m_Tex->IsLoaded()) {
+        Clear();
         return;
     }
+    // Geometry is in logical pixels. The sampled screen can have a different
+    // resolution and uses the full texture, without power-of-two padding.
+    const int width = m_ScreenX, height = m_ScreenY;
 #else
     WinBitmap bm;
-#endif
     CBitmap bmout;
     bmout.CreateRGB(DetermineGreaterPowerOfTwo(m_ScreenX), DetermineGreaterPowerOfTwo(m_ScreenY));
     bmout.Fill(CPoint(0, 0), bmout.Size(), 0);
+    const int width = bmout.SizeX(), height = bmout.SizeY();
+#endif
 
-    // float diver = 1.0f / float(m_ScreenY / 2);
-
+    m_GeomCnt = tra->ParCount();
     m_Geom = (SGeom *)HAllocClear(sizeof(SGeom) * m_GeomCnt, g_MatrixHeap);
     for (int i = 0; i < m_GeomCnt; ++i) {
         const auto da = tra->ParGet(i);
 
-        m_Geom[i].verts[0].p.x = (float)da.GetStrPar(0, L"|").GetStrPar(0, L",").GetDouble();
-        m_Geom[i].verts[0].p.y = (float)da.GetStrPar(0, L"|").GetStrPar(1, L",").GetDouble();
-        m_Geom[i].verts[0].p.z = 0;
-        m_Geom[i].verts[0].p.w = 1;
-        m_Geom[i].verts[0].tu = m_Geom[i].verts[0].p.x / float(bmout.SizeX());
-        m_Geom[i].verts[0].tv = m_Geom[i].verts[0].p.y / float(bmout.SizeY());
-
-        m_Geom[i].verts[1].p.x = (float)da.GetStrPar(1, L"|").GetStrPar(0, L",").GetDouble();
-        m_Geom[i].verts[1].p.y = (float)da.GetStrPar(1, L"|").GetStrPar(1, L",").GetDouble();
-        m_Geom[i].verts[1].p.z = 0;
-        m_Geom[i].verts[1].p.w = 1;
-        m_Geom[i].verts[1].tu = m_Geom[i].verts[1].p.x / float(bmout.SizeX());
-        m_Geom[i].verts[1].tv = m_Geom[i].verts[1].p.y / float(bmout.SizeY());
-
-        m_Geom[i].verts[2].p.x = (float)da.GetStrPar(3, L"|").GetStrPar(0, L",").GetDouble();
-        m_Geom[i].verts[2].p.y = (float)da.GetStrPar(3, L"|").GetStrPar(1, L",").GetDouble();
-        m_Geom[i].verts[2].p.z = 0;
-        m_Geom[i].verts[2].p.w = 1;
-        m_Geom[i].verts[2].tu = m_Geom[i].verts[2].p.x / float(bmout.SizeX());
-        m_Geom[i].verts[2].tv = m_Geom[i].verts[2].p.y / float(bmout.SizeY());
-
-        m_Geom[i].verts[3].p.x = (float)da.GetStrPar(2, L"|").GetStrPar(0, L",").GetDouble();
-        m_Geom[i].verts[3].p.y = (float)da.GetStrPar(2, L"|").GetStrPar(1, L",").GetDouble();
-        m_Geom[i].verts[3].p.z = 0;
-        m_Geom[i].verts[3].p.w = 1;
-        m_Geom[i].verts[3].tu = m_Geom[i].verts[3].p.x / float(bmout.SizeX());
-        m_Geom[i].verts[3].tv = m_Geom[i].verts[3].p.y / float(bmout.SizeY());
+        constexpr int order[] = {0, 1, 3, 2};
+        for (int j = 0; j < 4; ++j) {
+            const auto point = da.GetStrPar(order[j], L"|");
+            auto& vertex = m_Geom[i].verts[j];
+            vertex.p.x = float(point.GetStrPar(0, L",").GetDouble());
+            vertex.p.y = float(point.GetStrPar(1, L",").GetDouble());
+            vertex.p.z = 0;
+            vertex.p.w = 1;
+            vertex.tu = vertex.p.x / width;
+            vertex.tv = vertex.p.y / height;
+        }
 
         if (utils::starts_with(tra->ParGetName(i), L"Up,"))
             m_Geom[i].dir.y = -1;
@@ -124,13 +106,13 @@ void CTransition::BuildTexture(void) {
     ReleaseDC(g_Wnd, hdc);
 
     bm.Save(true);
-#endif
 
     bmout.Copy(CPoint(0, 0), bm.Size(), bm, CPoint(0, 0));
 
     m_Tex = CACHE_CREATE_TEXTUREMANAGED();
     m_Tex->MipmapOff();
     m_Tex->LoadFromBitmap(bmout, D3DFMT_DXT1, 1);
+#endif
 }
 
 void CTransition::Render(void) {
@@ -138,6 +120,13 @@ void CTransition::Render(void) {
 
     if (m_Tex == NULL)
         return;
+#ifdef MATRIX_HOSTED
+    if (!m_Tex->IsLoaded() || !Matrix::Render::currentScreen(*m_Tex->DX())) {
+        RESETFLAG(g_MatrixMap->m_Flags, MMFLAG_TRANSITION);
+        Clear();
+        return;
+    }
+#endif
 
     g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE));
@@ -179,6 +168,9 @@ void CTransition::Render(void) {
     }
 
     CInstDraw::ActualDraw();
+#ifdef MATRIX_HOSTED
+    g_D3DD->SetTexture(0, nullptr);
+#endif
 
     // g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE,		FALSE);
     // ASSERT_DX(g_D3DD->SetRenderState( D3DRS_ALPHATESTENABLE,   FALSE ));

@@ -11,6 +11,9 @@ typedef struct MatrixRenderDevice {
     uint32_t generation;
     uint64_t frame;
     void (*commit)(void);
+    // Optional host screen, sampled while the scene is active. The host
+    // clears or replaces this view when resizing or recreating the device.
+    sg_view screen;
 } MatrixRenderDevice;
 
 // The host owns the attachments and submits the completed frame. The depth

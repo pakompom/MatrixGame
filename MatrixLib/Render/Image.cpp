@@ -31,6 +31,25 @@ HRESULT describe(const Image& image, UINT level, D3DSURFACE_DESC* desc) {
 }
 } // namespace
 
+Texture* borrowScreen() {
+    if (!hardware()) return nullptr;
+    const auto view = frame().host.device->screen;
+    if (!view.id) return nullptr;
+    const auto source = sg_query_view_image(view);
+    auto image = makeImage(sg_query_image_width(source), sg_query_image_height(source), 1,
+                           D3DUSAGE_RENDERTARGET, D3DFMT_X8R8G8B8, D3DPOOL_DEFAULT);
+    image->gpu = std::make_shared<ResidentImage>();
+    image->gpu->generation = generation();
+    image->gpu->texture = view;
+    return new Texture(std::move(image));
+}
+
+bool currentScreen(const Texture& texture) noexcept {
+    const auto& gpu = texture.image()->gpu;
+    return hardware() && gpu && gpu->generation == generation() &&
+           gpu->texture.id == frame().host.device->screen.id;
+}
+
 void drawToTexture(Texture& destination, const std::function<void()>& draw) {
     auto& f = frame();
     const auto& target = destination.image();
@@ -85,10 +104,11 @@ void downsample(Texture& source, Texture& destination) {
 }
 
 ResidentImage::~ResidentImage() {
-    if (generation != Render::generation() || !hardware()) return;
+    // A borrowed screen has only a view, with no image owned by this renderer.
+    if (!image.id || generation != Render::generation() || !hardware()) return;
     if (attachment.id) sg_destroy_view(attachment);
     if (texture.id) sg_destroy_view(texture);
-    if (image.id) sg_destroy_image(image);
+    sg_destroy_image(image);
 }
 
 void Image::restorePixels() {

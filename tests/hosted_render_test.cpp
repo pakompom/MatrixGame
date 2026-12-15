@@ -257,7 +257,7 @@ void maskPass(Device& device, Texture* mask, Surface* output) {
 }
 
 unsigned errors;
-MatrixRenderDevice host{0, 0, [] { sg_commit(); ++host.frame; }};
+MatrixRenderDevice host{0, 0, [] { sg_commit(); ++host.frame; }, {}};
 void setup() {
     sg_desc desc{};
     desc.uniform_buffer_size = 8 * 1024;
@@ -274,6 +274,29 @@ void setup() {
     ++host.generation;
 }
 
+void borrowedScreen() {
+    CHECK(!borrowScreen());
+    sg_image_desc desc{};
+    desc.width = 96;
+    desc.height = 72;
+    desc.usage.color_attachment = true;
+    const auto source = sg_make_image(desc);
+    sg_view_desc view{};
+    view.texture.image = source;
+    host.screen = sg_make_view(view);
+    const auto screen = host.screen;
+    auto* texture = borrowScreen();
+    CHECK(texture && currentScreen(*texture));
+    texture->PreLoad();
+    CHECK(texture->image()->gpu->texture.id == screen.id);
+    host.screen = {};
+    CHECK(!currentScreen(*texture));
+    texture->Release();
+    CHECK(sg_query_view_state(screen) == SG_RESOURCESTATE_VALID);
+    sg_destroy_view(screen);
+    sg_destroy_image(source);
+}
+
 void render() {
     setup();
     MatrixRenderTarget target{};
@@ -285,6 +308,7 @@ void render() {
     target.device = &host;
     target.generation = host.generation;
     initialize(64, 64, &target);
+    borrowedScreen();
     Device device;
     materials();
     geometry(device);

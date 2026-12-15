@@ -10,6 +10,10 @@
 namespace Matrix::Render {
 using Bytes = std::vector<std::uint8_t>;
 
+// The caller owns the texture wrapper, the host owns its sampled view.
+Texture* borrowScreen();
+bool currentScreen(const Texture& texture) noexcept;
+
 // Offscreen passes preserve the caller's viewport, bindings and draw state.
 void drawToTexture(Texture& destination, const std::function<void()>& draw);
 void downsample(Texture& source, Texture& destination);
