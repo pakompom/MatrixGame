@@ -1028,25 +1028,17 @@ bool CInterface::OnMouseMove(CPoint mouse) {
     }
     bool bCatch = false;
     bool bCatchStatic = false;
-    bool MiniMapFocused = false;
-    // bool static_have_hint = false;
     g_IFaceList->m_FocusedElement = NULL;
-    std::wstring static_name(L"");
 
     if (m_VisibleAlpha) {
         CIFaceElement *pObjectsList = m_FirstElement;
         while (pObjectsList != NULL) {
             if (pObjectsList->GetVisibility() || pObjectsList->m_nId == POPUP_SELECTOR_CATCHERS_ID) {
                 if ((pObjectsList->m_Type == IFACE_STATIC || pObjectsList->m_Type == IFACE_DYNAMIC_STATIC)) {
-                    if ((pObjectsList->m_strName != IF_POPUP_SELECTOR && pObjectsList->m_nId != POPUP_SELECTOR_CATCHERS_ID) && (pObjectsList
-                                                                                                                                        ->OnMouseMove(
-                                                                                                                                                mouse) /* || (pObjectsList->m_strName == IF_POPUP_RAMKA && pObjectsList->ElementCatch(mouse))*/)) {
+                    if (pObjectsList->m_strName != IF_POPUP_SELECTOR &&
+                        pObjectsList->m_nId != POPUP_SELECTOR_CATCHERS_ID && pObjectsList->OnMouseMove(mouse)) {
                         g_IFaceList->m_FocusedElement = pObjectsList;
                         bCatchStatic = true;
-                        static_name = pObjectsList->m_strName;
-                        // if (pObjectsList->m_Hint.HintTemplate != L"") {
-                        //     static_have_hint = true;
-                        // }
                     }
                     else {
                         if (pObjectsList->m_nId == POPUP_SELECTOR_CATCHERS_ID && pObjectsList->ElementCatch(mouse)) {
@@ -1087,13 +1079,6 @@ bool CInterface::OnMouseMove(CPoint mouse) {
             RESETFLAG(g_IFaceList->m_IfListFlags, MINIMAP_ENABLE_DRAG);
         }
     }
-    // if(!bCatch && bCatchStatic){
-    //    if(g_IFaceList->m_CurrentHint && g_IFaceList->m_CurrentHintControlName != static_name){
-    //        g_IFaceList->m_CurrentHint->Release();
-    //        g_IFaceList->m_CurrentHint = NULL;
-    //        g_IFaceList->m_CurrentHintControlName = L"";
-    //    }
-    //}
     return (bCatch || bCatchStatic);
 }
 
@@ -3273,7 +3258,7 @@ bool CInterface::FindElementByName(const std::wstring &name) {
 /////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////
 /////////////////////////////////////////////////////////////////////////////////////////////
-CIFaceList::CIFaceList() : m_CurrentHintControlName{} {
+CIFaceList::CIFaceList() {
     m_First = NULL;
     m_Last = NULL;
     m_IfListFlags = 0;
@@ -3295,7 +3280,6 @@ CIFaceList::CIFaceList() : m_CurrentHintControlName{} {
     CInterface::m_ClearRects = HNew(g_MatrixHeap) CBuf();
 
     m_RCountControl = HNew(g_MatrixHeap) CIFaceCounter;
-    m_CurrentHint = NULL;
 
     m_DynamicTY = 153;
     m_DynamicTX[0] = 280;
@@ -3366,9 +3350,7 @@ CIFaceList::~CIFaceList() {
 
     if (CInterface::m_ClearRects)
         HDelete(CBuf, CInterface::m_ClearRects, g_MatrixHeap);
-    if (g_IFaceList->m_CurrentHint)
-        g_IFaceList->m_CurrentHint->Release();
-    g_IFaceList->m_CurrentHint = NULL;
+    HideHint();
 }
 
 void CIFaceList::ShowInterface() {
@@ -3380,11 +3362,7 @@ void CIFaceList::ShowInterface() {
             CIFaceElement *els = pIFace->m_FirstElement;
             while (els) {
                 if (els->m_strName == m_CurrentHintControlName) {
-                    if (!els->GetVisibility()) {
-                        m_CurrentHint->Release();
-                        m_CurrentHint = NULL;
-                        m_CurrentHintControlName = L"";
-                    }
+                    if (!els->GetVisibility()) HideHint();
                     break;
                 }
                 els = els->m_NextElement;
@@ -4895,13 +4873,29 @@ void CIFaceList::AddHintReplacements(const std::wstring &element_name) {
     }
 }
 
-bool CIFaceList::CheckShowHintLogic(const std::wstring &element_name) {
-    if (element_name == IF_BASE_COUNTHZ) {
-        if (FLAG(g_IFaceList->m_IfListFlags, POPUP_MENU_ACTIVE)) {
-            return false;
-        }
-    }
-    return true;
+void CIFaceList::HideHint(const CIFaceElement *owner) {
+    if (!m_CurrentHint || (owner && owner->m_strName != m_CurrentHintControlName)) return;
+    m_CurrentHint->Release();
+    m_CurrentHint = nullptr;
+    m_CurrentHintControlName.clear();
+}
+
+void CIFaceList::ShowHint(const CIFaceElement &element) {
+    const auto &name = element.m_strName;
+    if (element.IsButton() && m_CurrentHint && m_CurrentHintControlName != name) HideHint();
+    if (m_CurrentHint || element.m_Hint.HintTemplate.empty()) return;
+    if (name == IF_BASE_COUNTHZ && FLAG(m_IfListFlags, POPUP_MENU_ACTIVE)) return;
+#ifdef MATRIX_HOSTED
+    if (!Input::allowHints()) return;
+#endif
+    AddHintReplacements(name);
+    auto *hint = CMatrixHint::Build(element.m_Hint.HintTemplate, name.c_str());
+    int x = Float2Int(element.m_PosElInX) + element.m_Hint.x;
+    int y = Float2Int(element.m_PosElInY) + element.m_Hint.y;
+    CorrectCoordinates(g_ScreenX, g_ScreenY, x, y, hint->m_Width, hint->m_Height, name);
+    hint->Show(x, y);
+    m_CurrentHint = hint;
+    m_CurrentHintControlName = name;
 }
 
 void MATRIX_CALL CIFaceList::JumpToBuilding(void*)

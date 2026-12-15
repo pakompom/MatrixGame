@@ -203,7 +203,7 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
                             {Event::ButtonUp, Key::MouseLeft, x, y}}) == MatrixRunning);
             draw();
         };
-        unsigned time = 0;
+        unsigned time = 900;
         const auto tap = [&](int x, int y) {
             time += 400;
             CHECK(step(16, {{Event::FingerDown, 0, x, y, time, 1.f},
@@ -211,8 +211,16 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
             draw();
         };
         draw();
-        click(938, 633); // constructor
         auto* player = g_MatrixMap->GetPlayerSide();
+        // A held control describes itself without activating on release.
+        CHECK(step(10, {{Event::FingerDown, 0, 938, 633, 100, 1}}) == MatrixRunning);
+        CHECK(!g_IFaceList->HasHint());
+        for (int i = 0; i < 5; ++i) CHECK(step(100, {}) == MatrixRunning);
+        CHECK(g_IFaceList->HasHint());
+        CHECK(step(20, {{Event::FingerUp, 0, 938, 633, 630, 1}}) == MatrixRunning);
+        CHECK(!g_IFaceList->HasHint() && !player->m_ConstructPanel->IsActive());
+        tap(938, 633);
+        CHECK(!g_IFaceList->HasHint() && player->m_ConstructPanel->IsActive());
         auto* chassis = g_IFaceList->m_ChassisPilon;
         CHECK(chassis && chassis->GetVisibility());
         const int original = int(chassis->m_Param2);
@@ -236,7 +244,7 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
         };
         chooseChassis(original == 1 ? 2 : 1);
         chooseChassis(original);
-        click(778, 549); // increase quantity to three
+        tap(765, 550); // also accept a tap beside the small quantity button
         click(778, 549);
         // Resource availability can change between selecting the quantity
         // and confirming the build. Do not charge a partial order.
@@ -270,7 +278,7 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
             checkPortrait(item->AsRobot()->GetMedTexture(), 64);
             checkPortrait(item->AsRobot()->GetBigTexture(), 256);
         }
-        click(685, 682); // cancel the second robot
+        tap(685, 696); // cancel only the second robot through the touch margin
         CHECK(queue.GetItemsCnt() == 2);
         click(700, 640);
         CHECK(queue.GetItemsCnt() == 1);
@@ -331,6 +339,25 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
         CHECK(CMultiSelection::m_GameSelection);
         CHECK(step(0, {{Event::Cancel}}) == MatrixRunning);
         CHECK(!CMultiSelection::m_GameSelection);
+
+        // Two separate 64-bit contacts sharing low bits must stay distinct.
+        constexpr auto a = 1LL << 33, b = 2LL << 33;
+        const auto yaw = camera.GetAngleZ();
+        const auto pitch = camera.GetAngleX();
+        CHECK(step(20, {{Event::FingerDown, 0, 430, 310, 3000, 1, 0, a},
+                        {Event::FingerDown, 0, 610, 310, 3010, 1, 0, b},
+                        {Event::FingerMove, 0, 390, 345, 3050, 1, 0, a},
+                        {Event::FingerMove, 0, 650, 453, 3050, 1, 0, b},
+                        {Event::FingerUp, 0, 390, 345, 3060, 1, 0, a},
+                        {Event::FingerUp, 0, 650, 453, 3060, 1, 0, b}}) == MatrixRunning);
+        CHECK(std::abs(camera.GetAngleZ() - yaw) > .01f);
+        CHECK(std::abs(camera.GetAngleX() - pitch) > .001f);
+        CHECK(step(20, {{Event::FingerDown, 0, 430, 310, 3110, 1, 0, a},
+                        {Event::FingerDown, 0, 610, 310, 3120, 1, 0, b},
+                        {Event::FingerUp, 0, 430, 310, 3180, 1, 0, a},
+                        {Event::FingerUp, 0, 610, 310, 3190, 1, 0, b}}) == MatrixRunning);
+        CHECK(std::abs(camera.GetAngleZ() - yaw) < .001f);
+        CHECK(std::abs(camera.GetAngleX() - pitch) < .001f);
     }
     if (expectedResult) {
         CHECK(step(10, {{Event::ButtonDown, Key::MouseLeft, 420, 325},

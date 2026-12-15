@@ -7,7 +7,6 @@
 #include "CConstructor.h"
 #include "CIFaceMenu.h"
 #include "CInterface.h"
-#include "MatrixHint.hpp"
 
 int gIndex[] = {0, 1, 1, 2, 2, 0, 3, 4, 4, 5, 5, 3};
 
@@ -92,11 +91,7 @@ bool CIFaceButton::OnMouseLBDown() {
 }
 
 void CIFaceButton::OnMouseLBUp() {
-    if (g_IFaceList && g_IFaceList->m_CurrentHint && g_IFaceList->m_CurrentHintControlName == m_strName) {
-        g_IFaceList->m_CurrentHint->Release();
-        g_IFaceList->m_CurrentHint = NULL;
-        g_IFaceList->m_CurrentHintControlName = L"";
-    }
+    if (g_IFaceList) g_IFaceList->HideHint(this);
 
     if (m_Type == IFACE_PUSH_BUTTON) {
         if (GetState() == IFACE_PRESSED) {
@@ -122,25 +117,7 @@ void CIFaceButton::OnMouseLBUp() {
 
 bool CIFaceButton::OnMouseMove(CPoint mouse) {
     if (GetVisibility() && ElementCatch(mouse) && ElementAlpha(mouse)) {
-        if (g_IFaceList->m_CurrentHint && g_IFaceList->m_CurrentHintControlName != m_strName) {
-            g_IFaceList->m_CurrentHint->Release();
-            g_IFaceList->m_CurrentHint = NULL;
-            g_IFaceList->m_CurrentHintControlName = L"";
-        }
-
-        if (g_IFaceList->m_CurrentHint == NULL && m_Hint.HintTemplate != L"") {
-            if (g_IFaceList->CheckShowHintLogic(m_strName)) {
-                g_IFaceList->AddHintReplacements(m_strName);
-                CMatrixHint *hint = CMatrixHint::Build(m_Hint.HintTemplate, m_strName.c_str());
-                int x = Float2Int(m_PosElInX) + m_Hint.x;
-                int y = Float2Int(m_PosElInY) + m_Hint.y;
-                g_IFaceList->CorrectCoordinates(g_ScreenX, g_ScreenY, x, y, hint->m_Width, hint->m_Height, m_strName);
-                hint->Show(x, y);
-                g_IFaceList->m_CurrentHint = hint;
-                g_IFaceList->m_CurrentHintControlName = m_strName;
-            }
-        }
-
+        g_IFaceList->ShowHint(*this);
         if (m_Type == IFACE_PUSH_BUTTON) {
             if (GetState() == IFACE_NORMAL) {
                 SetState(IFACE_FOCUSED);
@@ -170,11 +147,7 @@ bool CIFaceButton::OnMouseMove(CPoint mouse) {
         return TRUE;
     }
     else {
-        if (g_IFaceList->m_CurrentHint && g_IFaceList->m_CurrentHintControlName == m_strName) {
-            g_IFaceList->m_CurrentHint->Release();
-            g_IFaceList->m_CurrentHint = NULL;
-            g_IFaceList->m_CurrentHintControlName = L"";
-        }
+        g_IFaceList->HideHint(this);
         return FALSE;
     }
 

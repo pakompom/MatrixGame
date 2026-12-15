@@ -263,6 +263,8 @@ enum Focus {
 class CIFaceList : public CMain {
     float m_MainX;  // IF_MAIN position
     float m_MainY;
+    CMatrixHint *m_CurrentHint = nullptr;
+    std::wstring m_CurrentHintControlName;
 
 public:
     int m_BaseX;
@@ -275,9 +277,6 @@ public:
     int m_DWeaponY[MAX_WEAPON_CNT];
 
     int m_Pilons[5 * 6];  // 5 pilons max, 6 armors
-
-    CMatrixHint *m_CurrentHint;
-    std::wstring m_CurrentHintControlName;
 
     DWORD m_IfListFlags;
     Focus m_InFocus;
@@ -378,7 +377,9 @@ public:
     bool CorrectCoordinates(int screen_width, int screen_height, int &posx, int &posy, int width, int height,
                             const std::wstring &name);
     void AddHintReplacements(const std::wstring &element_name);
-    bool CheckShowHintLogic(const std::wstring &element_name);
+    void ShowHint(const CIFaceElement &element);
+    void HideHint(const CIFaceElement *owner = nullptr);
+    bool HasHint() const { return m_CurrentHint != nullptr; }
     void LiveRobot(void);
     void EnterRobot(bool pos = false);
     void BeginBuildTurret(int no);

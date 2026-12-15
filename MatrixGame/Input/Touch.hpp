@@ -29,6 +29,7 @@ class TouchControls {
     CMatrixMapStatic* lock = nullptr; // identity only, matched against the visible list each tick
 
     void begin(Finger& finger, Finger& other);
+    void syncMode();
     void transform();
     void steer(Finger& finger);
     void aim(const Finger& finger);
@@ -43,6 +44,7 @@ public:
     void update(int elapsedMs);
     void reset();
     bool back();
+    bool inspecting() const noexcept;
     float strength(EKeyAction action) const noexcept;
     void draw() const;
 };

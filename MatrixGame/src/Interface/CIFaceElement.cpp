@@ -412,9 +412,4 @@ void CIFaceElement::RecalcPos(const float &x, const float &y, bool ichanged) {
 
 void CIFaceElement::SetVisibility(bool visible) {
     INITFLAG(m_Flags, IFEF_VISIBLE, visible);
-    // if(!visible && g_IFaceList && g_IFaceList->m_CurrentHintControlName == m_strName){
-    //    g_IFaceList->m_CurrentHint->Release();
-    //    g_IFaceList->m_CurrentHint = NULL;
-    //    g_IFaceList->m_CurrentHintControlName = L"";
-    //}
 }

@@ -11,6 +11,7 @@ float actionStrength(EKeyAction action);
 #ifdef MATRIX_HOSTED
 float touchStrength(EKeyAction action) noexcept;
 bool usingTouch() noexcept;
+bool allowHints() noexcept;
 float touchScale() noexcept;
 bool edgeScroll() noexcept;
 void drawTouchControls();
