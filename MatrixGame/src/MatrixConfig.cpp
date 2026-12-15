@@ -168,11 +168,13 @@ void CMatrixConfig::ApplySettings(SRobotsSettings *set) {
     m_SkyBox = set->m_SkyBox;
     m_SoftwareCursor = set->m_SoftwareCursor;
 
+#ifndef MATRIX_HOSTED
     m_GammaR.brightness = set->m_Brightness;
     m_GammaR.contrast = set->m_Contrast;
     m_GammaR.gamma = 1.0f;
     m_GammaG = m_GammaR;
     m_GammaB = m_GammaR;
+#endif
 }
 
 void CMatrixConfig::SetDefaults(void) {

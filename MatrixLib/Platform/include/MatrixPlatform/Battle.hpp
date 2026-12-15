@@ -20,56 +20,29 @@ using RobotSoundHandle = std::uintptr_t;
 // Host strings are UTF-16 code units on every platform, never native UTF-32.
 static_assert(sizeof(RobotChar) == 2);
 
-struct SRobotsSettings {
-    std::uintptr_t FDirect3D;
-    std::uintptr_t FD3DDevice;
-    // можно менять во время игры
+// Hosted battles borrow the display and audio device. The host chooses
+// presentation, gamma and multisampling separately from the scene settings.
+struct MatrixBattleSettings {
     bool m_ShowStencilShadows;
     bool m_ShowProjShadows;
-    bool m_IzvratMS;  // извратный selection объектов
-
-    // нужен рестарт
+    bool m_IzvratMS;
     bool m_LandTexturesGloss;
     bool m_ObjTexturesGloss;
     bool m_SoftwareCursor;
-    std::uint8_t m_SkyBox;       // 0 - none, 1 - dds (low quality), 2 - png (high quality)
-    std::uint8_t m_RobotShadow;  // 0 - none, 1 - stencil
-
-    int m_BPP;  // 16, 32
+    std::uint8_t m_SkyBox;
+    std::uint8_t m_RobotShadow;
     int m_ResolutionX;
     int m_ResolutionY;
-    int m_RefreshRate;  // 0-default
-
-    float m_Brightness;
-    float m_Contrast;
-
-    int m_FSAASamples;
     int m_AFDegree;
     float m_MaxDistance;
-    bool m_VSync;
 
-    // Remain an aggregate so zero-initialized settings retain their ABI.
-    static SRobotsSettings generate_default_settings()
-    {
-        SRobotsSettings settings{};
-
-        settings.m_ShowStencilShadows = 1;
-        settings.m_ShowProjShadows = 1;
-        settings.m_IzvratMS = 0;
-        settings.m_LandTexturesGloss = 1;
-        settings.m_ObjTexturesGloss = 1;
-        settings.m_SoftwareCursor = 0;
+    static constexpr MatrixBattleSettings generate_default_settings() {
+        MatrixBattleSettings settings{};
+        settings.m_ShowStencilShadows = settings.m_ShowProjShadows = true;
+        settings.m_LandTexturesGloss = settings.m_ObjTexturesGloss = true;
         settings.m_SkyBox = 2;
         settings.m_RobotShadow = 1;
-        settings.m_BPP = 32;
-        settings.m_RefreshRate = 0;
-        settings.m_Brightness = 0.5;
-        settings.m_Contrast = 0.5;
-        settings.m_FSAASamples = 0;
-        settings.m_AFDegree = 0;
-        settings.m_MaxDistance = 1;
-        settings.m_VSync = 1;
-
+        settings.m_MaxDistance = 1.f;
         return settings;
     }
 };
@@ -85,28 +58,19 @@ struct SRobotGameState {
 
 struct SMGDRangersInterfaceText;
 
-struct SMGDRangersInterface {
-    void(MATRIX_CALL *m_Sound)(RobotChar *path);
-
+struct MatrixBattleServices {
     RobotSoundHandle(MATRIX_CALL *m_SoundCreate)(RobotChar *path, int group, int loop);
     void(MATRIX_CALL *m_SoundDestroy)(RobotSoundHandle id);
     void(MATRIX_CALL *m_SoundPlay)(RobotSoundHandle id);
     int(MATRIX_CALL *m_SoundIsPlay)(RobotSoundHandle id);
     void(MATRIX_CALL *m_SoundVolume)(RobotSoundHandle id, float vol);
     void(MATRIX_CALL *m_SoundPan)(RobotSoundHandle id, float pan);
-    float(MATRIX_CALL *m_SoundGetVolume)(RobotSoundHandle id);
-    float(MATRIX_CALL *m_SoundGetPan)(RobotSoundHandle id);
 
     void(MATRIX_CALL *m_RangersText)(const RobotChar *text, const RobotChar *font, std::uint32_t color, int sizex, int sizey, int alignx, int aligny,
                                    int wordwrap, int smex, int smy, Base::CRect *clipr, SMGDRangersInterfaceText *it);
     void(MATRIX_CALL *m_RangersTextClear)(SMGDRangersInterfaceText *it);
 
     void(MATRIX_CALL *m_ProgressBar)(float val);
-
-    void(MATRIX_CALL *m_Takt)(void);
-
-    void(MATRIX_CALL *m_Begin)(void);
-
     float(MATRIX_CALL *m_MusicVolumeGet)(void);
     void(MATRIX_CALL *m_MusicVolumeSet)(float val);
 };
@@ -119,13 +83,11 @@ struct SMGDRangersInterfaceText {
     int m_SizeY;
 };
 
-// Preserve the x86 host layout and widen only pointer-bearing fields on 64-bit.
-static_assert(std::is_standard_layout_v<SRobotsSettings>);
+static_assert(std::is_standard_layout_v<MatrixBattleSettings>);
 static_assert(sizeof(bool) == 1 && sizeof(int) == 4 && sizeof(float) == 4);
-static_assert(offsetof(SRobotsSettings, m_ShowStencilShadows) == 2 * sizeof(void*));
-static_assert(offsetof(SRobotsSettings, m_BPP) == 2 * sizeof(void*) + 8);
-static_assert(offsetof(SRobotsSettings, m_VSync) == 2 * sizeof(void*) + 44);
-static_assert(sizeof(SRobotsSettings) == 2 * sizeof(void*) + 48);
+static_assert(offsetof(MatrixBattleSettings, m_ResolutionX) == 8);
+static_assert(offsetof(MatrixBattleSettings, m_MaxDistance) == 20);
+static_assert(sizeof(MatrixBattleSettings) == 24);
 static_assert(sizeof(SRobotGameState) == 24);
-static_assert(sizeof(SMGDRangersInterface) == 16 * sizeof(void*));
+static_assert(sizeof(MatrixBattleServices) == 11 * sizeof(void*));
 static_assert(offsetof(SMGDRangersInterfaceText, m_Buf) == sizeof(void*));

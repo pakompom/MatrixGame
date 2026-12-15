@@ -2776,7 +2776,9 @@ void CMatrixMapLogic::Takt(int step) {
     DTRACE();
 
     if (g_RangersInterface) {
+#ifndef MATRIX_HOSTED
         g_RangersInterface->m_Takt();
+#endif
 
         if (FLAG(m_Flags, MMFLAG_MUSIC_VOL_CHANGING)) {
             // The original applies two 0.001/ms steps per tick. Keep that rate,

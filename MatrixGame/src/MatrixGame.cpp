@@ -480,8 +480,9 @@ void CGame::Init(
 
     if (g_RangersInterface) {
         g_MatrixMap->m_Transition.BuildTexture();
-        // g_D3DD->Reset(&g_D3Dpp);
+#ifndef MATRIX_HOSTED
         g_RangersInterface->m_Begin();
+#endif
     }
 
     /*IDirect3DSurface9 * surf;

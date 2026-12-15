@@ -6,7 +6,7 @@
 #ifndef MATRIX_SAMPLER_INCLUDE
 #define MATRIX_SAMPLER_INCLUDE
 
-struct SRobotsSettings;
+#include "MatrixGameDll.hpp"
 
 class CMatrixSampleStateManager {
 public:
