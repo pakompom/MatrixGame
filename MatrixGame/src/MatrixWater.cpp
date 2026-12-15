@@ -190,9 +190,6 @@ CMatrixWater::CMatrixWater() : CMain() {
 
     const int pole = (WATER_SIZE) * (WATER_SIZE);
     for (int i = 0; i < pole; ++i) {
-        // h[i] = (float)(rand()%255)/255.0f;
-        // r[i] = (float)(rand()%1024)/2500.0f;//3024.0f;
-        r[i] = (float)512 / 2500.0f;  // 3024.0f;
         f[i] = MatrixRandom::Rnd() % (SIN_TABLE_SIZE - 1);
     }
 
@@ -320,7 +317,7 @@ void CMatrixWater::FillVB(int k) {
 
     m_angle += k;
     for (int zzz = 0; zzz < pole_size; ++zzz) {
-        h[zzz] = r[zzz] * SinCosTable[(m_angle + f[zzz]) & (SIN_TABLE_SIZE - 1)];
+        h[zzz] = WaveAmplitude * SinCosTable[(m_angle + f[zzz]) & (SIN_TABLE_SIZE - 1)];
     }
 
     int j;

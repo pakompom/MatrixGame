@@ -432,6 +432,15 @@ struct CMatrixMap::SCalcVisRuntime {
     int i, j;
 };
 
+// DrawWater scales the animated grid in all three axes. Testing a flat
+// plane drops edge tiles whose crests still cover pixels or MSAA samples.
+static bool waterVisible(const CMatrixCamera& camera, D3DXVECTOR3 mins, D3DXVECTOR3 maxs) {
+    constexpr float height = CMatrixWater::WaveAmplitude * (GLOBAL_SCALE * MAP_GROUP_SIZE / WATER_SIZE);
+    mins.z -= height;
+    maxs.z += height;
+    return camera.IsInFrustum(mins, maxs);
+}
+
 void CMatrixMap::CheckCandidate(SCalcVisRuntime &visRuntime, CMatrixMapGroup *mapGroup) {
     int i0 = NPOS - 1;
     int i1 = 0;
@@ -484,7 +493,7 @@ void CMatrixMap::CheckCandidate(SCalcVisRuntime &visRuntime, CMatrixMapGroup *ma
             D3DXVECTOR3 mins(mapGroup->GetPos0().x, mapGroup->GetPos0().y, WATER_LEVEL);
             D3DXVECTOR3 maxs(mins.x + float(MAP_GROUP_SIZE * GLOBAL_SCALE),
                              mins.y + float(MAP_GROUP_SIZE * GLOBAL_SCALE), WATER_LEVEL);
-            if (m_Camera.IsInFrustum(mins, maxs)) {
+            if (waterVisible(m_Camera, mins, maxs)) {
                 m_VisWater.push_back(mapGroup->GetPos0());
             }
         }
@@ -706,7 +715,7 @@ void CMatrixMap::CalcMapGroupVisibility(void) {
                     i0 = i1++;
                 }
 
-                if (m_Camera.IsInFrustum(p0, p1)) {
+                if (waterVisible(m_Camera, p0, p1)) {
                     m_VisWater.push_back(*(D3DXVECTOR2 *)&p0);
                 }
             invisible_w:;

@@ -65,13 +65,14 @@ struct SMatrixMapWaterVertex {
 
 class CMatrixWater : public CMain {
     float h[WATER_SIZE * WATER_SIZE];
-    float r[WATER_SIZE * WATER_SIZE];
     int f[WATER_SIZE * WATER_SIZE];
 
     int m_angle;
     int m_next_time;
 
 public:
+    static constexpr float WaveAmplitude = 512.0f / 2500.0f;
+
     D3D_VB m_VB;
     D3D_IB m_IB;
     CTextureManaged *m_WaterTex1;
