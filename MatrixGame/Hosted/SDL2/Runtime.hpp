@@ -8,12 +8,14 @@ struct MatrixViewport {
     int windowW, windowH, outputW, outputH, x, y, w, h;
     float density;
 };
+static_assert(sizeof(MatrixViewport) == 36);
 
 // The application owns the SDL queue, display and shared device. Pass through
 // physical input unchanged. The runtime controls when to wait, update and draw.
 enum MatrixPoll { PollFailed = -1, PollEmpty, PollEvent, PollCancel, PollSuspend, PollResume, PollClose };
+enum MatrixPlatformFlags : std::uint32_t { MatrixNativeCursor = 1, MatrixMobile = 2, MatrixMobileUI = 4 };
 struct MatrixPlatform {
-    std::uint32_t size, rate, nativeCursor, mobile;
+    std::uint32_t size, eventSize, rate, flags;
     int (MATRIX_ENTRY *poll)(SDL_Event*);
     void (MATRIX_ENTRY *wait)(std::uint32_t ms);
     const MatrixRenderTarget* (MATRIX_ENTRY *acquire)(MatrixViewport*);

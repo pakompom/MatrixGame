@@ -57,7 +57,7 @@ void validate(const MatrixLaunch* launch) {
         || !launch->settings || !launch->callbacks)
         throw std::invalid_argument("Incomplete MatrixGame launch request");
     const auto& settings = *launch->settings;
-    if (settings.m_ResolutionX < 1024 || settings.m_ResolutionY < 720 ||
+    if (settings.m_ResolutionX < Matrix::Host::MinWidth || settings.m_ResolutionY < Matrix::Host::MinHeight ||
         settings.m_ResolutionX > 16384 || settings.m_ResolutionY > 16384)
         throw std::invalid_argument("Unsupported planetary battle dimensions");
     const auto& cb = *launch->callbacks;
@@ -163,6 +163,11 @@ bool valid(MatrixSession* session, const Call& call, MatrixError* error) noexcep
 }
 
 namespace Matrix::Host {
+bool validateLaunch(const MatrixLaunch* launch, MatrixError* error) noexcept {
+    try { validate(launch); return true; }
+    catch (...) { reportException(error); return false; }
+}
+
 bool supportsCursor() noexcept { return active && active->output.cursor; }
 bool setCursor(const MatrixCursorSheet* sheet, int frame) noexcept {
     return supportsCursor() && active->output.cursor(active->output.context, sheet, frame);
@@ -178,8 +183,8 @@ MatrixSession* MATRIX_ENTRY matrix_session_begin(const MatrixLaunch* launch, con
         report(error, "A planetary battle is already active");
         return nullptr;
     }
+    if (!Matrix::Host::validateLaunch(launch, error)) return nullptr;
     try {
-        validate(launch);
         if (!output) throw std::invalid_argument("Missing battle output");
         active.emplace(*launch, *output);
         active->start(*launch);
