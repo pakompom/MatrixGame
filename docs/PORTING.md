@@ -1,28 +1,28 @@
 # Porting notes
 
-Use `MatrixHosted` to embed the engine in a game. The host builds the static
-library from `MatrixGame/Hosted` and supplies the window, graphics device,
-input, text and audio. The [legacy DLL](#legacy-dll-interface) uses Direct3D 9.
+Use `MatrixHosted` to embed the engine. The host supplies the window,
+graphics device, input, text and audio. The [legacy DLL](#legacy-dll-interface)
+uses Direct3D 9.
 
 ## Hosted sessions
 
-Call the [session API](../MatrixGame/Hosted/Session.hpp) on the game thread.
-Use UTF-8 for paths and UTF-16 for game text. Both sides must use the same
-[Sokol header](../ThirdParty/sokol/README.md). Keep the host callbacks and
-device alive through shutdown.
+For SDL2, define the `SDL2::SDL2` target before adding `MatrixHosted` and call
+[`matrix_run`](../MatrixGame/Hosted/SDL2/Runtime.hpp) on the game thread.
+Pass through SDL input events with their original timestamps. MatrixGame
+handles controls, cursors and frame pacing. A nonnegative outcome stands
+even if shutdown reports a warning.
 
-1. Call `matrix_session_begin` with the game and writable roots, map, settings,
-   host callbacks and initial render target. Only one session may be active.
-2. Feed events and unscaled elapsed milliseconds to `matrix_session_step`.
-   While it returns `MatrixRunning`, draw with `matrix_session_draw` and
-   present the frame in the host. A device replacement requires a new target
-   generation.
-3. Call `matrix_session_end` once for every successful begin, including after
-   a failed step or draw. It returns the signed battle duration and counters
-   through the statistics pointer.
+Static hosts with their own frame loop can use the [session API](../MatrixGame/Hosted/Session.hpp).
+After `matrix_session_begin`, pass events and unscaled milliseconds to
+`matrix_session_step`. While it returns `MatrixRunning`, call
+`matrix_session_draw` and present the frame. Call `matrix_session_end` once
+per successful begin, including after errors. Only one session may run at a time.
 
-The frame clock accumulates fractional milliseconds, drops paused time and
-caps the step at 100 ms. It applies the four-times speed setting internally.
+Use UTF-8 for paths, UTF-16 for game text and the same [Sokol header](../ThirdParty/sokol/README.md)
+on both sides. Keep callbacks and the [device record](../MatrixLib/Platform/include/MatrixPlatform/RenderTarget.h)
+alive through shutdown. Advance `frame` on every submission and `generation`
+on device replacement, including during loading. The optional `screen` view
+borrows the host's last frame for the transition.
 
 ## Native tests
 
