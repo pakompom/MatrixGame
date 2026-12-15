@@ -53,6 +53,24 @@ int main() {
     for (unsigned y = 0; y < 2; ++y)
         CHECK(std::memcmp(restored.Data() + y * restored.Pitch(), pixels.data() + y * 20, 12) == 0);
 
+    // Odd RGB offsets occur when terrain borders copy their immediate neighbors.
+    CBitmap terrain;
+    terrain.CreateRGB(3, 2);
+    terrain.Fill({0, 0}, {3, 2}, 0x332211);
+    terrain.Copy({1, 0}, {2, 1}, bitmap, {0, 0});
+    CHECK(std::memcmp(terrain.Data() + 3, pixels.data(), 3) == 0);
+    CHECK(std::memcmp(terrain.Data() + 6, pixels.data() + 4, 3) == 0);
+    terrain.Copy({1, 0}, {2, 1}, terrain, {0, 0});
+    CHECK(terrain.Data()[3] == 0x11 && terrain.Data()[4] == 0x22 && terrain.Data()[5] == 0x33);
+    CHECK(std::memcmp(terrain.Data() + 6, pixels.data(), 3) == 0);
+    terrain.MergeWithAlpha({1, 1}, {1, 1}, bitmap, {0, 0});
+    const auto* mixed = terrain.Data() + terrain.Pitch() + 3;
+    CHECK(mixed[0] == 15 && mixed[1] == 31 && mixed[2] == 47);
+    CBitmap expanded;
+    expanded.CreateRGBA(1, 1);
+    expanded.Copy({0, 0}, {1, 1}, terrain, {1, 1});
+    CHECK(std::memcmp(expanded.Data(), mixed, 3) == 0 && expanded.Data()[3] == 255);
+
     CBuf dds; bitmap.SaveInDDSUncompressed(dds);
     auto data = std::span(dds.Buff<std::uint8_t>(), dds.Len());
     CHECK(data.size() == 128 + 24 && std::memcmp(data.data(), "DDS ", 4) == 0);

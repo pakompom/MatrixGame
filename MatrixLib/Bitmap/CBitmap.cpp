@@ -15,6 +15,7 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <span>
 
 #define BMF_USER        0
@@ -403,32 +404,27 @@ void CBitmap::Copy(const Base::CPoint &pdes, const Base::CPoint &size, const CBi
 
     if (bmsou.m_Format != m_Format)
         return;
-    // if(bmsou.m_BytePP!=m_BytePP) return;
-    // if(bmsou.m_BitPP!=m_BitPP) return;
+    if (size.x <= 0 || size.y <= 0)
+        return;
 
     if (bmsou.m_BytePP == m_BytePP) {
-        int len = size.x * m_BytePP;
-        for (int y = 0; y < size.y; y++, des += m_Pitch, sou += bmsou.m_Pitch) {
-            memcpy(des, sou, len);
+        // Terrain atlases fill their seams by copying adjacent pixels in place.
+        const bool backwards = m_Data == bmsou.m_Data && pdes.y > spsou.y;
+        for (int i = 0; i < size.y; ++i) {
+            const int y = backwards ? size.y - i - 1 : i;
+            std::memmove(des + y * m_Pitch, sou + y * bmsou.m_Pitch, size.x * m_BytePP);
         }
     }
-    else
-    // fix this brunch for non 3 or 4 bytePP images
-    {
-        uint32_t alpha = bmsou.m_BytePP == 3 ? 0xFF000000 : 0;
-        for (int y = 0; y < size.y; y++, des += m_Pitch, sou += bmsou.m_Pitch) {
-            uint8_t *des1 = des;
-            uint8_t *sou1 = sou;
-            for (int i = 0; i < (size.x - 1); ++i, sou1 += bmsou.m_BytePP, des1 += m_BytePP) {
-                uint32_t color = *((uint32_t *)sou1) | alpha;
-                *((uint32_t *)des1) = color;
+    else if (m_BytePP >= 3 && bmsou.m_BytePP >= 3) {
+        // RGB pixels need not be word aligned, including the final one in a row.
+        for (int y = 0; y < size.y; ++y) {
+            auto *out = des + y * m_Pitch;
+            const auto *in = sou + y * bmsou.m_Pitch;
+            for (int x = 0; x < size.x; ++x, out += m_BytePP, in += bmsou.m_BytePP) {
+                std::memcpy(out, in, 3);
+                if (m_BytePP == 4)
+                    out[3] = 255;
             }
-            int c = std::min(bmsou.m_BytePP, m_BytePP);
-            while (c--) {
-                *des1++ = *sou1++;
-            }
-            if (alpha)
-                *des1 = 0xFF;
         }
     }
 }
@@ -443,34 +439,11 @@ void CBitmap::Fill(const Base::CPoint &pdes, const Base::CPoint &size, uint32_t 
     int desnl = m_Pitch - size.x * m_BytePP;
     int desnp = m_BytePP;
 
-    if (m_BytePP == 1) {
-        for (int y = 0; y < size.y; y++, des += desnl) {
-            for (int x = 0; x < size.x; x++, des += desnp) {
-                *(uint8_t *)des = (uint8_t)color;
-            }
-        }
-    }
-    else if (m_BytePP == 2) {
-        for (int y = 0; y < size.y; y++, des += desnl) {
-            for (int x = 0; x < size.x; x++, des += desnp) {
-                *(uint16_t *)des = (uint16_t)color;
-            }
-        }
-    }
-    else if (m_BytePP == 3) {
-        for (int y = 0; y < size.y; y++, des += desnl) {
-            for (int x = 0; x < size.x; x++, des += desnp) {
-                *(uint16_t *)des = (uint16_t)color;
-                *(uint8_t *)(des + 2) = (uint8_t)(color >> 16);
-            }
-        }
-    }
-    else if (m_BytePP == 4) {
-        for (int y = 0; y < size.y; y++, des += desnl) {
-            for (int x = 0; x < size.x; x++, des += desnp) {
-                *(uint32_t *)des = color;
-            }
-        }
+    if (m_BytePP < 1 || m_BytePP > 4)
+        return;
+    for (int y = 0; y < size.y; ++y, des += desnl) {
+        for (int x = 0; x < size.x; ++x, des += desnp)
+            std::memcpy(des, &color, m_BytePP);
     }
 }
 
@@ -490,6 +463,9 @@ void CBitmap::MergeByMask(const Base::CPoint &pdes, const Base::CPoint &size, co
     if (pdes.x < 0 || pdes.y < 0)
         return;
     if ((pdes.x + size.x) > m_Size.x || (pdes.y + size.y) > m_Size.y)
+        return;
+
+    if (spm.x < 0 || spm.y < 0 || spm.x + size.x > mask.m_Size.x || spm.y + size.y > mask.m_Size.y)
         return;
 
     if (bm1.m_Format != bm2.m_Format)
@@ -596,94 +572,20 @@ void CBitmap::MergeWithAlpha(const Base::CPoint &pdes, const Base::CPoint &size,
     if (bmsou.m_BytePP != 4)
         return;
 
-    if (m_BytePP == 3) {
-        for (int y = 0; y < size.y; y++, des += desnl, sou += sounl) {
-            for (int x = 0; x < size.x; x++, des += desnp, sou += sounp) {
-                uint32_t color = *(uint32_t *)sou;
-                uint32_t ocolor = uint32_t(*(uint16_t *)des) | (uint32_t(*((uint8_t *)des + 2)) << 16);
-
-                uint8_t alpha = uint8_t(color >> 24);
-                uint8_t R = uint8_t((color >> 16) & 0xFF);
-                uint8_t G = uint8_t((color >> 8) & 0xFF);
-                uint8_t B = uint8_t((color)&0xFF);
-
-                uint8_t oR = uint8_t((ocolor >> 16) & 0xFF);
-                uint8_t oG = uint8_t((ocolor >> 8) & 0xFF);
-                uint8_t oB = uint8_t((ocolor)&0xFF);
-
-                if (alpha == 0)
-                    continue;
-                else if (alpha == 255) {
-                    ocolor = color;
-                }
-                else {
-                    float A = float(alpha) / 255.0f;
-                    float nA = 1.0f - A;
-
-                    int oiB = static_cast<int>(float(B) * A + float(oB) * nA);
-                    int oiG = static_cast<int>(float(G) * A + float(oG) * nA);
-                    int oiR = static_cast<int>(float(R) * A + float(oR) * nA);
-
-                    ocolor = ((oiB > 255) ? 255 : oiB) | (((oiG > 255) ? 255 : oiG) << 8) |
-                             (((oiR > 255) ? 255 : oiR) << 16);
-                }
-
-                *des = uint8_t(ocolor & 0xFF);
-                *(des + 1) = uint8_t((ocolor >> 8) & 0xFF);
-                *(des + 2) = uint8_t((ocolor >> 16) & 0xFF);
+    for (int y = 0; y < size.y; ++y, des += desnl, sou += sounl) {
+        for (int x = 0; x < size.x; ++x, des += desnp, sou += sounp) {
+            if (sou[3] == 0)
+                continue;
+            if (sou[3] == 255) {
+                std::memcpy(des, sou, m_BytePP);
+                continue;
             }
-        }
-    }
-    else {
-        for (int y = 0; y < size.y; y++, des += desnl, sou += sounl) {
-            for (int x = 0; x < size.x; x++, des += desnp, sou += sounp) {
-                uint32_t color = *(uint32_t *)sou;
-                uint32_t ocolor = *(uint32_t *)des;
-                uint8_t alpha = uint8_t(color >> 24);
-                uint8_t R = uint8_t((color >> 16) & 0xFF);
-                uint8_t G = uint8_t((color >> 8) & 0xFF);
-                uint8_t B = uint8_t((color)&0xFF);
-
-                uint8_t oalpha = uint8_t(ocolor >> 24);
-                uint8_t oR = uint8_t((ocolor >> 16) & 0xFF);
-                uint8_t oG = uint8_t((ocolor >> 8) & 0xFF);
-                uint8_t oB = uint8_t((ocolor)&0xFF);
-
-                if (alpha == 0)
-                    continue;
-                else if (alpha == 255) {
-                    ocolor = color;
-                }
-                else {
-                    float A = float(alpha) / 255.0f;
-                    float nA = 1.0f - A;
-
-                    int oiB = static_cast<int>(float(B) * A + float(oB) * nA);
-                    int oiG = static_cast<int>(float(G) * A + float(oG) * nA);
-                    int oiR = static_cast<int>(float(R) * A + float(oR) * nA);
-
-                    int oiA = static_cast<int>(oalpha + float(255 - oalpha) * A);
-
-                    ocolor = ((oiB > 255) ? 255 : oiB) | (((oiG > 255) ? 255 : oiG) << 8) |
-                             (((oiR > 255) ? 255 : oiR) << 16) | (((oiA > 255) ? 255 : oiA) << 24);
-
-                    /*
-                    ocolor = uint8_t ( float(B)*A + float(oB)*nA ) |
-                            (uint8_t ( float(G)*A + float(oG)*nA ) << 8) |
-                            (uint8_t ( float(R)*A + float(oR)*nA ) << 16) |
-                            (( oalpha + uint8_t(((255-oalpha)*(uint32_t(alpha)<<8))>>16) ) << 24);
-                    */
-                }
-
-                if (m_BytePP == 3) {
-                    *des = uint8_t(ocolor);
-                    *(des + 1) = uint8_t(ocolor >> 8);
-                    *(des + 2) = uint8_t(ocolor >> 16);
-                }
-                else {
-                    *(uint32_t *)des = ocolor;
-                }
-            }
+            // Keep the original float arithmetic and truncation for blended terrain.
+            const float alpha = float(sou[3]) / 255.0f;
+            for (int i = 0; i < 3; ++i)
+                des[i] = static_cast<uint8_t>(float(sou[i]) * alpha + float(des[i]) * (1.0f - alpha));
+            if (m_BytePP == 4)
+                des[3] = static_cast<uint8_t>(des[3] + float(255 - des[3]) * alpha);
         }
     }
 }
