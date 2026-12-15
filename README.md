@@ -7,13 +7,41 @@ Forked from (repo with some updates and fixes): https://github.com/murgesku/Matr
 
 ---
 
-The purpose of this repo is to make the game great again.
+## Portable planetary battles
 
-Not only from the gameplay perspective, but the code itself. Think of it as of C++ exercise, where you can use all your knowledge and full power of C++ (almost) to make this world better.
+`MatrixHosted` is the C++20 engine used by SpaceRangersHD_FPC. To play, build
+the main game following its `BUILDING.md`, point it at an installed game data
+directory, and select **Planetary Battles** from the main menu. The host owns
+the window, graphics device, sound, text rendering and input. It runs the
+battle simulation and renders the 3D view through the same device as the 2D
+game. The hosted target supports Windows, Linux, macOS, Android, iOS and
+WebAssembly, including native x86-64 and ARM64 builds.
 
-Improve pathfinding algorithm? Create better robots AI? If you'd like to be a part of it — see **Contribution** section below.
+### Build and test the engine separately
 
-## Dependencies
+Use CMake 3.24+, Ninja, a C++20 compiler and development packages for zlib,
+libpng and libjpeg. From this directory, run the following commands.
+
+```sh
+cmake -S . -B build/hosted -G Ninja -DCMAKE_BUILD_TYPE=Release -DMATRIXGAME_BUILD_HOSTED=ON -DMATRIXGAME_BUILD_ENGINE=OFF -DMATRIXGAME_ASSET_ROOT=/path/to/game
+cmake --build build/hosted
+ctest --test-dir build/hosted --output-on-failure
+```
+
+The result is a static library and a set of test programs. Omit
+`MATRIXGAME_ASSET_ROOT` to run only tests that need no installed resources.
+With a game directory containing `DATA/robots.pkg`, CTest also loads battles
+and exercises input, callbacks, statistics and teardown. These tests use
+Sokol's dummy graphics backend. Check the actual graphics through the main
+game. See [the porting notes](docs/PORTING.md) for the session interface
+and platform boundaries.
+
+## Legacy Windows x86 build
+
+The remaining build instructions cover the original Direct3D 9 executable
+and DLL. The DLL must match the 32-bit Windows host.
+
+### Dependencies
 The game uses `DirectX 9 API`, so it requires DirectX SDK with corresponding headers/libs to be installed. 
 In the original repo the `DirectX SDK (June 2010)` has been used, and as it works I see no reason to change it.
 
@@ -21,9 +49,7 @@ Fortunately you can simply use the commands from the [workflow file](https://git
 
 But if you are using the **MinGW32** compiler then you do **NOT** need to install the DirectX 9 at all because it is shipped alongside the compiler.
 
-## Building
-
-Only `x86` game build exists, so you have no reason to build the `x64` version of this project. Even if you try it will not work. So don't do it.
+### Building
 
 Depending on the build options, the output artifact is either a standalone executable file `(.EXE)` that can be run independently or a library `(.DLL)` to be used directly with the Space Rangers 2 game.
 
@@ -78,13 +104,7 @@ This way will probably become the new canonical one day.
 
 It is also possible to cross compile on Linux, see [docs/CROSS_COMPILATION.md](docs/CROSS_COMPILATION.md).
 
-## Testing
-
-There are no unit-tests, and in fact no any other sort of tests. In general to test the game - play it! If it runs - that's already a good sign. If it works and does not crash - perfect, it's not broken. If you're too lazy even to play - build the game with cheats enabled and use _AUTO_ cheat for game to play itself. Just keep an eye on it and feel free to call it "self-testing" ;)
-
-Of course if you've just updated some specific aspect of the game - you'd better focus on testing that specific part.
-
-There are two ways to playtest it...
+## Testing the legacy Windows build
 
 ### Build as a DLL (canonical way)
 

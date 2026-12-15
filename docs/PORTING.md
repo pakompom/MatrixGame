@@ -1,7 +1,31 @@
 # Native port
 
-The portable foundations build on macOS, Linux, and Windows without DirectX.
-The playable game still requires Windows/D3D9. No placeholder renderer is used.
+The portable `MatrixHosted` engine runs inside SpaceRangersHD_FPC. Its
+`MatrixGame/Hosted` CMake subdirectory builds a static library with the
+embedding toolchain. The legacy Windows target retains its D3D9 entry points.
+
+## Hosted sessions
+
+`MatrixGame/Hosted/Session.hpp` declares the C entry points. The host supplies
+the Sokol implementation and owns presentation. Both sides include the same
+header from `ThirdParty/sokol`. Keep callbacks and the device alive until the
+session has ended.
+
+1. Call `matrix_session_begin` with the game and writable roots, map, settings,
+   host callbacks and initial render target. Only one session may be active.
+2. Feed events and unscaled elapsed milliseconds to `matrix_session_step`.
+   While it returns `MatrixRunning`, draw with `matrix_session_draw` and
+   present the frame in the host. A device replacement requires a new target
+   generation.
+3. Call `matrix_session_end` once for every successful begin, including after
+   a failed step or draw. It returns the signed battle duration and counters
+   through the statistics pointer.
+
+The [hosted build](../README.md#build-and-test-the-engine-separately) enables
+headless renderer and real-map tests. The presets below exercise the portable
+foundations and SDL3 window harness separately.
+
+## Foundation tests
 
 Configure, build, and test with CMake 3.24+, Ninja, and a C++20 compiler:
 
@@ -209,8 +233,7 @@ clock retains fractional milliseconds, drops paused time, and keeps the original
 `MatrixHostAbiFixture` is a separately named test plugin, not a game library. Its
 host test loads/unloads the module, resolves the real entry-point name, invokes
 the function table, and checks UTF-16 plus callbacks carrying high pointer bits.
-The playable macOS/Linux engine is still pending; this test does not claim to run
-a battle or provide a renderer.
+The separate `MatrixHostedSessionTest` loads actual maps through the session API.
 
 `MatrixResourceFixture` additionally exercises actual package/config startup in
 a loaded module. Its host starts in an unrelated empty directory, retries after
@@ -236,5 +259,5 @@ disable that target so foundations can be tested without the DirectX SDK.
   independently of graphics. Version an interface only where required.
 - Keep platform services below game and renderer code. Do not implement a broad
   replacement `windows.h` or silently successful graphics stubs.
-- Preserve native D3D9 on Windows; introduce the portable renderer only after
-  resource loading, lifetime, and library boundaries are tested.
+- Keep the legacy D3D9 entry points isolated from the hosted renderer and its
+  host-owned graphics device.
