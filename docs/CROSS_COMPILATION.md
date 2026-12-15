@@ -1,71 +1,46 @@
-# Cross-compiling MatrixGame on Linux
+# Building the Windows version on Linux
 
-You can cross-compile the game on Linux for Windows and then launch it using wine!
+This guide covers the legacy 32-bit Direct3D 9 build. For native Linux builds,
+see [Building the portable engine](../README.md#building-the-portable-engine).
 
-You can also debug it! 
+## Build
 
-The problems are:
-- There is no text in the game (if you run standalone game on Linux).
-- There is no pretty prints inside debugger (you would need to compile the gdb with python enabled).
+Install CMake 3.24+, Ninja and the i686 MinGW-w64 toolchain. On Arch Linux,
+install the following packages.
 
-### Install dependencies
+```sh
+sudo pacman -S cmake ninja mingw-w64-gcc mingw-w64-headers mingw-w64-winpthreads mingw-w64-binutils mingw-w64-crt
+```
 
-- Arch Linux: `sudo pacman -S cmake ninja`
+Run these commands from the repository root to build the standalone executable.
 
-### Install cross-compiler
+```sh
+cmake -S . -B build/win32 -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/linux-toolchain.cmake -DCMAKE_BUILD_TYPE=Release -DMATRIXGAME_BUILD_DLL=OFF -DMATRIXGAME_PKG_SPACE_RANGERS=/path/to/game
+cmake --build build/win32 --target MatrixGame
+```
 
-There is a linux compiler which can target Windows, install it:
+For the DLL, configure a separate build directory and omit
+`-DMATRIXGAME_BUILD_DLL=OFF` and `-DMATRIXGAME_PKG_SPACE_RANGERS=...`.
 
-- Arch Linux: `sudo pacman -S mingw-w64-gcc mingw-w64-headers mingw-w64-winpthreads mingw-w64-binutils mingw-w64-crt`
+## Run with Wine
 
-### Configure CMake project
+Use a Wine installation with 32-bit support. Check the
+[configuration and game files](../README.md#running-the-windows-build)
+beside the executable, then run it from its output directory.
 
-Specify the toolchain file when configuring:
+```sh
+cd build/win32/MatrixGame
+wine MatrixGame.exe
+```
 
-`cmake -B build -G "Ninja" -DCMAKE_TOOLCHAIN_FILE="cmake/linux-toolchain.cmake"`
+If Wine reports a missing MinGW runtime DLL, copy the matching 32-bit DLL
+beside the executable. On Arch Linux, look in `/usr/i686-w64-mingw32/bin/`
+for `libgcc_s_dw2-1.dll`, `libstdc++-6.dll` and `libwinpthread-1.dll`.
+Text may be missing in the standalone executable under Wine.
 
-If you are using GUI cmake click "custom toolchain file" and choose `cmake/linux-toolchain.cmake`
+## Debugging
 
-### Building
-
-`cmake --build build`
-
-Or if you are using CLion IDE you can open the `./build` directory as project and then you'll be able to build/run by pressing "Build/Run/Debug". The IDE will take care of running the game using `wine` under the hood.
-
-### Running
-
-If you don't have the CLion IDE you can run the game with
-
-`wine MatrixGame.exe`
-
-You may be required to bring some libraries to to directory with the game:
-- `libgcc_s_dw2-1.dll`
-- `libstdc++-6.dll`
-- `libwinpthread-1.dll`
-
-If it is the case you can copy them from `/usr/i686-w64-mingw32/bin/`.
-
-## Debugging on linux
-
-It's not easy but possible!
-
-Since the game can only be built for Windows it can only be run under `wine` on Linux.
-
-Therefore, there are 2 ways to debug:
-
-- Run PE (.exe) windows debugger(gdb) under `wine` alongside the game (which is also run under `wine`).
-- Using an ELF linux cross-debugger(runs on Linux, understands only Windows) and then run the game using `gdb-server.exe` under `wine` and try to connect. (**untested**) 
-
-The only way I tested (and it worked) was to use `/usr/i686-w64-mingw32/bin/gdb.exe` as the debugger of choice in CLion IDE.
-
-### Download Windows debugger
-
-- Arch linux: `yay -S mingw-w64-gdb`
-
-Select the `/usr/i686-w64-mingw32/bin/gdb.exe` as the debugger of choice inside CLion.
-
-Set up a breakpoint inside IDE and press "Debug".
-
-The only problem is that the `gdb.exe` which comes from `mingw-w64-gdb` package on AUR was built without python support so it lacks good display of std templates, such as `std::wstring`.
-
-If you want good printing you would need to compile the debugger yourself with python enabled option!
+Configure with `-DCMAKE_BUILD_TYPE=Debug` and run the Windows version of GDB
+under Wine. In CLion, select `/usr/i686-w64-mingw32/bin/gdb.exe` as the debugger
+if installed there. Pretty-printing C++ types such as `std::wstring` requires
+a Python-enabled GDB and the libstdc++ pretty-printers.

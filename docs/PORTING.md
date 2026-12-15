@@ -1,15 +1,15 @@
-# Native port
+# Porting notes
 
-The portable `MatrixHosted` engine runs inside SpaceRangersHD_FPC. Its
-`MatrixGame/Hosted` CMake subdirectory builds a static library with the
-embedding toolchain. The legacy Windows target retains its D3D9 entry points.
+Use `MatrixHosted` to embed the engine in a game. The host builds the static
+library from `MatrixGame/Hosted` and supplies the window, graphics device,
+input, text and audio. The [legacy DLL](#legacy-dll-interface) uses Direct3D 9.
 
 ## Hosted sessions
 
-`MatrixGame/Hosted/Session.hpp` declares the C entry points. The host supplies
-the Sokol implementation and owns presentation. Both sides include the same
-header from `ThirdParty/sokol`. Keep callbacks and the device alive until the
-session has ended.
+Call the [session API](../MatrixGame/Hosted/Session.hpp) on the game thread.
+Use UTF-8 for paths and UTF-16 for game text. Both sides must use the same
+[Sokol header](../ThirdParty/sokol/README.md). Keep the host callbacks and
+device alive through shutdown.
 
 1. Call `matrix_session_begin` with the game and writable roots, map, settings,
    host callbacks and initial render target. Only one session may be active.
@@ -21,181 +21,124 @@ session has ended.
    a failed step or draw. It returns the signed battle duration and counters
    through the statistics pointer.
 
-The [hosted build](../README.md#build-and-test-the-engine-separately) enables
-headless renderer and real-map tests. The presets below also exercise the
-portable foundations and SDL3 window harness.
+The frame clock accumulates fractional milliseconds, drops paused time and
+caps the step at 100 ms. It applies the four-times speed setting internally.
 
 ## Native tests
 
-Configure, build, and test with CMake 3.24+, Ninja, and a C++20 compiler:
+The [basic build](../README.md#building-the-portable-engine) runs without a
+display. The `native-*` presets also build the SDL3 window harness. Install
+SDL3 3.2+ or add `-DMATRIXGAME_BUILD_WINDOWING=OFF` when configuring.
 
-```
+```sh
 cmake --preset native-debug
 cmake --build --preset native-debug
 ctest --preset native-debug
 ```
 
-`native-release` and `native-sanitize` provide equivalent release and ASan/UBSan
-builds. Sanitizers require Clang or GCC. Build directories never contain source
-changes. Set `MATRIXGAME_ASSET_ROOT` to a separate game installation to enable
-the map tests. Keep assets outside version control and read-only during tests.
-The presets require development packages for zlib, libpng, libjpeg and SDL3.
-Windows builders can fetch pinned zlib and libpng releases with
-`MATRIXGAME_FETCH_DEPS=ON` (the Windows default).
+- Use `ctest --preset native-debug -LE gui` to skip tests that open windows.
+- Add `-DMATRIXGAME_ASSET_ROOT=/path/to/game` at configure time to test
+  installed packages and battle sessions.
+- Use `native-release` for optimized builds or `native-sanitize` for ASan and
+  UBSan with Clang or GCC.
 
-On the tested macOS system, Apple Clang 21's ASan fails to unregister globals
-when a dylib unloads, then reports an ODR violation on reloading it. A two-line
-plugin containing one integer reproduces this independently of the game.
-Upstream LLVM 23 passes the same test. To run the complete sanitizer suite using
-Homebrew LLVM, without replacing the default build:
+On macOS, Apple Clang 21's ASan can report a false ODR violation when a test
+reloads a dynamic library. To run the suite with Homebrew LLVM, use a separate
+build directory.
 
-```
+```sh
 cmake --preset native-sanitize -B build/native-sanitize-llvm -DCMAKE_OSX_SYSROOT=macosx -DCMAKE_C_COMPILER="$(brew --prefix llvm)/bin/clang" -DCMAKE_CXX_COMPILER="$(brew --prefix llvm)/bin/clang++"
 cmake --build build/native-sanitize-llvm
 ctest --test-dir build/native-sanitize-llvm --output-on-failure
 ```
 
-ODR checks remain enabled. This compiler issue does not affect Release loading.
+## Files and logging
 
-The game-facing `CFile` now uses the native file layer and the portable package
-reader on every platform. `CFile::SetDataRoot` and `SetWriteRoot` separate installed
-resources from writable output without changing the host's working directory.
-Loose files override packages. Extensions are tried in the supplied order;
-ASCII case and legacy backslashes are accepted. Package streams retain ownership
-of their package after the mount list is released.
+`Base::FileEnvironment` mounts packages and sets the data and output roots
+for one run. It activates only after all packages open and restores the
+previous roots on destruction. It leaves the working directory unchanged.
+The standalone Windows executable looks beside itself for assets. The DLL
+uses the host's current directory at the start of each run.
 
-`Base::FileEnvironment` owns roots and package mounts for a run. It activates
-only after every package opens successfully and restores the previous environment
-on destruction, including exception unwinding. It does not create directories.
-The legacy `CFile` context is confined to the game thread; this is lifetime
-isolation, not support for concurrent game instances. The configuration and
-window harnesses use the same scope and leave the caller's roots unchanged.
-Both Windows entry paths now own that scope too: the executable resolves assets
-beside itself; the legacy DLL captures its host's current directory on each run.
-Neither changes the process directory. Relative output goes to the writable
-user data directory, while existing absolute cache/screenshot paths still work.
+`CFile` checks loose files before packages, tries extensions in order and
+accepts legacy backslashes and differences in ASCII case. Open streams keep
+their packages alive after unmounting.
 
-Writable game directories resolve without changing the host's working directory.
-macOS uses `~/Library/Application Support/SpaceRangersHD` and
-`~/Library/Caches/SpaceRangersHD`; Linux uses the XDG data/cache locations.
-Windows retains `Documents/SpaceRangersHD` and its `Cache` subdirectory.
+Relative output goes to the writable root. The engine opens
+`Logs/MatrixGame.log` there at startup and closes it on exit. Logs use UTC.
+An unwritable log does not prevent play.
 
-Logging performs no file IO at library load. Game startup explicitly opens
-`Logs/MatrixGame.log` under the writable data directory and closes it on exit.
-Unwritable destinations, formatting errors, and stream exceptions do not escape
-into the game or host. Records use UTC and serialize concurrent writes.
-Legacy history, sound, cache, D3D, and logic dumps also use the active writable
-root. They create no output without a run's resource scope and safely tolerate
-missing/unwritable destinations. Debug history uses typed records and handles
-circular-buffer wraparound while scopes unwind.
+| Platform | Default user data | Default cache |
+| --- | --- | --- |
+| macOS | `~/Library/Application Support/SpaceRangersHD` | `~/Library/Caches/SpaceRangersHD` |
+| Linux | XDG data directory | XDG cache directory |
+| Windows | `Documents/SpaceRangersHD` | `Cache` under user data |
 
-To inspect a real package without extracting or modifying it:
+## Inspecting game files
 
-```
+The following tools read installed files without extracting or modifying them.
+
+```sh
 build/native-debug/tools/MatrixInspectAssets /path/to/game/DATA/robots.pkg --verify
-```
-
-The package reader validates fixed 158-byte directory records and decodes ZL02
-blocks with bounded reads, explicit little-endian values, and zlib's native length
-type. It does not serialize runtime pointers. `MATRIXGAME_ASSET_ROOT` additionally
-enables this full-package integration check in CTest.
-
-`--verify-storage` also parses and round-trips every embedded STRG map/model
-container. Runtime storage arrays are aligned and independently owned; their
-serialized UTF-16 strings and packed allocation tables retain the original format.
-Storage loads are transactional and reject truncated or invalid payloads.
-
-`--verify-images` decodes every embedded PNG through the same `CBitmap` used by
-the game. Image I/O is independent of DirectX: PNG errors stay inside libpng's
-error boundary, row pitches and transparency are preserved, and decoding does
-not apply implicit gamma correction. BMP and DDS headers use fixed on-disk
-fields, not native Windows structures. Windows GDI helpers remain Windows-only.
-
-The native map harness compiles the game's actual navigation serialization code,
-with its optional debug drawing disabled. It reads every map in a package and
-round-trips the zone, road, placement, and region graph without a window:
-
-```
 build/native-debug/tools/map_inspector/MatrixInspectMaps /path/to/game/DATA/robots.pkg
-```
-
-Navigation loads check counts and references, decode points and rectangles
-field by field, and release partial state on failure. Repeated loads into the
-same object are tested. The heap retains allocation sizes, alignment, and the
-zero-filled growth expected by navigation arrays on every platform.
-
-The game's resource startup is shared with a native configuration harness. It
-loads compiled `robots.dat`, applies the existing override rule, and falls back
-to text data/interface files when compiled data is absent. A corrupt compiled
-file reports an error. Restore rejects missing columns and cyclic block links.
-
-```
 build/native-debug/tools/MatrixInspectConfig /path/to/game Rus
 ```
 
-This loads and releases the actual game and interface configuration twice,
-checks required startup blocks, and verifies that the host directory is unchanged.
-The harness does not initialize a window, audio, or a graphics device.
+- **Packages.** `--verify` reads each entry. Substitute `--verify-storage`
+  to round-trip STRG map and model containers, or `--verify-images` to decode
+  embedded PNGs through the game's `CBitmap`.
+- **Maps.** `MatrixInspectMaps` round-trips the zone, road, placement and
+  region graph for every map in the package.
+- **Configuration.** Replace `Rus` with the language directory under `CFG`.
+  `MatrixInspectConfig` loads the [robot configuration](../MatrixGame/CFG/README.txt)
+  twice and checks the startup blocks, interface and sound bindings.
 
-## Native windows and input
+### File formats
 
-The native presets enable `MATRIXGAME_BUILD_WINDOWING`, which requires an
-installed SDL3 3.2+ CMake package. Set that option to `OFF` for resource-only
-builds. The original Windows/D3D9 build does not acquire an SDL dependency.
+Package directories use 158-byte records and ZL02 compressed blocks. Decode
+little-endian integers and UTF-16 explicitly. Keep the serialized layout
+independent of pointer size, native `long` and `size_t`. STRG arrays need
+aligned storage in memory even when their allocation tables are packed on disk.
+
+PNG decoding preserves row pitches and transparency without implicit gamma
+correction. Keep PNG errors inside libpng's error boundary. BMP and DDS
+headers use fixed-width fields. Navigation data requires zero-filled array
+growth and validation of counts and references before use.
+
+## SDL3 window harness
 
 `MatrixWindow` creates standalone windows, borrows host SDL windows, and wraps
-native Cocoa/Win32/X11 windows. Wayland hosts can lend an SDL window; directly
-wrapping an arbitrary Wayland surface is not implemented. Native handles and
-window/drawable dimensions remain available for later renderer integration.
+native Cocoa, Win32 and X11 windows. On Wayland, pass an SDL window directly.
 
-`MatrixFormEvents` connects those events to the existing `CForm` interface.
-It converts pointer coordinates to drawable pixels and accumulates fractional
-scroll steps before calling the game's wheel handler. Close/resize and Unicode
-text/composition events remain with the owner; the legacy form has no handlers
-for those event types. The window harness uses the real form registry and frame
-clock, with a diagnostic form that does not render.
+The host owns the event queue. Create and destroy wrappers on the main
+thread and forward events there with `Window::translate`. A borrowed window
+must outlive its wrapper. Detaching restores input modes and leaves the
+window open. See SDL's [window wrapping API](https://wiki.libsdl.org/SDL3/SDL_CreateWindowWithProperties).
 
-Creation, event translation, and destruction belong on the main thread. A host
-window must outlive its wrapper. The host forwards events to `Window::translate`;
-the library does not install filters or consume the process event queue. It
-balances its SDL subsystem reference, restores changed input modes on detach,
-and never destroys a borrowed native window. A close event is a request for the
-owner to handle. See SDL's [window wrapping API](https://wiki.libsdl.org/SDL3/SDL_CreateWindowWithProperties).
+`MatrixFormEvents` converts pointer coordinates to drawable pixels and
+accumulates fractional scroll steps before calling `CForm`. Bindings use
+the original numeric IDs. Focus loss clears held keys and buttons. The host
+handles close, resize, UTF-8 text and composition events.
 
-Input uses the original numeric binding identifiers without Windows headers.
-Held modifiers are combined correctly, focus loss clears held keys/buttons,
-wheel deltas retain fractional steps, and committed UTF-8 text is separate from
-key presses. Logical window coordinates and drawable pixels are distinct.
+On macOS, this command opens a Cocoa window without creating a renderer.
 
-On macOS, this harness opens a real Cocoa window without creating a renderer:
-
-```
+```sh
 build/native-debug/tools/MatrixWindowHarness.app/Contents/MacOS/MatrixWindowHarness --game-root /path/to/game
 ```
 
-`--smoke` closes it automatically after startup. GUI tests are labelled `gui` and
-need a graphical session/WindowServer access. `ctest --preset native-debug -LE gui`
-runs only tests that do not need a display. The native tests cover repeated
-creation/destruction, borrowed NSWindow view/delegate preservation, and loading
-and unloading a test dylib without consuming its host's queued events.
+Add `--smoke` to close the window automatically after startup.
 
 ## Sound
 
-`MatrixAudio` owns the sound catalog, the original 16-channel limit, named sound
-layers, attenuation/panning, position buckets, and ambient timers independently
-of D3D and map globals. The Windows `CSound` facade forwards camera coordinates
-and game time to this shared implementation. The original host sound callbacks
-still provide playback; their table layout is unchanged and paths cross it as
-UTF-16. Resource keys such as `Sound.ButtonClick` remain host-resolved keys.
+`MatrixAudio` manages the sound catalog, 16 channels, named layers, distance
+attenuation, panning and ambient timers. The host resolves keys such as
+`Sound.ButtonClick` and plays sounds through the original UTF-16 callbacks.
 
-The voice owner releases each host handle once, rejects incomplete callback
-tables, preserves existing voices when creation fails, and prevents stale IDs
-from stopping replacements. It fixes missing layer ownership, retains fractional
-volume/pan endpoints, handles zero-duration fades, and resets timers per run.
-The configuration inspector also validates all sound definitions and game
-bindings. Native tests cover both sound policy and calls through a loaded dylib.
-There is no standalone native audio-device backend yet; those tests are not an
-audible playback test.
+Each voice owns a host handle. Release it once, keep the current voice if a
+replacement fails and reject stale IDs after replacement. Tests exercise
+these callbacks. Check audible playback in the host game.
+
+## Random number generation
 
 The library owns both original random streams. The game stream uses the
 [MSVC CRT recurrence](https://github.com/huangqinjin/ucrt/blob/master/stdlib/rand.cpp)
@@ -207,58 +150,28 @@ constructor. Additional effects draws cannot advance the map sequence.
 Neither stream consumes the host libc state. Other simulation inputs, including
 frame timing, can still affect whole-game behavior.
 
-## Host ABI
+## Legacy DLL interface
 
-`MatrixGame/src/MatrixGameDll.hpp` retains `GetRobotInterface` and the original
+[MatrixGameDll.hpp](../MatrixGame/src/MatrixGameDll.hpp) declares `GetRobotInterface` and the original
 four-function table. Windows x86 retains its 56-byte settings layout and calling
 conventions. Native 64-bit builds widen only pointer-bearing fields (graphics
 objects, host sound tokens, text-image owners, and window/instance handles).
 Settings are 64 bytes on 64-bit hosts. Hosts and libraries must have equal bitness.
 
-All boundary strings remain UTF-16: `RobotChar` is Windows `wchar_t` or `char16_t`
-on macOS/Linux. Game code uses native `std::wstring` internally and must convert
-at the boundary on POSIX. No STL object or exception may cross the host interface.
-The library does not install process-wide exception handlers in its host.
+Use UTF-16 for DLL strings. `RobotChar` is `wchar_t` on Windows and
+`char16_t` on macOS and Linux. Convert native `std::wstring` at the boundary.
+Keep the platform's native `wchar_t` width and avoid `-fshort-wchar`.
 
-The production `Run` entry uses a tested boundary that rejects reentrant runs,
-contains C++ exceptions, and executes cleanup on failure. It preserves the
-existing `+100` error-result convention. Host callbacks must not throw across
-their own ABI boundary. The D3D9 capability probe uses a temporary object and
-does not overwrite graphics objects borrowed from the host.
+Only explicit entry points are exported. Keep STL objects and exceptions
+inside their owning module. `Run` rejects reentrant calls, cleans up on
+failure and retains the original `+100` error convention. The Direct3D 9
+capability probe uses a temporary object to protect the host's device.
 
-The form registry and frame clock compile independently of rendering. Failed
-form transitions do not leave an active dangling pointer. The monotonic frame
-clock retains fractional milliseconds, drops paused time, and keeps the original
-100 ms maximum step and four-times-speed mode.
+`MatrixHostAbiFixture` tests loading, function lookup, UTF-16 and callbacks
+with high pointer bits. `MatrixResourceFixture` checks package and configuration
+startup, including retries after failure. To run the latter with installed
+game files on macOS, use the release preset and run the following command.
 
-`MatrixHostAbiFixture` is a separately named test plugin, not a game library. Its
-host test loads/unloads the module, resolves the real entry-point name, invokes
-the function table, and checks UTF-16 plus callbacks carrying high pointer bits.
-The separate `MatrixHostedSessionTest` loads actual maps through the session API.
-
-`MatrixResourceFixture` additionally exercises actual package/config startup in
-a loaded module. Its host starts in an unrelated empty directory, retries after
-failures at several startup stages, and loads/unloads the module twice. Optional
-real-data validation uses the same test executable:
-
-```
+```sh
 build/native-release/tests/MatrixResourceHostTest build/native-release/tests/libMatrixResourceFixture.dylib /path/to/game
 ```
-
-Internal C++ symbols use hidden visibility; entry points export explicitly.
-
-Windows retains the original game build by default, including the
-`MATRIXGAME_BUILD_DLL` option and native D3D9. The `native-*` presets explicitly
-disable that target so foundations can be tested without the DirectX SDK.
-
-## Boundaries
-
-- Keep native `wchar_t` and the platform C++ ABI. Never use `-fshort-wchar`.
-- Decode serialized UTF-16 and little-endian integers explicitly. Pointers and
-  native `long`/`size_t` must never determine a file format.
-- Keep the legacy Windows x86 plugin ABI working. Test shared-library loading
-  independently of graphics. Version an interface only where required.
-- Keep platform services below game and renderer code. Do not implement a broad
-  replacement `windows.h` or silently successful graphics stubs.
-- Keep the legacy D3D9 entry points isolated from the hosted renderer and its
-  host-owned graphics device.
