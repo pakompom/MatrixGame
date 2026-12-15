@@ -7,6 +7,7 @@
 
 #include <BaseDef.hpp>
 #include <MatrixPlatform/Export.hpp>
+#include <MatrixPlatform/Text.hpp>
 #include <cstddef>
 #include <cstdint>
 #include <type_traits>
@@ -23,6 +24,16 @@ using RobotWindow = void*;
 using RobotSoundHandle = std::uintptr_t;
 // Host strings are UTF-16 code units on every platform, never native UTF-32.
 static_assert(sizeof(RobotChar) == 2);
+
+namespace Base {
+inline std::basic_string<RobotChar> robotText(std::wstring_view text) {
+#ifdef _WIN32
+    return std::wstring(text);
+#else
+    return Matrix::Text::toUtf16(text);
+#endif
+}
+}
 
 
 enum ESupportError {
@@ -130,7 +141,7 @@ struct SMGDRangersInterface {
     float(MATRIX_CALL *m_SoundGetVolume)(RobotSoundHandle id);
     float(MATRIX_CALL *m_SoundGetPan)(RobotSoundHandle id);
 
-    void(MATRIX_CALL *m_RangersText)(RobotChar *text, RobotChar *font, std::uint32_t color, int sizex, int sizey, int alignx, int aligny,
+    void(MATRIX_CALL *m_RangersText)(const RobotChar *text, const RobotChar *font, std::uint32_t color, int sizex, int sizey, int alignx, int aligny,
                                    int wordwrap, int smex, int smy, Base::CRect *clipr, SMGDRangersInterfaceText *it);
     void(MATRIX_CALL *m_RangersTextClear)(SMGDRangersInterfaceText *it);
 

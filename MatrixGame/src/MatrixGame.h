@@ -17,6 +17,7 @@ class CRenderPipeline;
 class CLoadProgress;
 class CHistory;
 struct SMenuItemText;
+struct MatrixRenderTarget;
 
 extern Base::CHeap *g_MatrixHeap;
 extern Base::CBlockPar *g_MatrixData;
@@ -65,8 +66,12 @@ public:
      * @param planet Optional: Planet name.
      */
     static void Init(
-        HINSTANCE hInstance,
-        HWND wnd,
+#ifdef MATRIX_HOSTED
+        const MatrixRenderTarget* target,
+#else
+        RobotInstance hInstance,
+        RobotWindow wnd,
+#endif
         const wchar *map = nullptr,
         uint32_t seed = 0,
         const SRobotsSettings *provided_settings = nullptr,
@@ -77,14 +82,16 @@ public:
         const wchar *planet = nullptr
     );
     static void Deinit();
-    static void SafeFree();
+    static bool SafeFree() noexcept;
 
+#ifndef MATRIX_HOSTED
     /**
      * @brief An envelope over L3GRun() function to account for DLL multiple windows form change.
      *
      * @param formGame The form(i.e. Window) of the game.
      */
     static void RunGameLoop(CFormMatrixGame *formGame);
+#endif
     static void SaveResult(SRobotGameState *state);
 
 private:

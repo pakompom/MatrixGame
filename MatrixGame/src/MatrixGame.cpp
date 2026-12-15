@@ -10,6 +10,9 @@
 #include "MatrixSoundManager.hpp"
 #include "CFile.hpp"
 #include "input.hpp"
+#ifdef MATRIX_HOSTED
+#include "Draw.hpp"
+#endif
 
 #include "MatrixGame.h"
 #include "MatrixFormGame.hpp"
@@ -47,11 +50,12 @@ CLoadProgress *g_LoadProgress;
 namespace {
 void openGameLog() noexcept {
     try {
-        const auto directory = Matrix::IO::userDirectories("SpaceRangersHD").data / "Logs";
+        const auto directory = Base::CFile::WriteRoot() / "Logs";
         std::filesystem::create_directories(directory);
         lgr.open(directory / "MatrixGame.log");
     } catch (...) { /* Logging must not prevent a battle from starting. */ }
 }
+#ifndef MATRIX_HOSTED
 class TimerResolution {
     bool acquired_ = timeBeginPeriod(1) == TIMERR_NOERROR;
 public:
@@ -63,12 +67,12 @@ public:
         if (acquired_) { timeEndPeriod(1); acquired_ = false; }
     }
 };
+#endif
 }
 
+#ifndef MATRIX_HOSTED
 int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE, LPTSTR, int)
 {
-    openGameLog();
-    lgr.info("===== Started as EXE =====");
     std::optional<Base::FileEnvironment> files;
     std::optional<CFormMatrixGame> formgame;
     try {
@@ -142,6 +146,7 @@ int APIENTRY WinMain(HINSTANCE hInstance, HINSTANCE, LPTSTR, int)
 
     return 1;
 }
+#endif
 
 /**
  * Goes through and initializes all static variables.
@@ -180,7 +185,13 @@ static void static_init(void) {
     g_Flags = 0;  // GFLAG_FORMACCESS;
 }
 
-void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uint32_t seed, const SRobotsSettings *provided_settings,
+void CGame::Init(
+#ifdef MATRIX_HOSTED
+                const MatrixRenderTarget* target,
+#else
+                HINSTANCE inst, [[maybe_unused]] HWND wnd,
+#endif
+                const wchar *map, uint32_t seed, const SRobotsSettings *provided_settings,
                 const wchar *lang, const wchar *txt_start, const wchar *txt_win, const wchar *txt_loss,
                 const wchar *planet)
 {
@@ -195,6 +206,9 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
 
     CLoadProgress lp;
     g_LoadProgress = &lp;
+    struct ResetProgress {
+        ~ResetProgress() { g_LoadProgress = nullptr; }
+    } resetProgress;
     DCP();
 
     RobotConfiguration configuration(lang);
@@ -213,7 +227,7 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
         }
 
         if (txt_start) {
-            if (txt_start[0] >= '1' && txt_start[0] <= '6') {
+            if (txt_start[0] >= '1' && txt_start[0] <= '6' && txt_start[1] && txt_start[2]) {
                 repl->ParSetAdd(PAR_REPLACE_BEGIN_ICON_RACE, std::wstring{txt_start, 1});
                 repl->ParSetAdd(PAR_REPLACE_DIFFICULTY, std::wstring{txt_start + 1, 2});
                 repl->ParSetAdd(PAR_REPLACE_BEGIN_TEXT, txt_start + 3);
@@ -268,7 +282,13 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
     }
 
     // Init the 3d engine
-#ifdef BUILD_EXE
+#ifdef MATRIX_HOSTED
+    settings.m_SoftwareCursor = true;
+    g_ScreenX = settings.m_ResolutionX;
+    g_ScreenY = settings.m_ResolutionY;
+    SETFLAG(g_Flags, GFLAG_STENCILAVAILABLE);
+    Matrix::Render::initialize(g_ScreenX, g_ScreenY, target);
+#elif defined(BUILD_EXE)
     L3GInitAsEXE(inst, *g_MatrixData->BlockGet(L"Config"), L"MatrixGame", L"Matrix Game");
     settings.m_ResolutionX = g_ScreenX;
     settings.m_ResolutionY = g_ScreenY;
@@ -290,8 +310,10 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
 
     g_Render = HNew(g_MatrixHeap) CRenderPipeline;  // prepare pipelines
 
+#ifndef MATRIX_HOSTED
     ShowWindow(g_Wnd, SW_SHOWNORMAL);
     UpdateWindow(g_Wnd);
+#endif
 
     DCP();
 
@@ -322,7 +344,7 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
     std::wstring mapname;
     if (map != nullptr)
     {
-        if (wcschr(map, '\\') == nullptr)
+        if (wcspbrk(map, L"\\/") == nullptr)
         {
             // Format map name to include package .pkg path (although the map file can be inside "Matrix/Map/" directory as well)
             mapname = L"Matrix\\Map\\";
@@ -338,7 +360,7 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
         mapname = g_MatrixData->BlockGet(L"Config")->ParGet(L"Map");
     }
 
-    stor.Load(mapname.c_str());
+    if (!stor.Load(mapname.c_str())) ERROR_S(L"Unable to load map: " + mapname);
     DCP();
 
     if (0 > g_MatrixMap->PrepareMap(stor, mapname))
@@ -372,8 +394,6 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
 
     CMatrixHint::PreloadBitmaps();
 
-    bool iface_save = false;
-
     g_PopupHead = (SMenuItemText *)HAlloc(sizeof(SMenuItemText) * MENU_HEAD_ITEMS, g_MatrixHeap);
     for (int i = 0; i < MENU_HEAD_ITEMS; i++) {
         new(&g_PopupHead[i]) SMenuItemText(g_MatrixHeap);
@@ -406,25 +426,25 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
     g_PopupMenu = HNew(g_MatrixHeap) CIFaceMenu;
 
     pInterface = HNew(g_MatrixHeap) CInterface;
-    iface_save |= pInterface->Load(bpi, IF_TOP);
+    pInterface->Load(bpi, IF_TOP);
     LIST_ADD(pInterface, g_IFaceList->m_First, g_IFaceList->m_Last, m_PrevInterface, m_NextInterface);
 
     g_LoadProgress->SetCurLPPos(100);
 
     pInterface = HNew(g_MatrixHeap) CInterface;
-    iface_save |= pInterface->Load(bpi, IF_MINI_MAP);
+    pInterface->Load(bpi, IF_MINI_MAP);
     LIST_ADD(pInterface, g_IFaceList->m_First, g_IFaceList->m_Last, m_PrevInterface, m_NextInterface);
 
     g_LoadProgress->SetCurLPPos(200);
 
     pInterface = HNew(g_MatrixHeap) CInterface;
-    iface_save |= pInterface->Load(bpi, IF_RADAR);
+    pInterface->Load(bpi, IF_RADAR);
     LIST_ADD(pInterface, g_IFaceList->m_First, g_IFaceList->m_Last, m_PrevInterface, m_NextInterface);
 
     g_LoadProgress->SetCurLPPos(300);
 
     pInterface = HNew(g_MatrixHeap) CInterface;
-    iface_save |= pInterface->Load(bpi, IF_BASE);
+    pInterface->Load(bpi, IF_BASE);
     LIST_ADD(pInterface, g_IFaceList->m_First, g_IFaceList->m_Last, m_PrevInterface, m_NextInterface);
 
     g_IFaceList->m_BaseX = Float2Int(pInterface->m_xPos);
@@ -432,20 +452,20 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
     g_LoadProgress->SetCurLPPos(400);
 
     pInterface = HNew(g_MatrixHeap) CInterface;
-    iface_save |= pInterface->Load(bpi, IF_MAIN);
+    pInterface->Load(bpi, IF_MAIN);
     g_IFaceList->SetMainPos(pInterface->m_xPos, pInterface->m_yPos);
     LIST_ADD(pInterface, g_IFaceList->m_First, g_IFaceList->m_Last, m_PrevInterface, m_NextInterface);
 
     g_LoadProgress->SetCurLPPos(500);
 
     pInterface = HNew(g_MatrixHeap) CInterface;
-    iface_save |= pInterface->Load(bpi, IF_HINTS);
+    pInterface->Load(bpi, IF_HINTS);
     LIST_ADD(pInterface, g_IFaceList->m_First, g_IFaceList->m_Last, m_PrevInterface, m_NextInterface);
     g_IFaceList->m_Hints = pInterface;
 
     g_LoadProgress->SetCurLPPos(600);
 
-    iface_save |= CIFaceMenu::LoadMenuGraphics(bpi);
+    CIFaceMenu::LoadMenuGraphics(bpi);
     // LIST_ADD(CIFaceMenu::m_MenuGraphics, g_IFaceList->m_First, g_IFaceList->m_Last, m_PrevInterface,
     // m_NextInterface);
 
@@ -480,14 +500,12 @@ void CGame::Init(HINSTANCE inst, [[maybe_unused]] HWND wnd, const wchar *map,uin
     if (!FLAG(g_MatrixMap->m_Flags, MMFLAG_FULLAUTO))
         g_MatrixMap->EnterDialogMode(TEMPLATE_DIALOG_BEGIN);
 
-    // this code can be safely removed from release : RELEASE_OFF
-
-    // if (iface_save) bpi.SaveInTextFile(IF_PATH, true);
 }
 
 void CGame::ApplyVideoParams(SRobotsSettings &set) {
     DTRACE();
 
+#ifndef MATRIX_HOSTED
     int bpp;
     D3DDISPLAYMODE d3ddm;
 
@@ -571,6 +589,7 @@ void CGame::ApplyVideoParams(SRobotsSettings &set) {
         RESETFLAG(g_Flags, GFLAG_STENCILAVAILABLE);
     }
 
+#endif
     D3DVIEWPORT9 ViewPort;
     ZeroMemory(&ViewPort, sizeof(D3DVIEWPORT9));
 
@@ -586,7 +605,9 @@ void CGame::ApplyVideoParams(SRobotsSettings &set) {
 
     S3D_Default();
 
+#ifndef MATRIX_HOSTED
     g_D3DD->SetRenderState(D3DRS_MULTISAMPLEANTIALIAS, (g_D3Dpp.MultiSampleType != D3DMULTISAMPLE_NONE));
+#endif
 
     D3DMATERIAL9 mtrl;
     ZeroMemory(&mtrl, sizeof(D3DMATERIAL9));
@@ -740,6 +761,7 @@ void CGame::Deinit(void) {
     }
 }
 
+#ifndef MATRIX_HOSTED
 void CGame::RunGameLoop(CFormMatrixGame *formgame) {
     try {
         g_ExitState = 0;
@@ -757,6 +779,7 @@ void CGame::RunGameLoop(CFormMatrixGame *formgame) {
         g_ExitState += 100;
     }
 }
+#endif
 
 void CGame::SaveResult(SRobotGameState *state) {
     state->m_Time = g_MatrixMap->GetPlayerSide()->GetStatValue(STAT_TIME);
@@ -767,46 +790,29 @@ void CGame::SaveResult(SRobotGameState *state) {
     state->m_KillBuilding = g_MatrixMap->GetPlayerSide()->GetStatValue(STAT_BUILDING_KILL);
 }
 
-void CGame::SafeFree() {
-    try {
-        Deinit();
-    }
-    catch (...) {
-    }
+bool CGame::SafeFree() noexcept {
+    bool ok = true;
+    const auto release = [&ok](auto action) {
+        try { action(); }
+        catch (...) { ok = false; }
+    };
+    release([] { FormChange(nullptr); });
+    release([] { Deinit(); });
 
     // Map construction/destruction may fail before it releases the sound owner.
     CSound::Clear();
 
-    try {
-        FormChange(NULL);
-    }
-    catch (...) {
-    }
-
-    try {
-        if (g_Cache) g_Cache->Clear();
-    }
-    catch (...) {
-    }
-
-    try {
-        L3GDeinit();
-    }
-    catch (...) {
-    }
-
-    try {
-        CacheDeinit();
-    }
-    catch (...) {
-    }
+    release([] { if (g_Cache) g_Cache->Clear(); });
+#ifdef MATRIX_HOSTED
+    release([] { Matrix::Render::shutdown(); });
+#else
+    release([] { L3GDeinit(); });
+#endif
+    release([] { CacheDeinit(); });
 
 #ifdef MEM_SPY_ENABLE
-    try {
-        CMain::BaseDeInit();
-    }
-    catch (...) {
-    }
+    release([] { CMain::BaseDeInit(); });
 #endif
     lgr.close();
+    return ok;
 }
