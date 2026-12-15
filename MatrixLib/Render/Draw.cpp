@@ -74,6 +74,19 @@ HRESULT submit(const DrawState& state, const Batch& batch) {
     return S_OK;
 }
 
+DrawState solidScreen(DWORD color) {
+    const auto& p = frame().color->pixels;
+    DrawState s{};
+    defaults(s);
+    s.fvf = D3DFVF_XYZRHW;
+    s.viewport = {0,0,p.width,p.height,0,1};
+    s.render[D3DRS_CULLMODE] = D3DCULL_NONE;
+    s.render[D3DRS_TEXTUREFACTOR] = color;
+    s.stages[0][D3DTSS_COLOROP] = s.stages[0][D3DTSS_ALPHAOP] = D3DTOP_SELECTARG1;
+    s.stages[0][D3DTSS_COLORARG1] = s.stages[0][D3DTSS_ALPHAARG1] = D3DTA_TFACTOR;
+    return s;
+}
+
 void clearRectangle(const D3DRECT& rect, DWORD flags, DWORD color, float z, DWORD stencil) {
     // The original clears depth over opaque HUD rectangles before drawing
     // terrain and uses the stencil reference to outline selected robots.
@@ -84,23 +97,25 @@ void clearRectangle(const D3DRECT& rect, DWORD flags, DWORD color, float z, DWOR
     const float l = x(rect.x1), r = x(rect.x2), t = y(rect.y1), b = y(rect.y2);
     if (l >= r || t >= b) return;
     const D3DXVECTOR4 corners[]{{l,t,z,1},{r,t,z,1},{l,b,z,1},{r,b,z,1}};
-    DrawState s{};
-    defaults(s);
-    s.fvf = D3DFVF_XYZRHW;
-    s.viewport = {0,0,p.width,p.height,0,1};
-    s.render[D3DRS_CULLMODE] = D3DCULL_NONE;
+    auto s = solidScreen(color);
     s.render[D3DRS_COLORWRITEENABLE] = (flags & D3DCLEAR_TARGET) ? 15 : 0;
     s.render[D3DRS_ZFUNC] = D3DCMP_ALWAYS;
     s.render[D3DRS_ZWRITEENABLE] = !!(flags & D3DCLEAR_ZBUFFER);
     s.render[D3DRS_STENCILENABLE] = !!(flags & D3DCLEAR_STENCIL);
     s.render[D3DRS_STENCILPASS] = D3DSTENCILOP_REPLACE;
     s.render[D3DRS_STENCILREF] = stencil;
-    s.render[D3DRS_TEXTUREFACTOR] = color;
-    s.stages[0][D3DTSS_COLOROP] = s.stages[0][D3DTSS_ALPHAOP] = D3DTOP_SELECTARG1;
-    s.stages[0][D3DTSS_COLORARG1] = s.stages[0][D3DTSS_ALPHAARG1] = D3DTA_TFACTOR;
     submit(s, {D3DPT_TRIANGLESTRIP, 0, 4, 0, sizeof(corners[0]), corners, nullptr, D3DFMT_UNKNOWN});
 }
 } // namespace
+
+void overlayStrip(const D3DXVECTOR4* vertices, unsigned count, DWORD color) {
+    auto s = solidScreen(color);
+    s.render[D3DRS_ZENABLE] = s.render[D3DRS_ZWRITEENABLE] = FALSE;
+    s.render[D3DRS_ALPHABLENDENABLE] = TRUE;
+    s.render[D3DRS_SRCBLEND] = D3DBLEND_SRCALPHA;
+    s.render[D3DRS_DESTBLEND] = D3DBLEND_INVSRCALPHA;
+    submit(s, {D3DPT_TRIANGLESTRIP, 0, count, 0, sizeof(*vertices), vertices, nullptr, D3DFMT_UNKNOWN});
+}
 
 Frame& frame() {
     if (!active) throw std::logic_error("Matrix renderer not initialized");

@@ -117,6 +117,7 @@ void resize(int width, int height);
 bool beginFrame(const MatrixRenderTarget& target);
 void endFrame();
 void shutdown() noexcept;
+void overlayStrip(const D3DXVECTOR4* vertices, unsigned count, DWORD color);
 
 class Resource {
     unsigned refs_ = 1;
@@ -192,7 +193,6 @@ public:
     HRESULT CreateTexture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format,
                           D3DPOOL pool, Texture** texture, void*);
     HRESULT UpdateTexture(Texture* from, Texture* to);
-    HRESULT GetRenderTargetData(Surface* from, Surface* to);
     HRESULT CreateDepthStencilSurface(UINT width, UINT height, D3DFORMAT format, DWORD samples, DWORD quality,
                                       BOOL discard, Surface** surface, void*);
     HRESULT CreateRenderTarget(UINT width, UINT height, D3DFORMAT format, DWORD samples, DWORD quality,
