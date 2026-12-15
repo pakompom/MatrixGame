@@ -80,6 +80,11 @@ public:
         Unload();
         m_Tex = tex;
         m_Flags = flags;
+#ifdef MATRIX_HOSTED
+        D3DSURFACE_DESC info{};
+        if (m_Tex) m_Tex->GetLevelDesc(0, &info);
+        m_Size = CPoint(int(info.Width), int(info.Height));
+#endif
     }
 
     virtual bool IsLoaded(void) { return m_Tex != NULL; }

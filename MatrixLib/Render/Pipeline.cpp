@@ -1,0 +1,683 @@
+// MatrixGame - SR2 Planetary battles engine
+// Licensed under GPLv2 or any later version; see LICENSE.
+#include "Backend.hpp"
+#include <climits>
+#include "Battle.glsl.h"
+#include <bit>
+#include <cstring>
+#include <map>
+#include <stdexcept>
+
+namespace Matrix::Render {
+namespace {
+struct Command {
+    sg_pipeline pipeline{};
+    sg_bindings bindings{};
+    D3DVIEWPORT9 viewport{};
+    model_t model{};
+    material_t material{};
+    int first{}, count{};
+    bool indexed{};
+    // Textures can be replaced (or even deleted) in the middle of a pass.
+    // Pin exactly the versions referenced by this command.
+    std::shared_ptr<BufferStorage> vertices, indices;
+    std::array<std::shared_ptr<ResidentImage>, MaxTextures> textures;
+};
+
+sg_buffer makeBuffer(const void* bytes, size_t size, bool indices) {
+    sg_buffer_desc d{};
+    d.size = size;
+    d.usage.index_buffer = indices;
+    d.usage.vertex_buffer = !indices;
+    d.usage.write_transient = !bytes;
+    d.label = indices ? "Matrix indices" : "Matrix vertices";
+    if (bytes) d.data = {bytes, size};
+    auto result = sg_make_buffer(d);
+    if (sg_query_buffer_state(result) != SG_RESOURCESTATE_VALID) {
+        if (result.id) sg_destroy_buffer(result);
+        throw std::runtime_error("Cannot allocate Matrix geometry");
+    }
+    return result;
+}
+
+// Dynamic meshes and immediate draws share a pair of upload buffers per
+// pass. Only one write per buffer, before the first binding, on every API.
+struct Stream {
+    struct Page {
+        sg_buffer handle{};
+        size_t capacity{};
+    };
+    Bytes bytes;
+    std::vector<Page> pages;
+    size_t next{};
+
+    ~Stream() {
+        if (hardware()) for (auto page : pages) if (page.handle.id) sg_destroy_buffer(page.handle);
+    }
+    int append(const void* src, size_t size) {
+        size_t offset = bytes.size();
+        if (size > INT_MAX - offset || !size) throw std::runtime_error("Invalid Matrix stream size");
+        bytes.resize((offset + size + 3) & ~size_t(3));
+        std::memcpy(bytes.data() + offset, src, size);
+        return int(offset);
+    }
+    sg_buffer upload(bool index) {
+        if (bytes.empty()) return {};
+        if (next == pages.size()) pages.emplace_back();
+        auto& page = pages[next++];
+        if (page.capacity < bytes.size()) {
+            auto capacity = std::bit_ceil(bytes.size());
+            sg_buffer handle = makeBuffer(nullptr, capacity, index);
+            if (page.handle.id) sg_destroy_buffer(page.handle);
+            page = {handle, capacity};
+        }
+        sg_write_buffer_desc upload{};
+        upload.src.data = {bytes.data(), bytes.size()};
+        upload.dst.buffer = page.handle;
+        sg_write_buffer_transient(upload);
+        bytes.clear();
+        return page.handle;
+    }
+};
+
+// Only states that affect a pipeline should participate in its key. In
+// particular, ignore stale stencil/blend modes when those tests are off.
+struct Key {
+    DWORD fvf;
+    unsigned stride;
+    sg_pixel_format color;
+    sg_pixel_format depth = SG_PIXELFORMAT_DEPTH_STENCIL;
+    int samples;
+    sg_primitive_type type;
+    sg_index_type indices;
+    DWORD culling;
+    DWORD writes;
+    DWORD zFunc;
+    bool zWrite;
+    bool blending;
+    DWORD src, dst;
+    std::array<DWORD, D3DRS_CCW_STENCILPASS - D3DRS_STENCILENABLE + 1> stencil{};
+    auto operator<=>(const Key&) const = default;
+};
+
+Key keyFor(const DrawState& state, unsigned stride, sg_primitive_type type, sg_index_type indices) {
+    const auto& r = state.render;
+    const auto& f = frame();
+    Key key{};
+    key.fvf = state.fvf;
+    key.stride = stride;
+    key.color = f.color->host ? f.host.color : SG_PIXELFORMAT_RGBA8;
+    key.samples = f.color->host ? f.host.samples : 1;
+    key.type = type;
+    key.indices = indices;
+    key.culling = r[D3DRS_CULLMODE];
+    key.writes = r[D3DRS_COLORWRITEENABLE] & 15;
+    key.zFunc = r[D3DRS_ZENABLE] ? r[D3DRS_ZFUNC] : DWORD(D3DCMP_ALWAYS);
+    key.zWrite = r[D3DRS_ZENABLE] && r[D3DRS_ZWRITEENABLE];
+    key.blending = r[D3DRS_ALPHABLENDENABLE] && key.writes;
+    if (key.blending) {
+        key.src = r[D3DRS_SRCBLEND];
+        key.dst = r[D3DRS_DESTBLEND];
+    }
+    if (r[D3DRS_STENCILENABLE])
+        std::copy_n(&r[D3DRS_STENCILENABLE], key.stencil.size(), key.stencil.begin());
+    return key;
+}
+
+sg_compare_func comparison(DWORD mode) {
+    switch (mode) {
+        case D3DCMP_EQUAL: return SG_COMPAREFUNC_EQUAL;
+        case D3DCMP_NOTEQUAL: return SG_COMPAREFUNC_NOT_EQUAL;
+        case D3DCMP_LESSEQUAL: return SG_COMPAREFUNC_LESS_EQUAL;
+        case D3DCMP_GREATEREQUAL: return SG_COMPAREFUNC_GREATER_EQUAL;
+        default: return SG_COMPAREFUNC_ALWAYS;
+    }
+}
+
+sg_stencil_op stencilOp(DWORD op) {
+    switch (op) {
+        case D3DSTENCILOP_ZERO: return SG_STENCILOP_ZERO;
+        case D3DSTENCILOP_REPLACE: return SG_STENCILOP_REPLACE;
+        case D3DSTENCILOP_INCR: return SG_STENCILOP_INCR_WRAP;
+        case D3DSTENCILOP_DECR: return SG_STENCILOP_DECR_WRAP;
+        default: return SG_STENCILOP_KEEP;
+    }
+}
+
+sg_blend_factor blend(DWORD mode, bool alpha) {
+    switch (mode) {
+        case D3DBLEND_ZERO: return SG_BLENDFACTOR_ZERO;
+        case D3DBLEND_SRCALPHA: return SG_BLENDFACTOR_SRC_ALPHA;
+        case D3DBLEND_INVSRCALPHA: return SG_BLENDFACTOR_ONE_MINUS_SRC_ALPHA;
+        case D3DBLEND_SRCCOLOR: return alpha ? SG_BLENDFACTOR_SRC_ALPHA : SG_BLENDFACTOR_SRC_COLOR;
+        case D3DBLEND_DESTALPHA: return SG_BLENDFACTOR_DST_ALPHA;
+        case D3DBLEND_INVDESTALPHA: return SG_BLENDFACTOR_ONE_MINUS_DST_ALPHA;
+        default: return SG_BLENDFACTOR_ONE;
+    }
+}
+
+bool transformed(DWORD fvf) { return (fvf & 14) == D3DFVF_XYZRHW; }
+
+sg_vertex_layout_state layout(DWORD fvf, unsigned stride) {
+    sg_vertex_layout_state result{};
+    result.buffers[0].stride = int(stride);
+    // Alias missing inputs to bytes of the mandatory position. Their values
+    // are ignored by the shader, keeping original streams byte-for-byte intact.
+    auto* a = result.attrs;
+    int offset = (fvf & 14) == D3DFVF_XYZ ? 12 : 16;
+    a[ATTR_battle_position] = {0, 0, transformed(fvf) ? SG_VERTEXFORMAT_FLOAT4 : SG_VERTEXFORMAT_FLOAT3};
+    a[ATTR_battle_normal] = {0, (fvf & D3DFVF_NORMAL) ? offset : 0, SG_VERTEXFORMAT_FLOAT3};
+    if (fvf & D3DFVF_NORMAL) offset += 12;
+    a[ATTR_battle_color] = {0, (fvf & D3DFVF_DIFFUSE) ? offset : 4, SG_VERTEXFORMAT_UBYTE4N};
+    if (fvf & D3DFVF_DIFFUSE) offset += 4;
+    unsigned texCount = (fvf >> 8) & 15;
+    a[ATTR_battle_uv0] = {0, texCount ? offset : 4, SG_VERTEXFORMAT_FLOAT2};
+    if (texCount) offset += (fvf & D3DFVF_TEXCOORDSIZE3(0)) ? 12 : 8;
+    a[ATTR_battle_uv1] = {0, texCount > 1 ? offset : 4, SG_VERTEXFORMAT_FLOAT2};
+    if (texCount > 1) offset += 8;
+    if (unsigned(offset) > stride) throw std::runtime_error("Invalid Matrix vertex stride");
+    return result;
+}
+
+sg_pipeline makePipeline(const Key& key, sg_shader shader) {
+    sg_pipeline_desc d{};
+    d.label = "Matrix material";
+    d.layout = layout(key.fvf, key.stride);
+    d.shader = shader;
+    d.primitive_type = key.type;
+    d.index_type = key.indices;
+    d.sample_count = key.samples;
+    d.face_winding = SG_FACEWINDING_CW;
+    d.cull_mode = key.culling == D3DCULL_CCW ? SG_CULLMODE_BACK :
+                  key.culling == D3DCULL_CW ? SG_CULLMODE_FRONT : SG_CULLMODE_NONE;
+    auto& color = d.colors[0];
+    color.pixel_format = key.color;
+    color.write_mask = key.writes ? sg_color_mask(key.writes) : SG_COLORMASK_NONE;
+    if (key.blending) {
+        color.blend.enabled = true;
+        color.blend.src_factor_rgb = blend(key.src, false);
+        color.blend.src_factor_alpha = blend(key.src, true);
+        color.blend.dst_factor_rgb = blend(key.dst, false);
+        color.blend.dst_factor_alpha = blend(key.dst, true);
+    }
+    d.depth.pixel_format = key.depth;
+    d.depth.compare = comparison(key.zFunc);
+    d.depth.write_enabled = key.zWrite;
+    if (key.stencil[0]) {
+        auto get = [&](unsigned s) { return key.stencil[s - D3DRS_STENCILENABLE]; };
+        auto face = [&](unsigned start) {
+            sg_stencil_face_state f{};
+            f.compare = comparison(get(start));
+            f.fail_op = stencilOp(get(start + 1));
+            f.depth_fail_op = stencilOp(get(start + 2));
+            f.pass_op = stencilOp(get(start + 3));
+            return f;
+        };
+        auto& s = d.stencil;
+        s.enabled = true;
+        s.read_mask = uint8_t(get(D3DRS_STENCILMASK));
+        s.write_mask = uint8_t(get(D3DRS_STENCILWRITEMASK));
+        s.ref = uint8_t(get(D3DRS_STENCILREF));
+        s.front = face(D3DRS_STENCILFUNC);
+        s.back = get(D3DRS_TWOSIDEDSTENCILMODE) ? face(D3DRS_CCW_STENCILFUNC) : s.front;
+    }
+    auto result = sg_make_pipeline(d);
+    if (sg_query_pipeline_state(result) != SG_RESOURCESTATE_VALID) {
+        if (result.id) sg_destroy_pipeline(result);
+        throw std::runtime_error("Cannot allocate Matrix pipeline");
+    }
+    return result;
+}
+
+sg_sampler makeSampler(const Sampler& s) {
+    sg_sampler_desc d{};
+    auto wrap = [](DWORD address) { return address == D3DTADDRESS_CLAMP ? SG_WRAP_CLAMP_TO_EDGE : SG_WRAP_REPEAT; };
+    auto filter = [](DWORD f) { return f >= D3DTEXF_LINEAR ? SG_FILTER_LINEAR : SG_FILTER_NEAREST; };
+    d.wrap_u = wrap(s[D3DSAMP_ADDRESSU]);
+    d.wrap_v = wrap(s[D3DSAMP_ADDRESSV]);
+    d.mag_filter = filter(s[D3DSAMP_MAGFILTER]);
+    d.min_filter = filter(s[D3DSAMP_MINFILTER]);
+    d.mipmap_filter = filter(s[D3DSAMP_MIPFILTER]);
+    if (s[D3DSAMP_MIPFILTER] == D3DTEXF_NONE) d.max_lod = 0.001f;
+    if (s[D3DSAMP_MINFILTER] == D3DTEXF_ANISOTROPIC) {
+        d.max_anisotropy = std::clamp(s[D3DSAMP_MAXANISOTROPY], DWORD(1), DWORD(16));
+        d.min_filter = d.mag_filter = d.mipmap_filter = SG_FILTER_LINEAR;
+    }
+    auto sampler = sg_make_sampler(d);
+    if (sg_query_sampler_state(sampler) != SG_RESOURCESTATE_VALID) {
+        if (sampler.id) sg_destroy_sampler(sampler);
+        throw std::runtime_error("Cannot allocate Matrix sampler");
+    }
+    return sampler;
+}
+
+struct Renderer {
+    sg_shader shader{};
+    std::map<Key, sg_pipeline> pipelines;
+    std::map<Sampler, sg_sampler> samplers;
+    std::map<std::pair<unsigned, unsigned>, Image> depths;
+    Image white;
+    Stream vertices, indices;
+    std::vector<Command> commands;
+    sg_pass_action action{};
+    bool needsClear{};
+    // Metal allocates uniform blocks from a frame arena with up to 256
+    // bytes of alignment. Large map initialization can draw more than one
+    // whole frame of minimap and shadow geometry before the first present.
+    static constexpr size_t drawBytes = ((sizeof(model_t) + 255) & ~size_t(255))
+                                      + ((sizeof(material_t) + 255) & ~size_t(255));
+    size_t maxDraws{};
+    size_t submitted{};
+
+    void reserve(size_t draws) {
+        if (submitted + draws > maxDraws) sg_commit();
+        submitted += draws;
+    }
+
+    static void committed(void* data) {
+        auto& renderer = *static_cast<Renderer*>(data);
+        renderer.vertices.next = renderer.indices.next = 0;
+        renderer.submitted = 0;
+    }
+    Renderer() {
+        // Leave headroom for the host's final compositing pass.
+        size_t capacity = size_t(sg_query_desc().uniform_buffer_size) / drawBytes;
+        maxDraws = std::max<size_t>(1, capacity - capacity / 8);
+        white.pixels = {1, 1, 1, D3DFMT_A8R8G8B8, SG_PIXELFORMAT_NONE, {255,255,255,255}};
+        white.ensureResident();
+        auto backend = sg_query_backend();
+        shader = sg_make_shader(battle_shader_desc(backend == SG_BACKEND_DUMMY ? SG_BACKEND_GLCORE : backend));
+        if (sg_query_shader_state(shader) != SG_RESOURCESTATE_VALID || !sg_add_commit_listener({committed, this})) {
+            if (shader.id) sg_destroy_shader(shader);
+            throw std::runtime_error("Cannot initialize Matrix shader or frame listener");
+        }
+    }
+    ~Renderer() {
+        if (!hardware()) return;
+        sg_remove_commit_listener({committed, this});
+        for (auto& [key, pipeline] : pipelines) sg_destroy_pipeline(pipeline);
+        for (auto& [key, sampler] : samplers) sg_destroy_sampler(sampler);
+        sg_destroy_shader(shader);
+    }
+
+    sg_pipeline pipeline(const Key& key) {
+        auto& p = pipelines[key];
+        if (!p.id) p = makePipeline(key, shader);
+        return p;
+    }
+    sg_sampler sampler(Sampler s) {
+        s[D3DSAMP_MIPMAPLODBIAS] = 0; // shader parameter
+        auto& result = samplers[s];
+        if (!result.id) result = makeSampler(s);
+        return result;
+    }
+};
+
+std::unique_ptr<Renderer> backend;
+unsigned passId = 1;
+
+Renderer& renderer() {
+    if (!backend) backend = std::make_unique<Renderer>();
+    return *backend;
+}
+
+void set(float* out, float x, float y, float z, float w) {
+    out[0] = x;
+    out[1] = y;
+    out[2] = z;
+    out[3] = w;
+}
+
+void unpack(float* out, DWORD color) {
+    constexpr float scale = 1.0f / 255;
+    set(out, ((color >> 16) & 255) * scale, ((color >> 8) & 255) * scale,
+        (color & 255) * scale, (color >> 24) * scale);
+}
+
+void modelUniforms(model_t& dst, const DrawState& state) {
+    auto& r = state.render;
+    auto& v = state.viewport;
+    const auto& view = state.matrix[D3DTS_VIEW];
+    D3DMATRIX wv;
+    D3DXMatrixMultiply(&wv, &state.matrix[D3DTS_WORLD], &view);
+    // MatrixMath uses row vectors. The equivalent column-major shader
+    // transform has the same bytes and doesn't need a runtime transpose.
+    static_assert(sizeof(wv) == sizeof(dst.worldView));
+    std::memcpy(dst.worldView, &wv, sizeof(wv));
+    std::memcpy(dst.projection, &state.matrix[D3DTS_PROJECTION], sizeof(wv));
+    set(dst.viewport, float(v.X), float(v.Y), float(v.Width), float(v.Height));
+    bool screen = transformed(state.fvf);
+    float normal = (state.fvf & D3DFVF_NORMAL) ? (r[D3DRS_NORMALIZENORMALS] ? 2 : 1) : 0;
+    set(dst.attributes, screen, !!(state.fvf & D3DFVF_DIFFUSE), normal, inverted());
+    if (r[D3DRS_LIGHTING] && !screen) {
+        const auto& material = state.material;
+        const auto& light = state.light;
+        D3DXVECTOR3 dir;
+        D3DXVec3TransformNormal(&dir, &light.Direction, &view);
+        D3DXVec3Normalize(&dir, &dir);
+        set(dst.lightDir, dir.x, dir.y, dir.z, 1);
+        auto d = state.lightEnabled ? light.Diffuse : D3DCOLORVALUE{};
+        auto a = state.lightEnabled ? light.Ambient : D3DCOLORVALUE{};
+        set(dst.lightColor, d.r * material.Diffuse.r, d.g * material.Diffuse.g,
+            d.b * material.Diffuse.b, material.Diffuse.a);
+        unpack(dst.ambient, r[D3DRS_AMBIENT]);
+        dst.ambient[0] = (dst.ambient[0] + a.r) * material.Ambient.r + material.Emissive.r;
+        dst.ambient[1] = (dst.ambient[1] + a.g) * material.Ambient.g + material.Emissive.g;
+        dst.ambient[2] = (dst.ambient[2] + a.b) * material.Ambient.b + material.Emissive.b;
+    }
+}
+
+void materialUniforms(Command& cmd, const DrawState& state, Renderer& renderer) {
+    auto& r = state.render;
+    auto& dst = cmd.material;
+    unpack(dst.factor, r[D3DRS_TEXTUREFACTOR]);
+    unpack(dst.fogColor, r[D3DRS_FOGCOLOR]);
+    if (r[D3DRS_ALPHATESTENABLE] && r[D3DRS_ALPHAFUNC] == D3DCMP_GREATEREQUAL)
+        dst.controls[1] = (float(r[D3DRS_ALPHAREF]) - 0.5f) / 255.0f;
+    if (r[D3DRS_FOGENABLE]) {
+        float start = std::bit_cast<float>(r[D3DRS_FOGSTART]);
+        float end = std::bit_cast<float>(r[D3DRS_FOGEND]);
+        dst.controls[2] = start;
+        if (start != end) dst.controls[3] = 1.0f / (end - start);
+    }
+    unsigned count = 0;
+    for (; count < MaxStages; ++count) {
+        const auto& s = state.stages[count];
+        if (s[D3DTSS_COLOROP] == D3DTOP_DISABLE) break;
+        set(dst.rgbOps[count], s[D3DTSS_COLOROP], s[D3DTSS_COLORARG1], s[D3DTSS_COLORARG2],
+            s[D3DTSS_RESULTARG] == D3DTA_TEMP);
+        set(dst.alphaOps[count], s[D3DTSS_ALPHAOP], s[D3DTSS_ALPHAARG1], s[D3DTSS_ALPHAARG2],
+            std::bit_cast<float>(state.samplers[count][D3DSAMP_MIPMAPLODBIAS]));
+    }
+    dst.controls[0] = float(count);
+    auto fallback = renderer.sampler({});
+    for (unsigned i = 0; i < MaxTextures; ++i) {
+        const auto& image = state.textures[i];
+        if (i < count && image && image != frame().color && !image->host) {
+            image->ensureResident();
+            cmd.textures[i] = image->gpu;
+            cmd.bindings.views[i] = image->gpu->texture;
+            cmd.bindings.samplers[i] = renderer.sampler(state.samplers[i]);
+            const auto& stage = state.stages[i];
+            unsigned coord = stage[D3DTSS_TEXCOORDINDEX];
+            float source = (coord & 0xffff0000) == D3DTSS_TCI_CAMERASPACENORMAL ? 2 :
+                           (coord & 0xffff0000) == D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR ? 3 :
+                           coord == 1 ? 1 : 0;
+            bool transform = stage[D3DTSS_TEXTURETRANSFORMFLAGS] != D3DTTFF_DISABLE;
+            set(cmd.model.texcoord[i], source, transform, image->target() && inverted(), 1);
+            if (transform) {
+                auto& m = state.matrix[D3DTS_TEXTURE0 + i];
+                set(cmd.model.uvPlanes[i * 2], m._11, m._21, m._31, m._41);
+                set(cmd.model.uvPlanes[i * 2 + 1], m._12, m._22, m._32, m._42);
+            }
+        } else {
+            cmd.bindings.views[i] = renderer.white.gpu->texture;
+            cmd.bindings.samplers[i] = fallback;
+        }
+    }
+}
+
+void bindBuffer(Geometry& src, Stream& stream, std::shared_ptr<BufferStorage>& pinned,
+                sg_buffer& handle, int& offset) {
+    if (src.dynamic) {
+        if (src.streamPass != passId || src.revision != src.streamRevision) {
+            src.streamOffset = stream.append(src.bytes.data(), src.written);
+            src.streamPass = passId;
+            src.streamRevision = src.revision;
+        }
+        offset += src.streamOffset;
+    } else {
+        if (!src.gpu || src.gpu->generation != generation()) {
+            auto storage = std::make_shared<BufferStorage>();
+            storage->generation = generation();
+            storage->handle = makeBuffer(src.bytes.data(), src.bytes.size(), src.index);
+            src.gpu = std::move(storage);
+        }
+        pinned = src.gpu;
+        handle = pinned->handle;
+    }
+}
+
+sg_primitive_type topology(D3DPRIMITIVETYPE type) {
+    switch (type) {
+        case D3DPT_TRIANGLELIST: return SG_PRIMITIVETYPE_TRIANGLES;
+        case D3DPT_TRIANGLESTRIP: return SG_PRIMITIVETYPE_TRIANGLE_STRIP;
+        case D3DPT_LINELIST: return SG_PRIMITIVETYPE_LINES;
+        case D3DPT_LINESTRIP: return SG_PRIMITIVETYPE_LINE_STRIP;
+        case D3DPT_POINTLIST: return SG_PRIMITIVETYPE_POINTS;
+        default: throw std::runtime_error("Invalid Matrix primitive type");
+    }
+}
+
+// Triangle fans and wireframe selection borders are not portable GPU
+// topologies. Expand only their indices, without reformatting vertices.
+void expand(Command& cmd, const Batch& draw, const DrawState& state, Stream& stream, bool lines) {
+    auto index = [&](unsigned i) {
+        i += draw.first;
+        if (draw.indexFormat == D3DFMT_UNKNOWN) return i;
+        auto src = draw.indices ? static_cast<const uint8_t*>(draw.indices) : state.indices->bytes.data();
+        if (draw.indexFormat == D3DFMT_INDEX32) {
+            uint32_t v;
+            std::memcpy(&v, src + size_t(i) * 4, 4);
+            return unsigned(v);
+        }
+        uint16_t v;
+        std::memcpy(&v, src + size_t(i) * 2, 2);
+        return unsigned(v);
+    };
+    unsigned triangles = draw.primitive == D3DPT_TRIANGLELIST ? draw.count / 3 : draw.count - 2;
+    std::vector<uint32_t> result;
+    result.reserve(triangles * (lines ? 6 : 3));
+    for (unsigned i = 0; i < triangles; ++i) {
+        unsigned base = draw.primitive == D3DPT_TRIANGLELIST ? i * 3 : i;
+        unsigned a = index(draw.primitive == D3DPT_TRIANGLEFAN ? 0 : base);
+        unsigned b = index(base + 1), c = index(base + 2);
+        if (lines) result.insert(result.end(), {a,b,b,c,c,a});
+        else result.insert(result.end(), {a,b,c});
+    }
+    cmd.bindings.index_buffer_offset = stream.append(result.data(), result.size() * sizeof(uint32_t));
+    cmd.first = 0;
+    cmd.count = int(result.size());
+}
+
+void bindGeometry(Command& cmd, const DrawState& state, const Batch& draw, Renderer& renderer) {
+    auto& b = cmd.bindings;
+    auto& offset = b.vertex_buffer_offsets[0];
+    auto format = draw.indexFormat == D3DFMT_INDEX16 ? SG_INDEXTYPE_UINT16 :
+                  draw.indexFormat == D3DFMT_INDEX32 ? SG_INDEXTYPE_UINT32 : SG_INDEXTYPE_NONE;
+    cmd.first = int(draw.first);
+    cmd.count = int(draw.count);
+    if (!draw.stride) throw std::runtime_error("Matrix draw without a stride");
+    if (draw.vertices) {
+        offset = renderer.vertices.append(draw.vertices, size_t(draw.stride) * draw.count);
+    } else {
+        if (!state.vertices) throw std::runtime_error("Matrix draw without a vertex buffer");
+        int64_t start = int64_t(state.vertexOffset) + int64_t(draw.base) * draw.stride;
+        if (start < 0 || uint64_t(start) >= state.vertices->bytes.size())
+            throw std::runtime_error("Matrix vertex offset out of range");
+        offset = int(start);
+        bindBuffer(*state.vertices, renderer.vertices, cmd.vertices, b.vertex_buffers[0], offset);
+    }
+    if (format != SG_INDEXTYPE_NONE && !draw.indices) {
+        size_t end = (size_t(draw.first) + draw.count) * (format == SG_INDEXTYPE_UINT16 ? 2 : 4);
+        if (!state.indices || end > state.indices->bytes.size())
+            throw std::runtime_error("Matrix index range out of bounds");
+    }
+    bool wire = state.render[D3DRS_FILLMODE] == D3DFILL_WIREFRAME && draw.primitive >= D3DPT_TRIANGLELIST;
+    sg_primitive_type primitive;
+    if (wire || draw.primitive == D3DPT_TRIANGLEFAN) {
+        expand(cmd, draw, state, renderer.indices, wire);
+        format = SG_INDEXTYPE_UINT32;
+        primitive = wire ? SG_PRIMITIVETYPE_LINES : SG_PRIMITIVETYPE_TRIANGLES;
+    } else {
+        primitive = topology(draw.primitive);
+        if (draw.indices) {
+            size_t bytes = size_t(draw.count) * (format == SG_INDEXTYPE_UINT16 ? 2 : 4);
+            b.index_buffer_offset = renderer.indices.append(draw.indices, bytes);
+        } else if (format != SG_INDEXTYPE_NONE) {
+            bindBuffer(*state.indices, renderer.indices, cmd.indices, b.index_buffer, b.index_buffer_offset);
+        }
+    }
+    cmd.indexed = format != SG_INDEXTYPE_NONE;
+    cmd.pipeline = renderer.pipeline(keyFor(state, draw.stride, primitive, format));
+}
+
+sg_pass makePass(Renderer& r) {
+    const auto& f = frame();
+    sg_pass pass{};
+    if (f.color->host) {
+        pass = f.host.pass;
+    } else {
+        f.color->ensureResident();
+        auto& p = f.color->pixels;
+        Image* depth = f.depth.get();
+        if (depth->host || depth->pixels.width != p.width || depth->pixels.height != p.height) {
+            depth = &r.depths[{p.width, p.height}];
+            depth->pixels.width = p.width;
+            depth->pixels.height = p.height;
+            depth->pixels.levels = 1;
+            depth->pixels.format = D3DFMT_D24S8;
+        }
+        depth->ensureResident();
+        pass.attachments.colors[0] = f.color->gpu->attachment;
+        pass.attachments.depth_stencil = depth->gpu->attachment;
+        f.color->modified = true;
+    }
+    pass.label = f.color->host ? "Matrix battle" : "Matrix offscreen";
+    pass.action = r.action;
+    auto preserve = [](auto& a) {
+        if (a.load_action != SG_LOADACTION_CLEAR) a.load_action = SG_LOADACTION_LOAD;
+        a.store_action = SG_STOREACTION_STORE;
+    };
+    preserve(pass.action.colors[0]);
+    preserve(pass.action.depth);
+    preserve(pass.action.stencil);
+    return pass;
+}
+} // namespace
+
+void resetBackend() noexcept {
+    backend.reset();
+    ++passId;
+}
+
+void enqueue(const DrawState& state, const Batch& draw) {
+    if (!state.viewport.Width || !state.viewport.Height) return;
+    auto& r = renderer();
+    if (r.commands.size() >= r.maxDraws) flush();
+    auto& cmd = r.commands.emplace_back();
+    cmd.viewport = state.viewport;
+    bindGeometry(cmd, state, draw, r);
+    modelUniforms(cmd.model, state);
+    materialUniforms(cmd, state, r);
+}
+
+void clear(DWORD flags, DWORD color, float z, DWORD stencil) {
+    auto& r = renderer();
+    if (!r.commands.empty()) flush();
+    if (flags & D3DCLEAR_TARGET) {
+        float c[4];
+        unpack(c, color);
+        r.action.colors[0].load_action = SG_LOADACTION_CLEAR;
+        r.action.colors[0].clear_value = {c[0], c[1], c[2], c[3]};
+    }
+    if (flags & D3DCLEAR_ZBUFFER) {
+        r.action.depth.load_action = SG_LOADACTION_CLEAR;
+        r.action.depth.clear_value = z;
+    }
+    if (flags & D3DCLEAR_STENCIL) {
+        r.action.stencil.load_action = SG_LOADACTION_CLEAR;
+        r.action.stencil.clear_value = uint8_t(stencil);
+    }
+    r.needsClear = true;
+}
+
+void flush() {
+    if (!hardware() || !backend || (!backend->needsClear && backend->commands.empty())) return;
+    auto& r = *backend;
+    auto pass = makePass(r);
+    r.reserve(r.commands.size());
+    auto vertices = r.vertices.upload(false);
+    auto indices = r.indices.upload(true);
+    sg_begin_pass(pass);
+    const Command* previous = nullptr;
+    D3DVIEWPORT9 viewport{};
+    for (auto& cmd : r.commands) {
+        const auto& v = cmd.viewport;
+        if (v.Width != viewport.Width || v.Height != viewport.Height || v.X != viewport.X || v.Y != viewport.Y) {
+            sg_apply_viewport(int(v.X), int(v.Y), int(v.Width), int(v.Height), true);
+            sg_apply_scissor_rect(int(v.X), int(v.Y), int(v.Width), int(v.Height), true);
+            viewport = v;
+        }
+        if (!previous || previous->pipeline.id != cmd.pipeline.id) {
+            sg_apply_pipeline(cmd.pipeline);
+            previous = nullptr;
+        }
+        if (!cmd.vertices) cmd.bindings.vertex_buffers[0] = vertices;
+        if (cmd.indexed && !cmd.indices) cmd.bindings.index_buffer = indices;
+        if (!previous || std::memcmp(&previous->bindings, &cmd.bindings, sizeof(cmd.bindings)))
+            sg_apply_bindings(cmd.bindings);
+        if (!previous || std::memcmp(&previous->model, &cmd.model, sizeof(cmd.model)))
+            sg_apply_uniforms(UB_model, {&cmd.model, sizeof(cmd.model)});
+        if (!previous || std::memcmp(&previous->material, &cmd.material, sizeof(cmd.material)))
+            sg_apply_uniforms(UB_material, {&cmd.material, sizeof(cmd.material)});
+        sg_draw(cmd.first, cmd.count, 1);
+        previous = &cmd;
+    }
+    sg_end_pass();
+    r.commands.clear();
+    r.action = {};
+    r.needsClear = false;
+    ++passId;
+}
+
+void uploadTarget(Image& image) {
+    // Sokol attachments cannot be initialized from bytes or copy targets.
+    // Draw the restored CPU snapshot at native resolution. Leave pending
+    // scene commands intact: their destination can be a different image.
+    auto& r = renderer();
+    auto& p = image.pixels;
+    auto source = std::make_shared<Image>();
+    source->pixels = p;
+    DrawState state{};
+    state.fvf = D3DFVF_XYZRHW | D3DFVF_TEX1;
+    state.viewport = {0, 0, p.width, p.height, 0, 1};
+    state.textures[0] = source;
+    auto& op = state.stages[0];
+    op[D3DTSS_COLOROP] = op[D3DTSS_ALPHAOP] = D3DTOP_SELECTARG1;
+    op[D3DTSS_COLORARG1] = op[D3DTSS_ALPHAARG1] = D3DTA_TEXTURE;
+    state.stages[1][D3DTSS_COLOROP] = D3DTOP_DISABLE;
+    struct Vertex { float x,y,z,w,u,v; };
+    float x = float(p.width) - .5f, y = float(p.height) - .5f;
+    Vertex quad[] = {{-.5f,-.5f,0,1,0,0}, {x,-.5f,0,1,1,0}, {-.5f,y,0,1,0,1}, {x,y,0,1,1,1}};
+
+    Command cmd{};
+    modelUniforms(cmd.model, state);
+    materialUniforms(cmd, state, r);
+    Key key{};
+    key.fvf = state.fvf;
+    key.stride = sizeof(Vertex);
+    key.color = SG_PIXELFORMAT_RGBA8;
+    key.depth = SG_PIXELFORMAT_NONE;
+    key.samples = 1;
+    key.type = SG_PRIMITIVETYPE_TRIANGLE_STRIP;
+    key.indices = SG_INDEXTYPE_NONE;
+    key.writes = 15;
+    key.zFunc = D3DCMP_ALWAYS;
+    auto pipeline = r.pipeline(key);
+    BufferStorage vertices{makeBuffer(quad, sizeof(quad), false), generation()};
+    cmd.bindings.vertex_buffers[0] = vertices.handle;
+    sg_pass pass{};
+    pass.label = "Matrix restore texture";
+    pass.attachments.colors[0] = image.gpu->attachment;
+    pass.action.colors[0].load_action = SG_LOADACTION_DONTCARE;
+    r.reserve(1);
+    sg_begin_pass(pass);
+    sg_apply_pipeline(pipeline);
+    sg_apply_bindings(cmd.bindings);
+    sg_apply_uniforms(UB_model, {&cmd.model, sizeof(cmd.model)});
+    sg_apply_uniforms(UB_material, {&cmd.material, sizeof(cmd.material)});
+    sg_draw(0, 4, 1);
+    sg_end_pass();
+}
+} // namespace Matrix::Render

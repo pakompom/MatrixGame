@@ -1201,8 +1201,10 @@ CTextureManaged *CVectorObject::CalcShadowTextureWOMat(int cnt, CVectorObjectAni
     LPDIRECT3DTEXTURE9 newTexture;
     IDirect3DSurface9 *newTarget;
     // IDirect3DSurface9 * tss;
+#ifndef MATRIX_HOSTED
     const int pxsz_src = 4;
     int pxsz_dst;
+#endif
 
     if (tex_to_update != NULL) {
         if (!tex_to_update->IsLoaded()) {
@@ -1352,6 +1354,12 @@ CTextureManaged *CVectorObject::CalcShadowTextureWOMat(int cnt, CVectorObjectAni
 
     CTextureManaged *tm = NULL;
     if (tex_to_update == NULL) {
+#ifdef MATRIX_HOSTED
+        // Only alpha is sampled. Retain the completed render target instead
+        // of stalling the GPU to extract and re-upload its alpha channel.
+        tm = CACHE_CREATE_TEXTUREMANAGED();
+        tm->Set(new IDirect3DTexture9(newTarget->image()));
+#else
         D3DLOCKED_RECT loro;
 
         tm = CACHE_CREATE_TEXTUREMANAGED();
@@ -1403,6 +1411,7 @@ CTextureManaged *CVectorObject::CalcShadowTextureWOMat(int cnt, CVectorObjectAni
         tm->UnlockRect();
 
         newTarget->UnlockRect();
+#endif
     }
     else {
         // LPDIRECT3DTEXTURE9 out;
@@ -1436,7 +1445,9 @@ CTextureManaged *CVectorObject::CalcShadowTextureWOMat(int cnt, CVectorObjectAni
         oldZ->Release();
     }
 
+#ifndef MATRIX_HOSTED
 endofshadow:
+#endif
 
     oldTarget->Release();
 

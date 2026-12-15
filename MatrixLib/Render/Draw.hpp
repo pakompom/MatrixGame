@@ -167,7 +167,6 @@ private:
     std::shared_ptr<Geometry> geometry_;
 };
 
-struct Settings;
 class Device {
 public:
     HRESULT SetRenderState(D3DRENDERSTATETYPE state, DWORD value);
@@ -210,8 +209,6 @@ public:
     HRESULT GetDisplayMode(UINT index, D3DDISPLAYMODE* mode);
     HRESULT GetAdapterDisplayMode(UINT index, D3DDISPLAYMODE* mode) { return GetDisplayMode(index, mode); }
     UINT GetAvailableTextureMem() const;
-    void save(Settings& state) const;
-    void restore(const Settings& state);
 };
 } // namespace Matrix::Render
 

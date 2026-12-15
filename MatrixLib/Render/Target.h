@@ -14,4 +14,5 @@ typedef struct MatrixRenderTarget {
     int width;
     int height;
     bool (*read_rgba)(sg_image color, void* dest, int width, int height);
+    uint32_t generation;
 } MatrixRenderTarget;
