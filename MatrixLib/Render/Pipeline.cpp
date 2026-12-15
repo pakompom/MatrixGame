@@ -78,7 +78,6 @@ struct Stream {
         upload.src.data = {bytes.data(), bytes.size()};
         upload.dst.buffer = page.handle;
         sg_write_buffer_transient(upload);
-        bytes.clear();
         return page.handle;
     }
 };
@@ -514,20 +513,25 @@ void bindGeometry(Command& cmd, const DrawState& state, const Batch& draw, Rende
                   draw.indexFormat == D3DFMT_INDEX32 ? SG_INDEXTYPE_UINT32 : SG_INDEXTYPE_NONE;
     cmd.first = int(draw.first);
     cmd.count = int(draw.count);
-    if (!draw.stride) throw std::runtime_error("Matrix draw without a stride");
+    if (!draw.stride || draw.count > INT_MAX || draw.first > INT_MAX)
+        throw std::runtime_error("Invalid Matrix draw range");
     if (draw.vertices) {
+        if (draw.count > INT_MAX / draw.stride) throw std::runtime_error("Invalid Matrix vertex count");
         offset = renderer.vertices.append(draw.vertices, size_t(draw.stride) * draw.count);
     } else {
         if (!state.vertices) throw std::runtime_error("Matrix draw without a vertex buffer");
         int64_t start = int64_t(state.vertexOffset) + int64_t(draw.base) * draw.stride;
-        if (start < 0 || uint64_t(start) >= state.vertices->bytes.size())
+        const auto size = state.vertices->dynamic ? state.vertices->written : state.vertices->bytes.size();
+        if (start < 0 || start > INT_MAX || uint64_t(start) >= size)
             throw std::runtime_error("Matrix vertex offset out of range");
+        if (format == SG_INDEXTYPE_NONE && uint64_t(draw.first) + draw.count > (size - start) / draw.stride)
+            throw std::runtime_error("Matrix vertex range out of bounds");
         offset = int(start);
         bindBuffer(*state.vertices, renderer.vertices, cmd.vertices, b.vertex_buffers[0], offset);
     }
     if (format != SG_INDEXTYPE_NONE && !draw.indices) {
-        size_t end = (size_t(draw.first) + draw.count) * (format == SG_INDEXTYPE_UINT16 ? 2 : 4);
-        if (!state.indices || end > state.indices->bytes.size())
+        const auto end = (uint64_t(draw.first) + draw.count) * (format == SG_INDEXTYPE_UINT16 ? 2 : 4);
+        if (!state.indices || end > (state.indices->dynamic ? state.indices->written : state.indices->bytes.size()))
             throw std::runtime_error("Matrix index range out of bounds");
     }
     bool wire = state.render[D3DRS_FILLMODE] == D3DFILL_WIREFRAME && draw.primitive >= D3DPT_TRIANGLELIST;
@@ -595,10 +599,16 @@ void enqueue(const DrawState& state, const Batch& draw) {
     auto& r = renderer();
     if (r.commands.size() >= r.maxDraws) flush();
     auto& cmd = r.commands.emplace_back();
-    cmd.viewport = state.viewport;
-    modelUniforms(cmd.model, state);
-    materialUniforms(cmd, state, r);
-    bindGeometry(cmd, state, draw, r);
+    try {
+        cmd.viewport = state.viewport;
+        modelUniforms(cmd.model, state);
+        materialUniforms(cmd, state, r);
+        bindGeometry(cmd, state, draw, r);
+    } catch (...) {
+        // A failed draw must not reach a later end-of-scene flush.
+        r.commands.pop_back();
+        throw;
+    }
 }
 
 void clear(DWORD flags, DWORD color, float z, DWORD stencil) {
@@ -628,6 +638,8 @@ void flush() {
     r.reserve(r.commands.size());
     auto vertices = r.vertices.upload(false);
     auto indices = r.indices.upload(true);
+    r.vertices.bytes.clear();
+    r.indices.bytes.clear();
     sg_begin_pass(pass);
     const Command* previous = nullptr;
     D3DVIEWPORT9 viewport{};

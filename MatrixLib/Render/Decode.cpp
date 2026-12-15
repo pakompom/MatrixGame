@@ -253,6 +253,7 @@ void Pixels::decompress() {
 
 Bytes Pixels::rgba(bool invert) const {
     if (blocks != SG_PIXELFORMAT_NONE) throw std::logic_error("Expected decoded texture");
+    if (bytes.size() < offset(levels)) throw std::runtime_error("Truncated Matrix texture");
     Bytes out;
     out.reserve(bytes.size() / pixelSize() * 4);
     const auto step = pixelSize();

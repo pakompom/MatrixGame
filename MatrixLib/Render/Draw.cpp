@@ -103,7 +103,7 @@ Frame& frame() {
     if (!active) throw std::logic_error("Matrix renderer not initialized");
     return *active;
 }
-bool hardware() noexcept { return useGpu; }
+bool hardware() noexcept { return useGpu && sg_isvalid(); }
 bool inverted() noexcept { return bottomLeft; }
 uint32_t generation() noexcept { return active ? active->host.generation : 0; }
 
@@ -348,11 +348,13 @@ HRESULT Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT base, UINT, UINT
                       s.indices->wide ? D3DFMT_INDEX32 : D3DFMT_INDEX16});
 }
 HRESULT Device::DrawPrimitiveUP(D3DPRIMITIVETYPE type, UINT primitives, const void* vertices, UINT stride) {
+    if (!vertices || !stride) return E_FAIL;
     return submit(frame().state, {type,0,countFor(type, primitives),0,stride,vertices,nullptr,D3DFMT_UNKNOWN});
 }
 HRESULT Device::DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE type, UINT first, UINT count, UINT primitives,
                                        const void* indices, D3DFORMAT format, const void* vertices, UINT stride) {
-    if (!vertices || !indices || !count || first) return E_FAIL;
+    if (!vertices || !indices || !count || first || !stride || count > INT_MAX / stride ||
+        (format != D3DFMT_INDEX16 && format != D3DFMT_INDEX32)) return E_FAIL;
     auto s = frame().state;
     auto geometry = std::make_shared<Geometry>();
     geometry->written = size_t(stride) * count;

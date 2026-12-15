@@ -5,6 +5,12 @@
 
 namespace Matrix::Render {
 namespace {
+// Offscreen passes use one color attachment. Readback encodes either
+// the alpha channel used for shadows or a full BGRA minimap/portrait.
+bool colorAttachment(D3DFORMAT format) {
+    return format == D3DFMT_A8 || format == D3DFMT_X8R8G8B8 || format == D3DFMT_A8R8G8B8;
+}
+
 std::shared_ptr<Image> makeImage(unsigned width, unsigned height, unsigned levels, DWORD usage,
                                  D3DFORMAT format, D3DPOOL pool) {
     auto result = std::make_shared<Image>();
@@ -169,15 +175,18 @@ HRESULT Surface::UnlockRect() { return image_->unlock(level_); }
 
 HRESULT Device::CreateTexture(UINT width, UINT height, UINT levels, DWORD usage, D3DFORMAT format,
                               D3DPOOL pool, Texture** out, void*) {
-    if (!out || !width || !height || format == D3DFMT_UNKNOWN) return E_FAIL;
+    if (!out || !width || !height || format == D3DFMT_UNKNOWN || format == D3DFMT_D24S8) return E_FAIL;
+    if ((usage & D3DUSAGE_RENDERTARGET) && (levels != 1 || !colorAttachment(format))) return E_FAIL;
     *out = new Texture(makeImage(width, height, levels, usage, format, pool));
     return S_OK;
 }
 HRESULT Device::CreateRenderTarget(UINT w, UINT h, D3DFORMAT format, DWORD, DWORD, BOOL, Surface** out, void*) {
+    if (!out || !w || !h || !colorAttachment(format)) return E_FAIL;
     *out = new Surface(makeImage(w, h, 1, D3DUSAGE_RENDERTARGET, format, D3DPOOL_DEFAULT), 0);
     return S_OK;
 }
 HRESULT Device::CreateDepthStencilSurface(UINT w, UINT h, D3DFORMAT, DWORD, DWORD, BOOL, Surface** out, void*) {
+    if (!out || !w || !h) return E_FAIL;
     *out = new Surface(makeImage(w, h, 1, 0, D3DFMT_D24S8, D3DPOOL_DEFAULT), 0);
     return S_OK;
 }
@@ -186,7 +195,8 @@ HRESULT Device::UpdateTexture(Texture* from, Texture* to) {
     if (!from || !to) return E_FAIL;
     const auto& src = from->image();
     const auto& dst = to->image();
-    if (src->pixels.width != dst->pixels.width || src->pixels.height != dst->pixels.height) return E_FAIL;
+    if (src->pixels.width != dst->pixels.width || src->pixels.height != dst->pixels.height ||
+        src->pixels.format != dst->pixels.format || src->pixels.levels != dst->pixels.levels) return E_FAIL;
     if (src->target()) src->syncToCpu();
     dst->pixels = src->pixels;
     dst->gpu.reset();
@@ -217,7 +227,7 @@ HRESULT D3DXLoadSurfaceFromSurface(IDirect3DSurface9* to, void*, const RECT* dst
 HRESULT D3DXCreateTextureFromFileInMemoryEx(IDirect3DDevice9*, const void* source, UINT bytes, UINT width, UINT height,
                                            UINT levels, DWORD usage, D3DFORMAT, D3DPOOL pool, DWORD, DWORD,
                                            D3DCOLOR key, void*, void*, IDirect3DTexture9** texture) {
-    if (!texture || !source || !bytes || width || height || key) return E_FAIL;
+    if (!texture || !source || !bytes || width || height || key || (usage & D3DUSAGE_RENDERTARGET)) return E_FAIL;
     auto result = std::make_shared<Matrix::Render::Image>();
     result->usage = usage;
     result->pool = pool;

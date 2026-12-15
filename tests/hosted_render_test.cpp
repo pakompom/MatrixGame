@@ -19,6 +19,8 @@ void pixels() {
     p.bytes = {12, 34};
     const Bytes alpha{255,255,255,12,255,255,255,34};
     CHECK(p.rgba(false) == alpha);
+    p.bytes.pop_back();
+    rejects<std::runtime_error>([&] { p.rgba(false); });
 }
 
 void blockCompression() {
@@ -136,6 +138,14 @@ void render() {
     CHECK(image->UnlockRect(0) == S_OK);
 
     Texture* offscreen;
+    CHECK(device.CreateTexture(8, 8, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A4R4G4B4,
+                               D3DPOOL_DEFAULT, &offscreen, nullptr) == E_FAIL);
+    CHECK(device.CreateTexture(8, 8, 2, D3DUSAGE_RENDERTARGET, D3DFMT_A8,
+                               D3DPOOL_DEFAULT, &offscreen, nullptr) == E_FAIL);
+    CHECK(device.CreateTexture(8, 8, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8,
+                               D3DPOOL_DEFAULT, &offscreen, nullptr) == S_OK);
+    CHECK(device.UpdateTexture(image, offscreen) == E_FAIL);
+    offscreen->Release();
     CHECK(device.CreateTexture(8, 8, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
                                D3DPOOL_DEFAULT, &offscreen, nullptr) == S_OK);
     CHECK(device.UpdateTexture(image, offscreen) == S_OK);
@@ -169,6 +179,7 @@ void render() {
         }
         CHECK(beginFrame(target) == (generation == 2));
         device.Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0, 1, 0);
+        rejects<std::runtime_error>([&] { device.DrawPrimitive(D3DPT_TRIANGLEFAN, 1, 2); });
         auto before = commits;
         for (int i = 0; i < 32; ++i) {
             CHECK(device.DrawPrimitive(D3DPT_TRIANGLEFAN, 0, 2) == S_OK);
