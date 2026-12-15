@@ -2874,11 +2874,11 @@ void CMatrixSideUnit::TaktHL() {
 
                             if (!m_Team[team].IsWar())
                                 m_Team[team].SetWar(ms->AsRobot()->GetEnv()->GetEnemyCnt() > 0);
-                        }
 
-                        if (ms->AsRobot()->FindOrderLikeThat(ROT_MOVE_TO) ||
-                            ms->AsRobot()->FindOrderLikeThat(ROT_MOVE_RETURN))
-                            m_Team[team].SetStay(false);
+                            if (ms->AsRobot()->FindOrderLikeThat(ROT_MOVE_TO) ||
+                                ms->AsRobot()->FindOrderLikeThat(ROT_MOVE_RETURN))
+                                m_Team[team].SetStay(false);
+                        }
 
                         ASSERT(ms->AsRobot()->GetGroupLogic() >= 0 && ms->AsRobot()->GetGroupLogic() < MAX_LOGIC_GROUP);
                         m_LogicGroup[ms->AsRobot()->GetGroupLogic()].m_Strength += ms->AsRobot()->GetStrength();
