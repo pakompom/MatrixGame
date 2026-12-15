@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <MatrixPlatform/Export.hpp>
 #include "CIFaceElement.h"
 #include "Interface.h"
 #include "CConstructor.h"
@@ -382,9 +383,9 @@ public:
     void CreateDynamicTurrets(CMatrixBuilding *building);
     void DeleteDynamicTurrets();
 
-    void __stdcall PlayerAction(void *object);
-    void __stdcall JumpToBuilding(void *element);
-    void __stdcall JumpToRobot(void *element);
+    void MATRIX_CALL PlayerAction(void *object);
+    void MATRIX_CALL JumpToBuilding(void *element);
+    void MATRIX_CALL JumpToRobot(void *element);
 
     CIFaceList();
     ~CIFaceList();

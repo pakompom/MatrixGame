@@ -11,7 +11,6 @@
 #include "../MatrixGame.h"
 #include "../MatrixSide.hpp"
 
-#include <format>
 #include <stdexcept>
 
 CInterface *CIFaceMenu::m_MenuGraphics;
@@ -551,7 +550,7 @@ void CIFaceMenu::CalcSelectedItem(bool set) {
         }
         else
         {
-            throw std::runtime_error(std::format("this should never happen: {}:{}", __FILE__, __LINE__));
+            throw std::runtime_error(std::string("Invalid battle state in ") + __func__);
         }
     }
     else if (m_InterfaceParent == MENU_PARENT_HEAD) {
@@ -580,7 +579,7 @@ void CIFaceMenu::CalcSelectedItem(bool set) {
     }
     else
     {
-        throw std::runtime_error(std::format("this should never happen: {}:{}", __FILE__, __LINE__));
+        throw std::runtime_error(std::string("Invalid battle state in ") + __func__);
     }
 
     if (set)

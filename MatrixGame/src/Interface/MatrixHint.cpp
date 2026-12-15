@@ -7,7 +7,7 @@
 #include "../MatrixGameDll.hpp"
 #include "../MatrixInstantDraw.hpp"
 #include "../MatrixSampleStateManager.hpp"
-#include "../Text/Render.hpp"
+#include "../Text/Label.hpp"
 
 #include "MatrixSoundManager.hpp"
 #include "StringConstants.hpp"
@@ -70,7 +70,7 @@ CMatrixHint *CMatrixHint::Build(int border, const std::wstring &soundin, const s
     for (;; ++els) {
         int bx = 0;
         int by = 0;
-        if (els->bmp && els->hem != HEM_COORD && els->hem != HEM_DOWN && els->hem != HEM_RIGHT) {
+        if (els->hem != HEM_COORD && els->hem != HEM_DOWN && els->hem != HEM_RIGHT && els->bmp) {
             bx = els->bmp->SizeX();
             by = els->bmp->SizeY();
         }
@@ -549,11 +549,8 @@ CMatrixHint *CMatrixHint::Build(const std::wstring &str, CBlockPar *repl, const 
     std::wstring soundin;
     std::wstring soundout;
 
-    SHintElement elems[256];
-
-    CBuf its;
-    CBuf bmps;
-    int ssz = 0;
+    SHintElement elems[256]{};
+    std::list<Text::Label> labels;
 
     bool otstup = false;
     CRect otstup_r;
@@ -705,29 +702,9 @@ CMatrixHint *CMatrixHint::Build(const std::wstring &str, CBlockPar *repl, const 
 
             utils::replace(text, L"<br>", L"\r\n");
 
-            auto* it = new SMGDRangersInterfaceText();
-            auto* bmsrc = new CBitmap();
-
-            //(wchar * text, wchar * font, DWORD color, int sizex, int sizey, int alignx, int aligny, int wordwrap,
-            //int smex, int smy, CRect * clipr, SMGDRangersInterfaceText * it);
-            if (g_RangersInterface)
-            {
-                g_RangersInterface->m_RangersText((wchar*)text.c_str(), (wchar*)font.c_str(), color, w, h, alignx, aligny,
-                                                  (w == 0) ? 0 : 1, 0, 0, &cr, it);
-
-                bmsrc->CreateRGBA(it->m_SizeX, it->m_SizeY, it->m_Pitch, it->m_Buf);
-            }
-            else
-            {
-                Base::CRect rect(0, 0, w, h);
-                Text::Render(text, font, color, w, h, alignx, aligny, (w == 0) ? 0 : 1, 0, 0, rect, *bmsrc);
-            }
-
-            its.Add<uintptr_t>((uintptr_t)it);
-            bmps.Add<uintptr_t>((uintptr_t)bmsrc);
-            ssz++;
-
-            elems[nelem].bmp = bmsrc;
+            auto& label = labels.emplace_back();
+            label.render(text, font, color, w, h, alignx, aligny, w != 0, 0, 0, cr);
+            elems[nelem].bmp = &label.bitmap;
             elems[nelem].hem = modif;
             ++nelem;
         }
@@ -736,18 +713,7 @@ CMatrixHint *CMatrixHint::Build(const std::wstring &str, CBlockPar *repl, const 
     elems[nelem].bmp = NULL;
     elems[nelem].hem = HEM_LAST;
 
-    CMatrixHint *hint = Build(border, soundin, soundout, elems, otstup ? (&otstup_r) : NULL);
-
-    for (int i = 0; i < ssz; ++i) {
-        if (g_RangersInterface)
-        {
-            g_RangersInterface->m_RangersTextClear((SMGDRangersInterfaceText*)its.Buff<uintptr_t>()[i]);
-        }
-        delete (SMGDRangersInterfaceText*)its.Buff<uintptr_t>()[i];
-        delete (CBitmap*)bmps.Buff<uintptr_t>()[i];
-    }
-
-    return hint;
+    return Build(border, soundin, soundout, elems, otstup ? &otstup_r : nullptr);
 }
 
 void CMatrixHint::SoundIn(void) const

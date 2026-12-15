@@ -218,7 +218,7 @@ void CConstructor::StackRobot([[maybe_unused]] void *pObject, int team) {
     }
 }
 
-void __stdcall CConstructor::RemoteBuild(void *pObj) {
+void MATRIX_CALL CConstructor::RemoteBuild(void *pObj) {
     DTRACE();
     if (m_Base->m_Side != PLAYER_SIDE) {
         return;
@@ -353,7 +353,7 @@ void CConstructor::Render(void) {
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_AMBIENT, g_MatrixMap->m_AmbientColorObj));
 }
 
-void __stdcall CConstructor::RemoteOperateUnit(void *pObj) {
+void MATRIX_CALL CConstructor::RemoteOperateUnit(void *pObj) {
     DTRACE();
     CIFaceButton *pButton = (CIFaceButton *)pObj;
     CMatrixSideUnit *player_side = g_MatrixMap->GetPlayerSide();
@@ -962,10 +962,10 @@ int CConstructor::GetConstructionStructure() {
 }
 
 ////////////////////////////////////////////////////////////////////////////////////////////////////////////////////////
-void __stdcall CConstructorPanel::RemoteFocusElement(void *object) {
+void MATRIX_CALL CConstructorPanel::RemoteFocusElement(void *object) {
     FocusElement((CIFaceElement *)object);
 }
-void __stdcall CConstructorPanel::RemoteUnFocusElement(void *object) {
+void MATRIX_CALL CConstructorPanel::RemoteUnFocusElement(void *object) {
     if (!FLAG(g_IFaceList->m_IfListFlags, POPUP_MENU_ACTIVE))
         UnFocusElement((CIFaceElement *)object);
 }

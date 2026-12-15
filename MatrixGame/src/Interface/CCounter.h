@@ -3,6 +3,8 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <MatrixPlatform/Export.hpp>
+
 #define COUNTER_IMAGES 7
 #define UP_LIMIT       6
 #define DOWN_LIMIT     1
@@ -42,13 +44,13 @@ public:
         m_Counter = DOWN_LIMIT;
         ManageButtons();
     }
-    void __stdcall Up(void*) {
+    void MATRIX_CALL Up(void*) {
         Inc();
         ManageButtons();
         MulRes();
         CheckUp();
     }
-    void __stdcall Down(void*) {
+    void MATRIX_CALL Down(void*) {
         Dec();
         ManageButtons();
         DivRes();

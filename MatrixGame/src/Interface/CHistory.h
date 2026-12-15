@@ -3,6 +3,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <MatrixPlatform/Export.hpp>
 #include "CConstructor.h"
 
 class CHistory : public CMain {
@@ -17,8 +18,8 @@ public:
     SRobotConfig *m_LastConfig;
 
     void AddConfig(SRobotConfig *config);
-    void __stdcall PrevConfig(void *object);
-    void __stdcall NextConfig(void *object);
+    void MATRIX_CALL PrevConfig(void *object);
+    void MATRIX_CALL NextConfig(void *object);
 
     bool IsNext() {
         if (m_CurrentConfig && m_CurrentConfig->m_NextConfig)

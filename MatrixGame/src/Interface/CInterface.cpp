@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <array> // for std::begin, std::end
-#include <format>
 #include <stdexcept>
 
 #include "CIFaceButton.h"
@@ -25,7 +24,7 @@
 #include "MatrixHint.hpp"
 #include "../MatrixFormGame.hpp"
 
-#include "../Text/Render.hpp"
+#include "../Text/Label.hpp"
 #include <input.hpp>
 
 #include <stupid_logger.hpp>
@@ -757,7 +756,7 @@ bool CInterface::Load(CBlockPar &bp, const wchar *name) {
                             }
                             else
                             {
-                                throw std::runtime_error(std::format("this should never happen: {}:{}", __FILE__, __LINE__));
+                                throw std::runtime_error(std::string("Invalid battle state in ") + __func__);
                             }
                             if (labels->BlockGetName(bl_cnt) == IF_STATE_STATIC_LABEL) {
                                 std::wstring t_code = if_elem->m_strName;
@@ -3977,7 +3976,7 @@ void CIFaceList::EnterRobot(bool pos) {
     }
 }
 
-void __stdcall CIFaceList::PlayerAction(void *object) {
+void MATRIX_CALL CIFaceList::PlayerAction(void *object) {
     if (!object)
         return;
 
@@ -5161,7 +5160,7 @@ bool CIFaceList::CheckShowHintLogic(const std::wstring &element_name) {
     return true;
 }
 
-void __stdcall CIFaceList::JumpToBuilding(void*)
+void MATRIX_CALL CIFaceList::JumpToBuilding(void*)
 {
     CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
 
@@ -5172,7 +5171,7 @@ void __stdcall CIFaceList::JumpToBuilding(void*)
     }
 }
 
-void __stdcall CIFaceList::JumpToRobot(void*)
+void MATRIX_CALL CIFaceList::JumpToRobot(void*)
 {
     CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
 
@@ -5308,20 +5307,10 @@ void SStateImages::SetStateText(bool copy) {
     CTextureManaged *texture = pImage;
     D3DLOCKED_RECT lr;
 
-    CBitmap bmsrc;
-    SMGDRangersInterfaceText it;
-    if (g_RangersInterface)
-    {
-        g_RangersInterface->m_RangersText((wchar *)m_Caption.c_str(), (wchar *)m_Font.c_str(), m_Color, m_boundX, m_boundY,
-                                          m_xAlign, m_yAlign, m_Perenos, m_SmeX, m_SmeY, &m_ClipRect, &it);
-
-        bmsrc.CreateRGBA(it.m_SizeX, it.m_SizeY, it.m_Pitch, it.m_Buf);
-    }
-    else
-    {
-        Text::Render(m_Caption, m_Font, m_Color, m_boundX, m_boundY,
-                     m_xAlign, m_yAlign, m_Perenos, m_SmeX, m_SmeY, m_ClipRect, bmsrc);
-    }
+    Text::Label label;
+    label.render(m_Caption, m_Font, m_Color, m_boundX, m_boundY, m_xAlign, m_yAlign, m_Perenos,
+                 m_SmeX, m_SmeY, m_ClipRect);
+    const CBitmap& bmsrc = label.bitmap;
 
     texture->LockRect(lr, 0);
 
@@ -5334,11 +5323,6 @@ void SStateImages::SetStateText(bool copy) {
     else {
         bmdes.MergeWithAlpha(CPoint(Float2Int(xTexPos) + m_x, Float2Int(yTexPos) + m_y), CPoint(m_boundX, m_boundY),
                              bmsrc, CPoint(0, 0));
-    }
-
-    if (g_RangersInterface)
-    {
-        g_RangersInterface->m_RangersTextClear(&it);
     }
 
     texture->UnlockRect();

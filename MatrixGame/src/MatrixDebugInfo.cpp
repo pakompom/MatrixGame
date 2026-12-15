@@ -5,6 +5,11 @@
 
 #include "MatrixDebugInfo.hpp"
 #include "3g.hpp"
+#include <algorithm>
+#ifdef MATRIX_HOSTED
+#include "Interface/MatrixHint.hpp"
+#include "Text/Label.hpp"
+#endif
 #include <stdexcept>
 #include <cstdint>
 
@@ -21,6 +26,45 @@
 
 #define MAX_DEBUG_INFO_ITEMS 128
 
+#ifdef MATRIX_HOSTED
+CMatrixDebugInfo::CMatrixDebugInfo() : m_Pos{DI_KEY_X, DI_KEY_Y} {}
+
+CMatrixDebugInfo::~CMatrixDebugInfo() {
+    if (m_Overlay) m_Overlay->Release();
+}
+
+void CMatrixDebugInfo::Draw() {
+    // Share host font selection and text composition with gameplay hints.
+    // The console typically shows the same text across many frames.
+    std::wstring text;
+    for (const auto& item : m_Items) {
+        if (item.bttl > 0) continue;
+        if (!text.empty()) text += L"\r\n";
+        text += item.key;
+        if (!item.val.empty()) text += L"  " + item.val;
+    }
+    if (text != m_LastText) {
+        if (m_Overlay) m_Overlay->Release();
+        m_Overlay = nullptr;
+        if (!text.empty()) {
+            Text::Label label;
+            label.render(text, L"Font.2Normal", 0xffffffffu, 0, 0, 0, 0, 0, 0, 0, CRect(0,0,0,0));
+            SHintElement elements[2]{};
+            elements[0].bmp = &label.bitmap;
+            elements[0].hem = HEM_BITMAP;
+            elements[1].hem = HEM_LAST;
+            m_Overlay = CMatrixHint::Build(-1, {}, {}, elements);
+        }
+        m_LastText = std::move(text);
+    }
+    if (m_Overlay) {
+        m_Overlay->m_PosX = m_Pos.x;
+        m_Overlay->m_PosY = m_Pos.y;
+        m_Overlay->DrawNow();
+    }
+}
+
+#else
 extern IDirect3DDevice9* g_D3DD;
 
 CMatrixDebugInfo::CMatrixDebugInfo()
@@ -119,6 +163,8 @@ void CMatrixDebugInfo::Draw()
     }
 }
 
+#endif
+
 void CMatrixDebugInfo::T(const wchar_t *key, const wchar_t *val, int ttl, int bttl, bool add)
 {
     if (!add)
@@ -165,6 +211,7 @@ void CMatrixDebugInfo::SetStartPos(const CPoint& pos)
     m_Pos = pos;
 }
 
+#ifndef MATRIX_HOSTED
 void CMatrixDebugInfo::OnLostDevice()
 {
     m_Font->OnLostDevice();
@@ -174,3 +221,4 @@ void CMatrixDebugInfo::OnResetDevice()
 {
     m_Font->OnResetDevice();
 }
+#endif

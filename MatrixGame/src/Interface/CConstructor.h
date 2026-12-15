@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <MatrixPlatform/Export.hpp>
 #include "../MatrixObject.hpp"
 #include "../MatrixRobot.hpp"
 #include "../Logic/MatrixAIGroup.h"
@@ -143,12 +144,12 @@ public:
         m_ViewHeightY = height;
     }
 
-    void __stdcall RemoteOperateUnit(void *pObj);
+    void MATRIX_CALL RemoteOperateUnit(void *pObj);
     void OperateUnit(ERobotUnitType type, ERobotUnitKind kind);
     void SuperDjeans(ERobotUnitType type, ERobotUnitKind kind, int pilon, bool ld_from_history = false);
     void Djeans007(ERobotUnitType type, ERobotUnitKind kind, int pilon); // WTF???
 
-    void __stdcall RemoteBuild(void *pObj);
+    void MATRIX_CALL RemoteBuild(void *pObj);
     SNewBorn *ProduceRobot(void *pObject); // Unused
     void StackRobot(void *pObject, int team = 0);
     void BeforeRender(void);
@@ -242,8 +243,8 @@ public:
         ZeroMemory(m_Configs[m_CurrentConfig].m_Weapon, sizeof(SUnit) * MAX_WEAPON_CNT);
         m_Configs[m_CurrentConfig].m_Damage = 0;
     }
-    void __stdcall RemoteFocusElement(void *object);
-    void __stdcall RemoteUnFocusElement(void *object);
+    void MATRIX_CALL RemoteFocusElement(void *object);
+    void MATRIX_CALL RemoteUnFocusElement(void *object);
     void FocusElement(CIFaceElement *element);
     void UnFocusElement(CIFaceElement *element);
     void SetLabelsAndPrice(ERobotUnitType type, ERobotUnitKind kind);

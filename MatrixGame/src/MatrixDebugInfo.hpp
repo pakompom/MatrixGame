@@ -7,7 +7,9 @@
 
 #include "BaseDef.hpp"
 
+#ifndef MATRIX_HOSTED
 #include <d3dx9core.h>
+#endif
 
 #include <string>
 #include <vector>
@@ -30,8 +32,13 @@ struct SDIItem {
 class CMatrixDebugInfo
 {
     std::vector<SDIItem> m_Items;
+#ifndef MATRIX_HOSTED
     ID3DXFont* m_Font;
+#else
+    class CMatrixHint* m_Overlay = nullptr;
+    std::wstring m_LastText;
 
+#endif
     CPoint m_Pos;
 
 public:
@@ -45,6 +52,8 @@ public:
 
     void T(const wchar_t* key, const wchar_t* val, int ttl = 3000, int bttl = 0, bool add = false);
 
+#ifndef MATRIX_HOSTED
     void OnLostDevice();
     void OnResetDevice();
+#endif
 };
