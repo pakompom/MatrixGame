@@ -41,7 +41,7 @@ ResidentImage::~ResidentImage() {
 }
 
 void Image::restorePixels() {
-    if (pixels.bytes.empty() && !encoded.empty()) pixels = decode(encoded, pixels.levels);
+    if (pixels.bytes.empty() && !encoded.empty()) pixels = decode(encoded, pixels.levels, pixels.blocks);
 }
 
 void Image::ensureResident() {
@@ -239,14 +239,18 @@ HRESULT D3DXLoadSurfaceFromSurface(IDirect3DSurface9* to, void*, const RECT* dst
 }
 
 HRESULT D3DXCreateTextureFromFileInMemoryEx(IDirect3DDevice9*, const void* source, UINT bytes, UINT width, UINT height,
-                                           UINT levels, DWORD usage, D3DFORMAT, D3DPOOL pool, DWORD, DWORD,
+                                           UINT levels, DWORD usage, D3DFORMAT format, D3DPOOL pool, DWORD, DWORD,
                                            D3DCOLOR key, void*, void*, IDirect3DTexture9** texture) {
     if (!texture || !source || !bytes || width || height || key || (usage & D3DUSAGE_RENDERTARGET)) return E_FAIL;
     auto result = std::make_shared<Matrix::Render::Image>();
     result->usage = usage;
     result->pool = pool;
     const std::span file{static_cast<const std::uint8_t*>(source), bytes};
-    result->pixels = Matrix::Render::decode(file, levels);
+    // Generate BC1 for the requested opaque terrain sheets or retain BC2
+    // for DDS files with missing mipmaps. Other backends keep full color.
+    auto generated = format == D3DFMT_DXT1 ? SG_PIXELFORMAT_BC1_RGBA : SG_PIXELFORMAT_BC2_RGBA;
+    if (!Matrix::Render::hardware() || !sg_query_pixelformat(generated).sample) generated = SG_PIXELFORMAT_NONE;
+    result->pixels = Matrix::Render::decode(file, levels, generated);
     if (file.size() < result->pixels.bytes.size()) result->encoded.assign(file.begin(), file.end());
     *texture = new IDirect3DTexture9(std::move(result));
     return S_OK;

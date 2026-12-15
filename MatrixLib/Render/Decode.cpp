@@ -91,14 +91,112 @@ void generateMips(Pixels& p, unsigned from) {
     }
 }
 
+// Opaque terrain (BC1) and explicit-alpha DDS (BC2) share the same four
+// RGB colors per block. Approximate the longest axis with two farthest
+// point searches, then fit both endpoints to the assigned colors.
+using Block = std::array<Color, 16>;
+
+unsigned pack565(Color c) {
+    return ((c[2] * 31 + 127) / 255 << 11) |
+           ((c[1] * 63 + 127) / 255 << 5) | ((c[0] * 31 + 127) / 255);
+}
+
+int dot(Color a, Color b, Color origin) {
+    int sum = 0;
+    for (int i = 0; i < 3; ++i) sum += (a[i] - origin[i]) * (b[i] - origin[i]);
+    return sum;
+}
+
+// Project onto the line joining the endpoints and round to thirds.
+int weight(Color p, Color a, Color b) {
+    const int d = dot(b, b, a), n = 6 * dot(p, b, a);
+    return (n > d) + (n > 3 * d) + (n > 5 * d);
+}
+
+std::uint64_t colorBlock(const Block& block) {
+    const auto farthest = [&](Color from) {
+        int best = -1;
+        Color result{};
+        for (auto c : block) {
+            const int d = dot(c, c, from);
+            if (d > best) { best = d; result = c; }
+        }
+        return result;
+    };
+    Color a = farthest(block[0]);
+    Color b = farthest(a);
+    // Solve the 2x2 least squares system for each color channel. Weights
+    // are in thirds, so the target on the right hand side is 3 * color.
+    int aa = 0, ab = 0, bb = 0;
+    int va[3]{}, vb[3]{};
+    for (auto p : block) {
+        const int y = weight(p, a, b), x = 3 - y;
+        aa += x * x;
+        ab += x * y;
+        bb += y * y;
+        for (int i = 0; i < 3; ++i) {
+            va[i] += x * p[i];
+            vb[i] += y * p[i];
+        }
+    }
+    const int det = aa * bb - ab * ab;
+    if (det) {
+        const auto channel = [det](int v) { return Byte(std::clamp((3 * v + det / 2) / det, 0, 255)); };
+        for (int i = 0; i < 3; ++i) {
+            a[i] = channel(bb * va[i] - ab * vb[i]);
+            b[i] = channel(aa * vb[i] - ab * va[i]);
+        }
+    }
+    unsigned hi = pack565(a), lo = pack565(b);
+    if (hi < lo) std::swap(hi, lo); // BC1 uses three colors and transparency if reversed
+    a = rgb565(hi);
+    b = rgb565(lo);
+    constexpr unsigned codes[]{0, 2, 3, 1};
+    std::uint32_t indices = 0;
+    for (unsigned i = 0; i < 16; ++i)
+        indices |= codes[weight(block[i], a, b)] << (2 * i);
+    return hi | (lo << 16) | (std::uint64_t(indices) << 32);
+}
+
+void compress(Pixels& p, sg_pixel_format format, unsigned first, Source prefix) {
+    Pixels out{p.width, p.height, p.levels, p.format, format, {}};
+    out.bytes.resize(out.offset(out.levels));
+    std::copy(prefix.begin(), prefix.end(), out.bytes.begin());
+    size_t pos = prefix.size();
+    for (unsigned level = first; level < p.levels; ++level) {
+        const unsigned w = p.levelWidth(level), h = p.levelHeight(level);
+        const auto* src = p.bytes.data() + p.offset(level);
+        for (unsigned y = 0; y < h; y += 4) {
+            for (unsigned x = 0; x < w; x += 4) {
+                Block block;
+                for (unsigned i = 0; i < 16; ++i) {
+                    unsigned u = std::min(x + i % 4, w - 1), v = std::min(y + i / 4, h - 1);
+                    std::memcpy(block[i].data(), src + 4 * (v * w + u), 4);
+                }
+                if (format == bc2) {
+                    std::uint64_t alpha = 0;
+                    for (unsigned i = 0; i < 16; ++i)
+                        alpha |= std::uint64_t((block[i][3] + 8) / 17) << (4 * i);
+                    Binary::putLittle(out.bytes, pos, alpha);
+                    pos += 8;
+                }
+                Binary::putLittle(out.bytes, pos, colorBlock(block));
+                pos += 8;
+            }
+        }
+    }
+    p = std::move(out);
+}
+
 Pixels newPixels(unsigned w, unsigned h, unsigned levels) {
     return {w, h, mipCount(w, h, levels), D3DFMT_A8R8G8B8, SG_PIXELFORMAT_NONE, {}};
 }
-Pixels fromDds(Source file, unsigned levels) {
+Pixels fromDds(Source file, unsigned levels, sg_pixel_format generated) {
     auto field = [&](size_t i) { return little<std::uint32_t>(file, i); };
     if (file.size() < 128 || field(4) != 124 || field(76) != 32)
         throw std::runtime_error("Invalid DDS header");
     auto p = newPixels(field(16), field(12), levels);
+    if (p.width % 4 || p.height % 4) generated = SG_PIXELFORMAT_NONE;
     const unsigned stored = std::min(p.levels, std::max(field(28), 1u));
     auto src = file.subspan(128);
     if (field(80) & 4) {
@@ -112,9 +210,15 @@ Pixels fromDds(Source file, unsigned levels) {
         if (src.size() < size) throw std::runtime_error("Truncated compressed DDS");
         p.bytes.assign(src.begin(), src.begin() + size);
         if (stored == p.levels) return p;
+        const auto blocks = p.blocks;
         p.levels = stored;
         p.decompress();
         p.levels = mipCount(p.width, p.height, levels);
+        generateMips(p, stored);
+        // Preserve the artist-supplied blocks exactly. Only the missing
+        // BC2 mip levels need to be compressed after box filtering.
+        if (generated == bc2 && blocks == bc2)
+            compress(p, bc2, stored, src.first(size));
     } else {
         const auto bits = field(88);
         if (bits != 8 && bits != 16 && bits != 24 && bits != 32)
@@ -133,8 +237,9 @@ Pixels fromDds(Source file, unsigned levels) {
                 p.bytes[i + c] = mask ? Byte((std::uint64_t(raw & mask) * 255 + mask / 2) / mask) : 255;
             }
         }
+        generateMips(p, stored);
+        if (generated == bc1 && bits == 24) compress(p, bc1, 0, {});
     }
-    generateMips(p, stored);
     return p;
 }
 
@@ -287,9 +392,9 @@ Bytes Pixels::rgba(bool invert) const {
     return out;
 }
 
-Pixels decode(Source file, unsigned requestedLevels) {
+Pixels decode(Source file, unsigned requestedLevels, sg_pixel_format generated) {
     if (file.size() >= 4 && !std::memcmp(file.data(), "DDS ", 4))
-        return fromDds(file, requestedLevels);
+        return fromDds(file, requestedLevels, generated);
     if (file.size() >= 8 && !std::memcmp(file.data(), "\x89PNG\r\n\x1a\n", 8))
         return fromPng(file, requestedLevels);
     if (file.size() >= 2 && file[0] == 255 && file[1] == 216) {

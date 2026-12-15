@@ -29,7 +29,8 @@ struct Pixels {
 };
 
 unsigned mipCount(unsigned width, unsigned height, unsigned requested);
-Pixels decode(std::span<const std::uint8_t> file, unsigned requestedLevels);
+Pixels decode(std::span<const std::uint8_t> file, unsigned requestedLevels,
+              sg_pixel_format generated = SG_PIXELFORMAT_NONE);
 
 struct ResidentImage {
     uint32_t generation{};

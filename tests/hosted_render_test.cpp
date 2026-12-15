@@ -47,6 +47,14 @@ void blockCompression() {
     dds[87] = '3';
     rejects<std::runtime_error>([&] { decode(dds, 1); });
     dds.insert(dds.begin() + 128, 8, 0x7f);
+    auto filled = decode(dds, 0, SG_PIXELFORMAT_BC2_RGBA);
+    CHECK(filled.blocks == SG_PIXELFORMAT_BC2_RGBA && filled.bytes.size() == 48);
+    CHECK(std::equal(dds.begin() + 128, dds.end(), filled.bytes.begin()));
+    filled.decompress();
+    for (size_t i = filled.offset(1); i < filled.bytes.size(); i += 4) {
+        CHECK(filled.bytes[i + 2] == 255);
+        CHECK(filled.bytes[i + 3] == 187); // average of 255 and 119
+    }
     auto bc2 = decode(dds, 1);
     bc2.decompress();
     CHECK(bc2.bytes[3] == 255 && bc2.bytes[7] == 119);
@@ -57,6 +65,24 @@ void blockCompression() {
     auto bc3 = decode(dds, 1);
     bc3.decompress();
     CHECK(bc3.bytes[3] == 70 && bc3.bytes[7] == 80);
+
+    // A grayscale ramp spans all four BC1 palette entries. Even the
+    // one-pixel mip must be a complete block with opaque samples.
+    dds.assign(128 + 4 * 4 * 3, 0);
+    std::memcpy(dds.data(), "DDS ", 4);
+    dds[4] = 124;
+    dds[12] = dds[16] = 4;
+    dds[76] = 32;
+    dds[80] = 0x40;
+    dds[88] = 24;
+    dds[94] = dds[97] = dds[100] = 255;
+    for (int i = 0; i < 16; ++i) std::memset(dds.data() + 128 + i * 3, (i % 4) * 85, 3);
+    auto terrain = decode(dds, 0, SG_PIXELFORMAT_BC1_RGBA);
+    CHECK(terrain.blocks == SG_PIXELFORMAT_BC1_RGBA && terrain.bytes.size() == 24);
+    terrain.decompress();
+    auto original = decode(dds, 0);
+    CHECK(std::equal(original.bytes.begin(), original.bytes.begin() + 64, terrain.bytes.begin()));
+    for (size_t i = 3; i < terrain.bytes.size(); i += 4) CHECK(terrain.bytes[i] == 255);
 }
 
 void fileTexture(Device& device) {
