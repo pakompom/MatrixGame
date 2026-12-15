@@ -3,6 +3,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <bit>
 #include <new>
 
 #include "MatrixEffect.hpp"
@@ -971,7 +972,7 @@ void CMatrixEffect::DrawBegin(void) {
 
     float fBias = -1.0f;
     for (int i = 0; i < 4; i++) {
-        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD)(&(fBias)))));
+        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(fBias)));
     }
 
     ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP));

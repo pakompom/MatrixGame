@@ -3,6 +3,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <bit>
 #include <new>
 #include <algorithm>
 
@@ -932,7 +933,7 @@ void CMatrixBuilding::Draw(void) {
         return;
 
     for (int i = 0; i < 4; i++) {
-        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD)(&g_MatrixMap->m_BiasBuildings))));
+        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(g_MatrixMap->m_BiasBuildings)));
     }
 
     //	ASSERT_DX(g_D3DD->SetTransform(D3DTS_WORLD,&m_Matrix));

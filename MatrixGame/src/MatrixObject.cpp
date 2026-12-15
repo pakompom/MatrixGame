@@ -3,6 +3,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <bit>
 #include <algorithm>
 
 #include "MatrixObject.hpp"
@@ -820,7 +821,7 @@ void CMatrixMapObject::Draw(void) {
     }
 
     for (int i = 0; i < 4; i++) {
-        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD)(&m_TexBias))));
+        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(m_TexBias)));
     }
 
     if (FLAG(m_ObjectState, OBJECT_STATE_NORMALIZENORMALS)) {

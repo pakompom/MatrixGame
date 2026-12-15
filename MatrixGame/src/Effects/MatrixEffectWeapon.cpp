@@ -4,7 +4,6 @@
 // Refer to the LICENSE file included
 
 #include <new>
-#include <format>
 #include <stdexcept>
 
 #include "../MatrixMap.hpp"
@@ -88,7 +87,7 @@ CMatrixEffectWeapon::CMatrixEffectWeapon(const D3DXVECTOR3 &pos, const D3DXVECTO
 
     if (widx == -1)
     {
-        throw std::runtime_error(std::format("this should never happen: {}:{}", __FILE__, __LINE__));
+        throw std::runtime_error(std::string("Invalid battle state in ") + __func__);
     }
 
     m_WeaponDist = g_Config.m_WeaponRadius[widx];

@@ -3,6 +3,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <bit>
 #include <algorithm>
 
 #include "MatrixMap.hpp"
@@ -394,11 +395,9 @@ void CMatrixCannon::RNeed(DWORD need) {
             if (!m_ShadowProj)
                 m_ShadowProj = HNew(g_MatrixHeap) CMatrixShadowProj(g_MatrixHeap, this);
 
-            BYTE *buf = (BYTE *)_alloca(sizeof(CVectorObjectAnim *) * m_UnitCnt + sizeof(int) * m_UnitCnt +
-                                        sizeof(D3DXMATRIX) * m_UnitCnt);
-            CVectorObjectAnim **obj = (CVectorObjectAnim **)buf;
-            int *noframe = (int *)(buf + sizeof(CVectorObjectAnim *) * m_UnitCnt);
-            D3DXMATRIX *wm = (D3DXMATRIX *)(buf + sizeof(CVectorObjectAnim *) * m_UnitCnt + sizeof(int) * m_UnitCnt);
+            CVectorObjectAnim* obj[MR_MAXCANNONUNIT];
+            int noframe[MR_MAXCANNONUNIT];
+            D3DXMATRIX wm[MR_MAXCANNONUNIT];
 
             for (int i = 0; i < m_UnitCnt; i++) {
                 ASSERT(m_Unit[i].m_Graph);
@@ -422,11 +421,9 @@ void CMatrixCannon::RNeed(DWORD need) {
         m_RChange &= ~MR_ShadowProjTex;
 
         if (m_ShadowProj != NULL) {
-            BYTE *buf = (BYTE *)_alloca(sizeof(CVectorObjectAnim *) * m_UnitCnt + sizeof(int) * m_UnitCnt +
-                                        sizeof(D3DXMATRIX) * m_UnitCnt);
-            CVectorObjectAnim **obj = (CVectorObjectAnim **)buf;
-            int *noframe = (int *)(buf + sizeof(CVectorObjectAnim *) * m_UnitCnt);
-            D3DXMATRIX *wm = (D3DXMATRIX *)(buf + sizeof(CVectorObjectAnim *) * m_UnitCnt + sizeof(int) * m_UnitCnt);
+            CVectorObjectAnim* obj[MR_MAXCANNONUNIT];
+            int noframe[MR_MAXCANNONUNIT];
+            D3DXMATRIX wm[MR_MAXCANNONUNIT];
 
             for (int i = 0; i < m_UnitCnt; i++) {
                 ASSERT(m_Unit[i].m_Graph);
@@ -524,7 +521,7 @@ void CMatrixCannon::Draw(void) {
     uintptr_t coltex = (uintptr_t)g_MatrixMap->GetSideColorTexture(m_Side)->Tex();
 
     for (int i = 0; i < 4; i++) {
-        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD)(&g_MatrixMap->m_BiasCannons))));
+        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(g_MatrixMap->m_BiasCannons)));
     }
 
     if (m_CurrState == CANNON_DIP) {

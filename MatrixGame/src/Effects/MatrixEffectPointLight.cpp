@@ -210,11 +210,10 @@ void CMatrixEffectPointLight::BuildLand(void) {
     const int da_size_y = (mr.bottom - mr.top + 1);
     const int da_size = da_size_y * da_size_x;
 
-    BYTE *buff = (BYTE *)_alloca((sizeof(STempVertex) + sizeof(SPointLightVertex) + sizeof(WORD) * 3) * da_size);
-
-#define TEMP_VERTS() ((STempVertex *)buff)
-#define VERTS()      ((SPointLightVertex *)(buff + (sizeof(STempVertex)) * da_size))
-#define IDXS()       ((WORD *)(buff + (sizeof(STempVertex) + sizeof(SPointLightVertex)) * da_size))
+    // A disconnected strip may add two degenerate indices before a quad.
+    std::vector<STempVertex> points(da_size);
+    std::vector<SPointLightVertex> vertices(da_size);
+    std::vector<WORD> indices(static_cast<std::size_t>(da_size) * 6);
 #define ADDVERT(v)                                 \
     if (v->index < 0) {                            \
         v->index = cidx++;                         \
@@ -240,7 +239,7 @@ void CMatrixEffectPointLight::BuildLand(void) {
             madx = v->index - midx;                \
     }
 
-    STempVertex *tv = TEMP_VERTS();
+    STempVertex *tv = points.data();
 
     float k = INVERT(m_Radius);
 
@@ -297,11 +296,11 @@ void CMatrixEffectPointLight::BuildLand(void) {
 
     bool strip_in_progress = false;
 
-    tv = TEMP_VERTS();
+    tv = points.data();
 
     //    SPointLightStrip *strips = STRIPS();
-    SPointLightVertex *verts = VERTS();
-    WORD *idxs = IDXS();
+    SPointLightVertex *verts = vertices.data();
+    WORD *idxs = indices.data();
 
     int cidx = 0;
     int midx = da_size;
@@ -370,7 +369,7 @@ void CMatrixEffectPointLight::BuildLand(void) {
         return;
     }
 
-    memcpy(buf, VERTS(), sz);
+    memcpy(buf, vertices.data(), sz);
     m_DX->UnLockVB();
 
     buf = m_DX->LockIB(szi);
@@ -379,14 +378,11 @@ void CMatrixEffectPointLight::BuildLand(void) {
         return;
     }
 
-    memcpy(buf, IDXS(), szi);
+    memcpy(buf, indices.data(), szi);
     m_DX->UnLockIB();
 
 #undef ADDVERT
-#undef TEMP_VERTS
 #undef STRIPS
-#undef VERTS
-#undef IDXS
 }
 
 void CMatrixEffectPointLight::BuildLandV(void) {
@@ -410,11 +406,10 @@ void CMatrixEffectPointLight::BuildLandV(void) {
     const int da_size_y = (mr.bottom - mr.top + 1);
     const int da_size = da_size_y * da_size_x;
 
-    BYTE *buff = (BYTE *)_alloca((sizeof(STempVertex) + sizeof(SPointLightVertexV) + sizeof(WORD) * 3) * da_size);
-
-#define TEMP_VERTS() ((STempVertex *)buff)
-#define VERTS()      ((SPointLightVertexV *)(buff + (sizeof(STempVertex)) * da_size))
-#define IDXS()       ((WORD *)(buff + (sizeof(STempVertex) + sizeof(SPointLightVertexV)) * da_size))
+    // A disconnected strip may add two degenerate indices before a quad.
+    std::vector<STempVertex> points(da_size);
+    std::vector<SPointLightVertexV> vertices(da_size);
+    std::vector<WORD> indices(static_cast<std::size_t>(da_size) * 6);
 #define ADDVERT(v)                                                   \
     if (v->index < 0) {                                              \
         v->index = cidx++;                                           \
@@ -436,7 +431,7 @@ void CMatrixEffectPointLight::BuildLandV(void) {
             madx = v->index - midx;                                  \
     }
 
-    STempVertex *tv = TEMP_VERTS();
+    STempVertex *tv = points.data();
 
     float k = INVERT(m_Radius);
 
@@ -494,10 +489,10 @@ void CMatrixEffectPointLight::BuildLandV(void) {
 
     bool strip_in_progress = false;
 
-    tv = TEMP_VERTS();
+    tv = points.data();
 
-    SPointLightVertexV *verts = VERTS();
-    WORD *idxs = IDXS();
+    SPointLightVertexV *verts = vertices.data();
+    WORD *idxs = indices.data();
 
     int cidx = 0;
     int midx = da_size;
@@ -561,7 +556,7 @@ void CMatrixEffectPointLight::BuildLandV(void) {
     //    for (int ii=0;ii<m_NumVerts;++ii)
     //    {
     //
-    //        D3DXVECTOR3 p(m_RealDisp.x + VERTS()[ii].p.x, m_RealDisp.y+VERTS()[ii].p.y, VERTS()[ii].p.z);
+    //        D3DXVECTOR3 p(m_RealDisp.x + vertices.data()[ii].p.x, m_RealDisp.y+vertices.data()[ii].p.y, vertices.data()[ii].p.z);
     //        CHelper::Create(1,0)->Line(p, D3DXVECTOR3(0,0,10) + p);
     //
     //
@@ -576,7 +571,7 @@ void CMatrixEffectPointLight::BuildLandV(void) {
         return;
     }
 
-    memcpy(buf, VERTS(), sz);
+    memcpy(buf, vertices.data(), sz);
     m_DX->UnLockVB();
 
     buf = m_DX->LockIB(szi);
@@ -585,14 +580,11 @@ void CMatrixEffectPointLight::BuildLandV(void) {
         return;
     }
 
-    memcpy(buf, IDXS(), szi);
+    memcpy(buf, indices.data(), szi);
     m_DX->UnLockIB();
 
 #undef ADDVERT
-#undef TEMP_VERTS
 #undef STRIPS
-#undef VERTS
-#undef IDXS
 }
 
 void CMatrixEffectPointLight::UpdateData(void) {

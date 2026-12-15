@@ -3,6 +3,7 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <bit>
 #include <new>
 #include <algorithm>
 
@@ -689,11 +690,9 @@ void CMatrixRobot::RNeed(dword need) {
             if (!m_ShadowProj)
                 m_ShadowProj = HNew(g_MatrixHeap) CVOShadowProj(g_MatrixHeap);
 
-            BYTE *buf = (BYTE *)_alloca(sizeof(CVectorObjectAnim *) * m_UnitCnt + sizeof(int) * m_UnitCnt +
-                                        sizeof(D3DXMATRIX) * m_UnitCnt);
-            CVectorObjectAnim **obj = (CVectorObjectAnim **)buf;
-            int *noframe = (int *)(buf + sizeof(CVectorObjectAnim *) * m_UnitCnt);
-            D3DXMATRIX *wm = (D3DXMATRIX *)(buf + sizeof(CVectorObjectAnim *) * m_UnitCnt + sizeof(int) * m_UnitCnt);
+            CVectorObjectAnim* obj[MR_MAXUNIT];
+            int noframe[MR_MAXUNIT];
+            D3DXMATRIX wm[MR_MAXUNIT];
 
             for (int i = 0; i < m_UnitCnt; i++) {
                 ASSERT(m_Unit[i].m_Graph);
@@ -717,11 +716,9 @@ void CMatrixRobot::RNeed(dword need) {
         m_RChange &= ~MR_ShadowProjTex;
 
         if (m_ShadowProj != NULL) {
-            BYTE *buf = (BYTE *)_alloca(sizeof(CVectorObjectAnim *) * m_UnitCnt + sizeof(int) * m_UnitCnt +
-                                        sizeof(D3DXMATRIX) * m_UnitCnt);
-            CVectorObjectAnim **obj = (CVectorObjectAnim **)buf;
-            int *noframe = (int *)(buf + sizeof(CVectorObjectAnim *) * m_UnitCnt);
-            D3DXMATRIX *wm = (D3DXMATRIX *)(buf + sizeof(CVectorObjectAnim *) * m_UnitCnt + sizeof(int) * m_UnitCnt);
+            CVectorObjectAnim* obj[MR_MAXUNIT];
+            int noframe[MR_MAXUNIT];
+            D3DXMATRIX wm[MR_MAXUNIT];
 
             for (int i = 0; i < m_UnitCnt; i++) {
                 ASSERT(m_Unit[i].m_Graph);
@@ -985,7 +982,7 @@ void CMatrixRobot::Draw(void) {
     // g_D3DD->SetRenderState( D3DRS_NORMALIZENORMALS,  TRUE );
 
     for (int i = 0; i < 4; i++) {
-        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD)(&g_MatrixMap->m_BiasRobots))));
+        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(g_MatrixMap->m_BiasRobots)));
     }
 
     if (m_CurrState == ROBOT_DIP) {

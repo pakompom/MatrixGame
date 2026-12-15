@@ -127,13 +127,12 @@ static void ShadowProjBuildGeomInt(CVOShadowProj &sp, const SProjData &pd, const
     const int da_size_y = (mey - msy + 1);
     const int da_size = da_size_y * da_size_x;
 
-    BYTE *buff = (BYTE *)_alloca((sizeof(STempVertex) + sizeof(SVOShadowProjVertex) + sizeof(WORD) * 3) * da_size);
+    // A disconnected strip may add two degenerate indices before a quad.
+    std::vector<STempVertex> points(da_size);
+    std::vector<SVOShadowProjVertex> vertices(da_size);
+    std::vector<WORD> indices(static_cast<std::size_t>(da_size) * 6);
 
-#define TEMP_VERTS() ((STempVertex *)buff)
-#define VERTS()      ((SVOShadowProjVertex *)(buff + (sizeof(STempVertex)) * da_size))
-#define IDXS()       ((WORD *)(buff + (sizeof(STempVertex) + sizeof(SVOShadowProjVertex)) * da_size))
-
-    STempVertex *tv = TEMP_VERTS();
+    STempVertex *tv = points.data();
 
     float dx, dy;
 
@@ -170,10 +169,10 @@ static void ShadowProjBuildGeomInt(CVOShadowProj &sp, const SProjData &pd, const
 
     bool strip_in_progress = false;
 
-    tv = TEMP_VERTS();
+    tv = points.data();
 
-    SVOShadowProjVertex *verts = VERTS();
-    WORD *idxs = IDXS();
+    SVOShadowProjVertex *verts = vertices.data();
+    WORD *idxs = indices.data();
 
     CMatrixMapGroup *pg = NULL;
 
@@ -269,14 +268,11 @@ static void ShadowProjBuildGeomInt(CVOShadowProj &sp, const SProjData &pd, const
     }
 
     // DM("size", CStr(vertscnt));
-    sp.Prepare(dx, dy, VERTS(), vertscnt, IDXS(), idxscnt);
+    sp.Prepare(dx, dy, vertices.data(), vertscnt, indices.data(), idxscnt);
 
     // sp.Prepare();
 
-#undef TEMP_VERTS
 #undef STRIPS
-#undef VERTS
-#undef IDXS
 }
 
 void ShadowProjBuildGeom(CVOShadowProj &sp, CVectorObjectAnim &obj, int noframe, const D3DXMATRIX &objma,

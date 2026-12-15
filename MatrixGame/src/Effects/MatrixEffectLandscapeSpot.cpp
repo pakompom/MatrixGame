@@ -294,11 +294,10 @@ void CMatrixEffectLandscapeSpot::BuildLand(
     const int da_size_y = (mr.bottom - mr.top + 1);
     const int da_size = da_size_y * da_size_x;
 
-    BYTE *buff = (BYTE *)_alloca((sizeof(STempVertex) + sizeof(SLandscapeSpotVertex) + sizeof(WORD) * 3) * da_size);
-
-#define TEMP_VERTS() ((STempVertex *)buff)
-#define VERTS()      ((SLandscapeSpotVertex *)(buff + (sizeof(STempVertex)) * da_size))
-#define IDXS()       ((WORD *)(buff + (sizeof(STempVertex) + sizeof(SLandscapeSpotVertex)) * da_size))
+    // A disconnected strip may add two degenerate indices before a quad.
+    std::vector<STempVertex> points(da_size);
+    std::vector<SLandscapeSpotVertex> vertices(da_size);
+    std::vector<WORD> indices(static_cast<std::size_t>(da_size) * 6);
 #define ADDVERT(v)                     \
     if (v->index < 0) {                \
         v->index = cidx++;             \
@@ -310,7 +309,7 @@ void CMatrixEffectLandscapeSpot::BuildLand(
         ++m_CntVerts;                  \
     }
 
-    STempVertex *tv = TEMP_VERTS();
+    STempVertex *tv = points.data();
 
     SMatrixMapPoint *mp = g_MatrixMap->PointGet(mr.left, mr.top);
     int addmp = g_MatrixMap->m_Size.x - (mr.right - mr.left);
@@ -352,10 +351,10 @@ void CMatrixEffectLandscapeSpot::BuildLand(
 
     bool strip_in_progress = false;
 
-    tv = TEMP_VERTS();
+    tv = points.data();
 
-    SLandscapeSpotVertex *verts = VERTS();
-    WORD *idxs = IDXS();
+    SLandscapeSpotVertex *verts = vertices.data();
+    WORD *idxs = indices.data();
 
     int cidx = 0;
     for (y = 0; y < (da_size_y - 1); ++y) {
@@ -405,16 +404,13 @@ void CMatrixEffectLandscapeSpot::BuildLand(
     m_CntTris = idxscnt - 2;
 
     m_VertsPre = (BYTE *)HAlloc(m_CntVerts * sizeof(SLandscapeSpotVertex), m_Heap);
-    memcpy(m_VertsPre, VERTS(), m_CntVerts * sizeof(SLandscapeSpotVertex));
+    memcpy(m_VertsPre, vertices.data(), m_CntVerts * sizeof(SLandscapeSpotVertex));
 
     m_IndsPre = (BYTE *)HAlloc(idxscnt * sizeof(WORD), m_Heap);
-    memcpy(m_IndsPre, IDXS(), idxscnt * sizeof(WORD));
+    memcpy(m_IndsPre, indices.data(), idxscnt * sizeof(WORD));
 
 #undef ADDVERT
-#undef TEMP_VERTS
 #undef STRIPS
-#undef VERTS
-#undef IDXS
 }
 
 CMatrixEffectLandscapeSpot::CMatrixEffectLandscapeSpot(const D3DXVECTOR2 &pos, float angle, float scale, ESpotType type)
