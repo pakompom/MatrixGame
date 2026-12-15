@@ -64,7 +64,7 @@ int main() {
     CHECK(backend.records.empty() && !backend.badHandle);
 
     host = &backend;
-    SMGDRangersInterface callbacks{};
+    MatrixBattleServices callbacks{};
     rejects<std::invalid_argument>([&] { HostSoundBackend invalid(callbacks); });
     callbacks.m_SoundCreate = create; callbacks.m_SoundDestroy = destroy;
     callbacks.m_SoundPlay = play; callbacks.m_SoundIsPlay = playing;
