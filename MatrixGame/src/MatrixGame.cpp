@@ -783,7 +783,7 @@ void CGame::RunGameLoop(CFormMatrixGame *formgame) {
 }
 #endif
 
-void CGame::SaveResult(SRobotGameState *state) {
+void CGame::SaveResult(MatrixBattleStats *state) {
     state->m_Time = g_MatrixMap->GetPlayerSide()->GetStatValue(STAT_TIME);
     state->m_BuildRobot = g_MatrixMap->GetPlayerSide()->GetStatValue(STAT_ROBOT_BUILD);
     state->m_KillRobot = g_MatrixMap->GetPlayerSide()->GetStatValue(STAT_ROBOT_KILL);

@@ -223,7 +223,7 @@ int MATRIX_ENTRY matrix_session_draw(MatrixSession* session, const MatrixRenderT
     }
 }
 
-int MATRIX_ENTRY matrix_session_end(MatrixSession* session, SRobotGameState* stats, MatrixError* error) noexcept {
+int MATRIX_ENTRY matrix_session_end(MatrixSession* session, MatrixBattleStats* stats, MatrixError* error) noexcept {
     Call call;
     if (!valid(session, call, error)) return MatrixFailure;
     bool ok = true;

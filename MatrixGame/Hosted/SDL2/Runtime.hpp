@@ -25,4 +25,4 @@ static_assert(sizeof(MatrixPlatform) == 16 + 4 * sizeof(void*));
 
 // A nonnegative outcome remains final if cleanup raises a diagnostic.
 extern "C" MATRIX_EXPORT int MATRIX_ENTRY matrix_run(const MatrixLaunch*, const MatrixPlatform*,
-                                                     SRobotGameState*, MatrixError*) noexcept;
+                                                     MatrixBattleStats*, MatrixError*) noexcept;

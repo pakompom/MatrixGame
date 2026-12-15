@@ -93,7 +93,7 @@ void MATRIX_CALL playSound(RobotSoundHandle sound) {
 int MATRIX_CALL playing(RobotSoundHandle sound) { playSound(sound); return 0; }
 void MATRIX_CALL setValue(RobotSoundHandle sound, float) { playSound(sound); }
 void MATRIX_CALL text(const RobotChar*, const RobotChar*, std::uint32_t, int width, int height,
-                      int, int, int, int, int, Base::CRect*, SMGDRangersInterfaceText* result) {
+                      int, int, int, int, int, const MatrixTextRect*, MatrixTextImage* result) {
     // Match the host's ownership and pitch even without actual font assets.
     width = width > 0 ? width : 64;
     height = height > 0 ? height : 20;
@@ -104,7 +104,7 @@ void MATRIX_CALL text(const RobotChar*, const RobotChar*, std::uint32_t, int wid
     observed.images.insert(handle);
     ++observed.texts;
 }
-void MATRIX_CALL freeText(SMGDRangersInterfaceText* image) {
+void MATRIX_CALL freeText(MatrixTextImage* image) {
     if (!observed.images.erase(image->m_Image)) observed.invalid = true;
     else delete[] image->m_Buf;
     *image = {};
@@ -455,7 +455,7 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
     } else if (status == MatrixRunning) {
         CHECK(step(0, {{Event::Close, 0, 0, 0, 0, 0}}) == 0);
     }
-    SRobotGameState stats{};
+    MatrixBattleStats stats{};
     if (matrix_session_end(owner.release(), &stats, &error) == MatrixFailure)
         throw std::runtime_error(error.message);
     CHECK(observed.images.empty() && observed.sounds.empty() && !observed.invalid);

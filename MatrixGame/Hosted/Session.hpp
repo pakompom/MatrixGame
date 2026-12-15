@@ -53,5 +53,5 @@ int MATRIX_ENTRY matrix_session_draw(MatrixSession* session, const MatrixRenderT
                                      MatrixError* error) noexcept;
 // Copies the signed battle duration and five counters before releasing the map.
 // Returns zero on success or MatrixFailure on shutdown error.
-int MATRIX_ENTRY matrix_session_end(MatrixSession* session, SRobotGameState* stats, MatrixError* error) noexcept;
+int MATRIX_ENTRY matrix_session_end(MatrixSession* session, MatrixBattleStats* stats, MatrixError* error) noexcept;
 }

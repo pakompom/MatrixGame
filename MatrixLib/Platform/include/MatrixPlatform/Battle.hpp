@@ -10,7 +10,6 @@
 #include <cstdint>
 #include <type_traits>
 
-namespace Base { class CRect; }
 #ifdef _WIN32
 using RobotChar = wchar_t;
 #else
@@ -47,7 +46,7 @@ struct MatrixBattleSettings {
     }
 };
 
-struct SRobotGameState {
+struct MatrixBattleStats {
     int m_Time;
     int m_BuildRobot;
     int m_KillRobot;
@@ -56,7 +55,19 @@ struct SRobotGameState {
     int m_KillBuilding;
 };
 
-struct SMGDRangersInterfaceText;
+struct MatrixTextRect {
+    int left, top, right, bottom;
+};
+
+// The rasterizer owns the top-down BGRA pixels until m_RangersTextClear.
+// m_Image is an opaque handle. m_Pitch is the row stride in bytes.
+struct MatrixTextImage {
+    std::uintptr_t m_Image;
+    std::uint8_t *m_Buf;
+    std::uint32_t m_Pitch;
+    int m_SizeX;
+    int m_SizeY;
+};
 
 struct MatrixBattleServices {
     RobotSoundHandle(MATRIX_CALL *m_SoundCreate)(RobotChar *path, int group, int loop);
@@ -66,9 +77,10 @@ struct MatrixBattleServices {
     void(MATRIX_CALL *m_SoundVolume)(RobotSoundHandle id, float vol);
     void(MATRIX_CALL *m_SoundPan)(RobotSoundHandle id, float pan);
 
-    void(MATRIX_CALL *m_RangersText)(const RobotChar *text, const RobotChar *font, std::uint32_t color, int sizex, int sizey, int alignx, int aligny,
-                                   int wordwrap, int smex, int smy, Base::CRect *clipr, SMGDRangersInterfaceText *it);
-    void(MATRIX_CALL *m_RangersTextClear)(SMGDRangersInterfaceText *it);
+    void(MATRIX_CALL *m_RangersText)(const RobotChar *text, const RobotChar *font, std::uint32_t color,
+                                     int width, int height, int alignX, int alignY, int wrap, int offsetX, int offsetY,
+                                     const MatrixTextRect *clip, MatrixTextImage *result);
+    void(MATRIX_CALL *m_RangersTextClear)(MatrixTextImage *it);
 
     // Return zero to stop loading after a close request or host failure.
     int(MATRIX_CALL *m_ProgressBar)(float val);
@@ -76,19 +88,13 @@ struct MatrixBattleServices {
     void(MATRIX_CALL *m_MusicVolumeSet)(float val);
 };
 
-struct SMGDRangersInterfaceText {
-    std::uintptr_t m_Image;
-    std::uint8_t *m_Buf;
-    std::uint32_t m_Pitch;
-    int m_SizeX;
-    int m_SizeY;
-};
-
 static_assert(std::is_standard_layout_v<MatrixBattleSettings>);
 static_assert(sizeof(bool) == 1 && sizeof(int) == 4 && sizeof(float) == 4);
 static_assert(offsetof(MatrixBattleSettings, m_ResolutionX) == 8);
 static_assert(offsetof(MatrixBattleSettings, m_MaxDistance) == 20);
 static_assert(sizeof(MatrixBattleSettings) == 24);
-static_assert(sizeof(SRobotGameState) == 24);
+static_assert(sizeof(MatrixBattleStats) == 24);
 static_assert(sizeof(MatrixBattleServices) == 11 * sizeof(void*));
-static_assert(offsetof(SMGDRangersInterfaceText, m_Buf) == sizeof(void*));
+static_assert(sizeof(MatrixTextRect) == 16);
+static_assert(offsetof(MatrixTextImage, m_Buf) == sizeof(void*));
+static_assert(offsetof(MatrixTextImage, m_Pitch) == 2 * sizeof(void*));

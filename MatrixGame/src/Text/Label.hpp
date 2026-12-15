@@ -14,7 +14,7 @@ namespace Text {
 // Hold the host's pixels until the last composition pass. This object cannot
 // be moved: the callback may use the image record itself as an owner token.
 class Label {
-    SMGDRangersInterfaceText image_{};
+    MatrixTextImage image_{};
     SMGDRangersInterface* owner_ = nullptr;
 
 public:
@@ -39,9 +39,14 @@ public:
             throw std::logic_error("Invalid battle text service");
         const auto hostText = Base::robotText(text);
         const auto hostFont = Base::robotText(font);
+#ifdef MATRIX_HOSTED
+        const MatrixTextRect bounds{clip.left, clip.top, clip.right, clip.bottom};
+#else
+        auto& bounds = clip;
+#endif
         owner_ = g_RangersInterface;
         owner_->m_RangersText(hostText.c_str(), hostFont.c_str(), color, width, height, alignX, alignY, wrap,
-                              offsetX, offsetY, &clip, &image_);
+                              offsetX, offsetY, &bounds, &image_);
         if (!image_.m_Buf || image_.m_SizeX <= 0 || image_.m_SizeY <= 0 ||
             image_.m_Pitch > std::numeric_limits<int>::max() ||
             static_cast<unsigned>(image_.m_SizeX) > image_.m_Pitch / 4)

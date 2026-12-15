@@ -92,7 +92,7 @@ public:
      */
     static void RunGameLoop(CFormMatrixGame *formGame);
 #endif
-    static void SaveResult(SRobotGameState *state);
+    static void SaveResult(MatrixBattleStats *state);
 
 private:
     static void ApplyVideoParams(SRobotsSettings &settings);

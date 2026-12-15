@@ -7,6 +7,10 @@
 
 #include <MatrixPlatform/Battle.hpp>
 
+namespace Base { class CRect; }
+using SRobotGameState = MatrixBattleStats;
+using SMGDRangersInterfaceText = MatrixTextImage;
+
 #ifdef _WIN32
 #include <windows.h>
 using RobotInstance = HINSTANCE;

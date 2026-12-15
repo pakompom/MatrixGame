@@ -125,7 +125,7 @@ int run(MatrixSession* session, const MatrixPlatform& app, const MatrixBattleSet
 }
 
 int MATRIX_ENTRY matrix_run(const MatrixLaunch* launch, const MatrixPlatform* app,
-                            SRobotGameState* stats, MatrixError* error) noexcept {
+                            MatrixBattleStats* stats, MatrixError* error) noexcept {
     if (stats) *stats = {};
     if (error) *error = {};
     if (!app || app->size != sizeof(MatrixPlatform) || app->eventSize != sizeof(SDL_Event) ||
