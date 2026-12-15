@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "MatrixMap.hpp"
+#include "MapReader.hpp"
 #include "MatrixShadowManager.hpp"
 #include "MatrixObject.hpp"
 
@@ -27,53 +28,50 @@ bool CMatrixShadowProj::AlreadyDraw(void) {
     return false;
 }
 
-BYTE *CMatrixShadowProj::ReadGeometry(BYTE *raw) {
-    CPoint minp;
-    memcpy(&minp, raw, sizeof(CPoint));
-    raw += sizeof(CPoint);
-
+void CMatrixShadowProj::ReadGeometry(MapReader &raw) {
+    const auto minp = raw.read<CPoint>();
     m_DX = minp.x * GLOBAL_SCALE;
     m_DY = minp.y * GLOBAL_SCALE;
 
-    m_VertCnt = *(int *)raw;
-    raw += sizeof(int);
+    struct Point {
+        WORD x, y;
+        float tu, tv;
+    };
+    static_assert(sizeof(Point) == 12);
+    m_VertCnt = raw.read<int>();
+    m_preIB.size = raw.read<int>();
+    if (m_VertCnt <= 0 || m_preIB.size < 4 || m_preIB.size % sizeof(WORD) ||
+        std::uint64_t(m_VertCnt) * sizeof(Point) + m_preIB.size > raw.remaining() ||
+        std::uint64_t(m_VertCnt) * sizeof(SVOShadowProjVertex) + m_preIB.size > INT32_MAX)
+        throw std::runtime_error("Invalid projected shadow geometry");
     m_preVB.size = m_VertCnt * sizeof(SVOShadowProjVertex);
-    m_preIB.size = *(int *)raw;
-    raw += sizeof(int);
     m_preVB.verts = (SVOShadowProjVertex *)HAlloc(m_preVB.size + m_preIB.size, m_Heap);
     for (int i = 0; i < m_VertCnt; ++i) {
-        struct SP {
-            WORD x, y;
-            float tu, tv;
-        } * spt;
+        const auto point = raw.read<Point>();
+        auto *mp = g_MatrixMap->PointGetTest(point.x, point.y);
+        if (!mp)
+            throw std::runtime_error("Invalid shadow vertex");
 
-        spt = (SP *)raw;
-        raw += sizeof(SP);
-
-        SMatrixMapPoint *mp = g_MatrixMap->PointGet(spt->x, spt->y);
-
-        m_preVB.verts[i].v.x = (spt->x - minp.x) * GLOBAL_SCALE;
-        m_preVB.verts[i].v.y = (spt->y - minp.y) * GLOBAL_SCALE;
+        m_preVB.verts[i].v.x = (point.x - minp.x) * GLOBAL_SCALE;
+        m_preVB.verts[i].v.y = (point.y - minp.y) * GLOBAL_SCALE;
         m_preVB.verts[i].v.z = mp->z;
 
         D3DXVECTOR3 N;
-        g_MatrixMap->GetNormal(&N, (spt->x) * GLOBAL_SCALE, (spt->y) * GLOBAL_SCALE);
+        g_MatrixMap->GetNormal(&N, (point.x) * GLOBAL_SCALE, (point.y) * GLOBAL_SCALE);
         m_preVB.verts[i].v += N * 0.1f;
 
-        m_preVB.verts[i].tu = spt->tu;
-        m_preVB.verts[i].tv = spt->tv;
+        m_preVB.verts[i].tu = point.tu;
+        m_preVB.verts[i].tv = point.tv;
     }
 
     // m_preIB.inds = (WORD *)HAlloc(m_preIB.size, m_Heap);
     m_preIB.inds = (WORD *)(((BYTE *)m_preVB.verts) + m_preVB.size);
-    memcpy(m_preIB.inds, raw, m_preIB.size);
+    std::memcpy(m_preIB.inds, raw.take(m_preIB.size), m_preIB.size);
 
     m_TriCnt = m_preIB.size / sizeof(WORD) - 2;
 
     m_VB->AddSource(&m_preVB);
     m_IB->AddSource(&m_preIB);
-
-    return raw + m_preIB.size;
 }
 
 static void ShadowProjBuildGeomInt(CVOShadowProj &sp, const SProjData &pd, const D3DXMATRIX &objma, int mapradius,

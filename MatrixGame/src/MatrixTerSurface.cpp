@@ -32,21 +32,21 @@ CTerSurface::CTerSurface(void) : m_Flags(0), m_Tex(NULL), m_TexGloss(NULL) {
 }
 
 CTerSurface::~CTerSurface() {
-    if (m_BigVB) {
+    if (m_BigVB && m_VertsSource.verts) {
         if (m_BigVB->DelSource(&m_VertsSource)) {
             CBigVB<STerSurfVertex>::DestroyBigVB(m_BigVB);
             m_BigVB = NULL;
         }
         HFree(m_VertsSource.verts, g_MatrixHeap);
     }
-    if (m_BigVBM) {
+    if (m_BigVBM && m_VertsSourceM.verts) {
         if (m_BigVBM->DelSource(&m_VertsSourceM)) {
             CBigVB<STerSurfVertexM>::DestroyBigVB(m_BigVBM);
             m_BigVBM = NULL;
         }
         HFree(m_VertsSourceM.verts, g_MatrixHeap);
     }
-    if (m_BigIB) {
+    if (m_BigIB && m_IdxsSource.inds) {
         if (m_BigIB->DelSource(&m_IdxsSource)) {
             CBigIB::DestroyBigIB(m_BigIB);
             m_BigIB = NULL;
@@ -85,202 +85,83 @@ void CTerSurface::ClearSurfaces(void) {
     m_SurfacesCnt = 0;
 }
 
-//inline bool InSurf(const D3DXVECTOR2 &p, const D3DXVECTOR2 *points)
-//{
-//    return PointLineCatch(points[0], points[1], p) &&
-//           PointLineCatch(points[1], points[2], p) &&
-//           PointLineCatch(points[2], points[3], p) &&
-//           PointLineCatch(points[3], points[0], p);
-//
-//}
-
-void CTerSurface::Load(BYTE *raw) {
-    if (m_BigVB == NULL)
-        m_BigVB = CBigVB<STerSurfVertex>::NewBigVB(g_MatrixHeap);
-
-    int ids = *(int *)raw;
-    raw += sizeof(int);
-
-    m_Index = *(int *)raw;
-    raw += sizeof(int);
-    m_Color = *(DWORD *)raw;
-    raw += sizeof(DWORD);
-
-    std::wstring name;
-    name = g_MatrixMap->IdsGet(ids).GetStrPar(0, L"?");
-
-    m_Tex = (CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged, name.c_str());
-
-    int par = g_MatrixMap->IdsGet(ids).GetCountPar(L"?");
-    if (par > 1) {
-        for (int i = 1; i < par; ++i) {
-            auto parn = g_MatrixMap->IdsGet(ids).GetStrPar(i, L"?");
-            auto park = parn.GetStrPar(0, L"=");
-            auto parv = parn.GetStrPar(1, L"=");
-
-            if (g_Config.m_LandTexturesGloss && (PAR_TOP_TEX_GLOSS == park)) {
-                std::wstring gloss_name;
-                CacheReplaceFileNameAndExt(gloss_name, name.c_str(), parv.c_str());
-                if (!parv.empty() && CFile::FileExist(name, gloss_name.c_str(), L"png~dds")) {
-                    m_TexGloss = (CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged, gloss_name.c_str());
-                    SETFLAG(m_Flags, SURFF_GLOSS);
-                }
-            }
-        }
-    }
-
-    if (m_Color == 0xFFFFFFFF)
-        SETFLAG(m_Flags, SURFF_WHITE);
-
-    DWORD vcnt = *(DWORD *)raw;
-    raw += sizeof(DWORD);
-    DWORD idxsz = *(DWORD *)raw;
-    raw += sizeof(DWORD);
-    DWORD grpsc = *(DWORD *)raw;
-    raw += sizeof(DWORD);
-
-    m_DispX = *(float *)raw;
-    raw += sizeof(float);
-    m_DispY = *(float *)raw;
-    raw += sizeof(float);
-
-    m_VertsSource.size = sizeof(STerSurfVertex) * vcnt;
-    m_VertsSource.verts = (STerSurfVertex *)HAlloc(m_VertsSource.size, g_MatrixHeap);
-    for (DWORD i = 0; i < vcnt; ++i) {
-        m_VertsSource.verts[i].p.x = *(float *)raw;
-        raw += sizeof(float);
-        m_VertsSource.verts[i].p.y = *(float *)raw;
-        raw += sizeof(float);
-        m_VertsSource.verts[i].p.z = *(float *)raw;
-        raw += sizeof(float);
-
-        g_MatrixMap->GetNormal(&m_VertsSource.verts[i].n, m_VertsSource.verts[i].p.x, m_VertsSource.verts[i].p.y);
-
-        m_VertsSource.verts[i].color = *(DWORD *)raw;
-        raw += sizeof(DWORD);
-        m_VertsSource.verts[i].tu = *(float *)raw;
-        raw += sizeof(float);
-        m_VertsSource.verts[i].tv = *(float *)raw;
-        raw += sizeof(float);
-
-        if (!FLAG(m_Flags, SURFF_WRAPY) && (m_VertsSource.verts[i].tv < 0 || m_VertsSource.verts[i].tv > 1))
-            SETFLAG(m_Flags, SURFF_WRAPY);
-    }
-
-    m_BigVB->AddSource(&m_VertsSource);
-
-    m_IdxsSource.size = idxsz;
-    m_IdxsSource.inds = (WORD *)HAlloc(idxsz, g_MatrixHeap);
-    memcpy(m_IdxsSource.inds, raw, idxsz);
-    raw += idxsz;
-
-    if (m_BigIB == NULL)
-        m_BigIB = CBigIB::NewBigIB(g_MatrixHeap);
-    m_BigIB->AddSource(&m_IdxsSource);
-
-    for (DWORD i = 0; i < grpsc; ++i) {
-        DWORD idx = *(DWORD *)raw;
-        raw += sizeof(DWORD);
-        CMatrixMapGroup *g = g_MatrixMap->GetGroupByIndex(idx);
-        ASSERT(g != NULL);
-        g->AddSurface(this);
-    }
+void CTerSurface::Load(int i, MapReader raw) {
+    auto &surface = m_Surfaces[i];
+    surface.LoadGeometry(raw, surface.m_VertsSource, m_BigVB);
 }
-void CTerSurface::LoadM(BYTE *raw) {
-    if (m_BigVBM == NULL)
-        m_BigVBM = CBigVB<STerSurfVertexM>::NewBigVB(g_MatrixHeap);
 
-    SETFLAG(m_Flags, SURFF_MACRO);
+void CTerSurface::LoadM(int i, MapReader raw) {
+    auto &surface = m_Surfaces[i];
+    SETFLAG(surface.m_Flags, SURFF_MACRO);
+    surface.LoadGeometry(raw, surface.m_VertsSourceM, m_BigVBM);
+}
 
-    int ids = *(int *)raw;
-    raw += sizeof(int);
+template<class Vertex>
+void CTerSurface::LoadGeometry(MapReader &raw, SBigVBSource<Vertex> &source, CBigVB<Vertex> *&buffer) {
+    constexpr bool macro = std::is_same_v<Vertex, STerSurfVertexM>;
+    const auto texture = g_MatrixMap->IdsGet(raw.read<int>());
+    m_Index = raw.read<int>();
+    m_Color = raw.read<DWORD>();
+    if (m_Color == 0xFFFFFFFF)
+        SETFLAG(m_Flags, SURFF_WHITE);
 
-    m_Index = *(int *)raw;
-    raw += sizeof(int);
-    m_Color = *(DWORD *)raw;
-    raw += sizeof(DWORD);
-
-    std::wstring name;
-    name = g_MatrixMap->IdsGet(ids).GetStrPar(0, L"?");
-
+    std::wstring name = texture.GetStrPar(0, L"?");
     m_Tex = (CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged, name.c_str());
-
-    int par = g_MatrixMap->IdsGet(ids).GetCountPar(L"?");
-    if (par > 1) {
-        for (int i = 1; i < par; ++i) {
-            auto parn = g_MatrixMap->IdsGet(ids).GetStrPar(i, L"?");
-            auto park = parn.GetStrPar(0, L"=");
-            auto parv = parn.GetStrPar(1, L"=");
-
-            if (g_Config.m_LandTexturesGloss && (PAR_TOP_TEX_GLOSS == park)) {
-                std::wstring gloss_name;
-                CacheReplaceFileNameAndExt(gloss_name, name.c_str(), parv.c_str());
-                if (CFile::FileExist(name, gloss_name.c_str(), L"png~dds")) {
-                    m_TexGloss = (CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged, gloss_name.c_str());
-                    SETFLAG(m_Flags, SURFF_GLOSS);
-                }
+    const int params = texture.GetCountPar(L"?");
+    for (int i = 1; i < params; ++i) {
+        const auto param = texture.GetStrPar(i, L"?");
+        const auto key = param.GetStrPar(0, L"=");
+        const auto value = param.GetStrPar(1, L"=");
+        if (g_Config.m_LandTexturesGloss && PAR_TOP_TEX_GLOSS == key && !value.empty()) {
+            std::wstring gloss;
+            CacheReplaceFileNameAndExt(gloss, name.c_str(), value.c_str());
+            if (CFile::FileExist(name, gloss.c_str(), L"png~dds")) {
+                m_TexGloss = (CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged, gloss.c_str());
+                SETFLAG(m_Flags, SURFF_GLOSS);
             }
         }
     }
 
-    if (m_Color == 0xFFFFFFFF)
-        SETFLAG(m_Flags, SURFF_WHITE);
+    const auto count = raw.read<DWORD>();
+    const auto indexBytes = raw.read<DWORD>();
+    const auto groups = raw.read<DWORD>();
+    m_DispX = raw.read<float>();
+    m_DispY = raw.read<float>();
+    // Normals are derived from terrain heights. Macro surfaces carry a second UV pair.
+    constexpr auto vertexBytes = macro ? 32u : 24u;
+    if (count > INT32_MAX / sizeof(Vertex) || indexBytes > INT32_MAX || indexBytes % sizeof(WORD) ||
+        std::uint64_t(count) * vertexBytes + indexBytes + std::uint64_t(groups) * sizeof(DWORD) > raw.remaining())
+        throw std::runtime_error("Invalid surface geometry");
 
-    DWORD vcnt = *(DWORD *)raw;
-    raw += sizeof(DWORD);
-    DWORD idxsz = *(DWORD *)raw;
-    raw += sizeof(DWORD);
-    DWORD grpsc = *(DWORD *)raw;
-    raw += sizeof(DWORD);
-
-    m_DispX = *(float *)raw;
-    raw += sizeof(float);
-    m_DispY = *(float *)raw;
-    raw += sizeof(float);
-
-    m_VertsSourceM.size = sizeof(STerSurfVertexM) * vcnt;
-    m_VertsSourceM.verts = (STerSurfVertexM *)HAlloc(m_VertsSourceM.size, g_MatrixHeap);
-    for (DWORD i = 0; i < vcnt; ++i) {
-        m_VertsSourceM.verts[i].p.x = *(float *)raw;
-        raw += sizeof(float);
-        m_VertsSourceM.verts[i].p.y = *(float *)raw;
-        raw += sizeof(float);
-        m_VertsSourceM.verts[i].p.z = *(float *)raw;
-        raw += sizeof(float);
-        g_MatrixMap->GetNormal(&m_VertsSourceM.verts[i].n, m_VertsSourceM.verts[i].p.x, m_VertsSourceM.verts[i].p.y);
-        m_VertsSourceM.verts[i].color = *(DWORD *)raw;
-        raw += sizeof(DWORD);
-        m_VertsSourceM.verts[i].tu = *(float *)raw;
-        raw += sizeof(float);
-        m_VertsSourceM.verts[i].tv = *(float *)raw;
-        raw += sizeof(float);
-        m_VertsSourceM.verts[i].tum = *(float *)raw;
-        raw += sizeof(float);
-        m_VertsSourceM.verts[i].tvm = *(float *)raw;
-        raw += sizeof(float);
-
-        if (!FLAG(m_Flags, SURFF_WRAPY) && (m_VertsSourceM.verts[i].tv < 0 || m_VertsSourceM.verts[i].tv > 1))
+    if (!buffer)
+        buffer = CBigVB<Vertex>::NewBigVB(g_MatrixHeap);
+    source.size = sizeof(Vertex) * count;
+    source.verts = static_cast<Vertex *>(HAlloc(source.size, g_MatrixHeap));
+    for (DWORD i = 0; i < count; ++i) {
+        auto &v = source.verts[i];
+        v.p = raw.read<D3DXVECTOR3>();
+        g_MatrixMap->GetNormal(&v.n, v.p.x, v.p.y);
+        v.color = raw.read<DWORD>();
+        v.tu = raw.read<float>();
+        v.tv = raw.read<float>();
+        if constexpr (macro) {
+            v.tum = raw.read<float>();
+            v.tvm = raw.read<float>();
+        }
+        if (v.tv < 0 || v.tv > 1)
             SETFLAG(m_Flags, SURFF_WRAPY);
     }
+    buffer->AddSource(&source);
 
-    m_BigVBM->AddSource(&m_VertsSourceM);
-
-    m_IdxsSource.size = idxsz;
-    m_IdxsSource.inds = (WORD *)HAlloc(idxsz, g_MatrixHeap);
-    memcpy(m_IdxsSource.inds, raw, idxsz);
-    raw += idxsz;
-
-    if (m_BigIB == NULL)
+    m_IdxsSource.size = indexBytes;
+    m_IdxsSource.inds = static_cast<WORD *>(HAlloc(indexBytes, g_MatrixHeap));
+    std::memcpy(m_IdxsSource.inds, raw.take(indexBytes), indexBytes);
+    if (!m_BigIB)
         m_BigIB = CBigIB::NewBigIB(g_MatrixHeap);
     m_BigIB->AddSource(&m_IdxsSource);
 
-    for (DWORD i = 0; i < grpsc; ++i) {
-        DWORD idx = *(DWORD *)raw;
-        raw += sizeof(DWORD);
-        CMatrixMapGroup *g = g_MatrixMap->GetGroupByIndex(idx);
-        ASSERT(g != NULL);
-        g->AddSurface(this);
-    }
+    for (DWORD i = 0; i < groups; ++i)
+        g_MatrixMap->RequireGroup(raw.read<int>())->AddSurface(this);
 }
 
 void CTerSurface::SetFVF(void) {

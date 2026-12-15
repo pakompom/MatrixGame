@@ -6,6 +6,7 @@
 #include <algorithm>
 
 #include "MatrixMap.hpp"
+#include "MapReader.hpp"
 #include "MatrixMapGroup.hpp"
 #include "MatrixObject.hpp"
 #include "MatrixRobot.hpp"
@@ -199,7 +200,7 @@ bool CMatrixMapGroup::IsInFrustum(void) const {
     // return g_MatrixMap->IsInFrustum((mins+maxs) * 0.5f);
 }
 
-void CMatrixMapGroup::BuildBottom(int x, int y, BYTE *rawbottom) {
+void CMatrixMapGroup::BuildBottom(int x, int y, MapReader &rawbottom) {
     DTRACE();
 
     m_PosX = x;
@@ -227,19 +228,17 @@ void CMatrixMapGroup::BuildBottom(int x, int y, BYTE *rawbottom) {
     m_IdxsSource_bottom.size = 0;
     m_IdxsSource_bottom.inds = NULL;
 
-    m_BottomGeometryCount = *(DWORD *)rawbottom;
-    rawbottom += sizeof(DWORD);
+    m_BottomGeometryCount = rawbottom.read<int>();
+    if (m_BottomGeometryCount < 0 || size_t(m_BottomGeometryCount) > rawbottom.remaining() / 8)
+        throw std::runtime_error("Invalid map group size");
     m_BottomGeometry = (SBottomGeometry *)HAlloc(sizeof(SBottomGeometry) * m_BottomGeometryCount, g_MatrixHeap);
 
     for (int i = 0; i < m_BottomGeometryCount; ++i) {
-        m_BottomGeometry[i].texture = *(DWORD *)rawbottom;
-        rawbottom += sizeof(DWORD);
-
-        // if (m_BottomGeometry[i].texture < 0) downz = -0.1f;
-
-        DWORD sz = *(DWORD *)rawbottom;
-        rawbottom += sizeof(DWORD);
-
+        m_BottomGeometry[i].texture = rawbottom.read<int>();
+        const auto sz = rawbottom.read<DWORD>();
+        if (sz % sizeof(WORD) || sz > static_cast<DWORD>(INT32_MAX - m_IdxsSource_bottom.size))
+            throw std::runtime_error("Invalid map group indices");
+        const auto *indices = rawbottom.take(sz);
         m_IdxsSource_bottom.inds =
                 (WORD *)HAllocEx(m_IdxsSource_bottom.inds, m_IdxsSource_bottom.size + sz, g_MatrixHeap);
 
@@ -248,9 +247,8 @@ void CMatrixMapGroup::BuildBottom(int x, int y, BYTE *rawbottom) {
         WORD *ib = (WORD *)(((BYTE *)m_IdxsSource_bottom.inds) + m_IdxsSource_bottom.size);
         WORD *ie = (WORD *)(((BYTE *)ib) + sz);
 
-        memcpy(ib, rawbottom, sz);
+        std::memcpy(ib, indices, sz);
         m_IdxsSource_bottom.size += sz;
-        rawbottom += sz;
 
         m_BottomGeometry[i].tricnt = sz / (2 * 3);
 
@@ -267,24 +265,27 @@ void CMatrixMapGroup::BuildBottom(int x, int y, BYTE *rawbottom) {
         m_BottomGeometry[i].vertcnt = maxi - mini + 1;
     }
 
-    DWORD vsz = *(DWORD *)rawbottom;
-    rawbottom += sizeof(DWORD);
+    const auto vsz = rawbottom.read<DWORD>();
+    if (vsz % sizeof(SCompileBottomVert) || vsz > rawbottom.remaining() ||
+        vsz / sizeof(SCompileBottomVert) > INT32_MAX / sizeof(SMatrixMapVertexBottom))
+        throw std::runtime_error("Invalid map group vertices");
     int vertcnt = vsz / sizeof(SCompileBottomVert);
 
     m_VertsSource_bottom.size = vertcnt * sizeof(SMatrixMapVertexBottom);
     m_VertsSource_bottom.verts = (SMatrixMapVertexBottom *)HAlloc(m_VertsSource_bottom.size, g_MatrixHeap);
 
-    static const double ts_inv = 1.0 / double(TEX_BOTTOM_SIZE * g_MatrixMap->m_TexUnionDim);
+    const double ts_inv = 1.0 / double(TEX_BOTTOM_SIZE * g_MatrixMap->m_TexUnionDim);
 
     for (int i = 0; i < vertcnt; ++i) {
-        SCompileBottomVert *v = (SCompileBottomVert *)rawbottom;
-        rawbottom += sizeof(SCompileBottomVert);
-        SMatrixMapPoint *mp = g_MatrixMap->PointGet(v->x, v->y);
+        const auto v = rawbottom.read<SCompileBottomVert>();
+        auto *mp = g_MatrixMap->PointGetTest(v.x, v.y);
+        if (!mp)
+            throw std::runtime_error("Invalid map group vertex");
 
         bool down = (mp->color & 0x80000000) != 0;
 
-        while (!down && v->x >= 1 && v->y >= 1 && v->x < g_MatrixMap->m_Size.x && v->y < g_MatrixMap->m_Size.y) {
-            SMatrixMapUnit *mu = g_MatrixMap->UnitGet(v->x, v->y);
+        while (!down && v.x >= 1 && v.y >= 1 && v.x < g_MatrixMap->m_Size.x && v.y < g_MatrixMap->m_Size.y) {
+            SMatrixMapUnit *mu = g_MatrixMap->UnitGet(v.x, v.y);
             if (!mu->IsDown())
                 break;
             if (!(mu - 1)->IsDown())
@@ -298,8 +299,8 @@ void CMatrixMapGroup::BuildBottom(int x, int y, BYTE *rawbottom) {
             break;
         }
 
-        m_VertsSource_bottom.verts[i].ivd.v.x = (v->x - x - (w >> 1)) * GLOBAL_SCALE;
-        m_VertsSource_bottom.verts[i].ivd.v.y = (v->y - y - (h >> 1)) * GLOBAL_SCALE;
+        m_VertsSource_bottom.verts[i].ivd.v.x = (v.x - x - (w >> 1)) * GLOBAL_SCALE;
+        m_VertsSource_bottom.verts[i].ivd.v.y = (v.y - y - (h >> 1)) * GLOBAL_SCALE;
         m_VertsSource_bottom.verts[i].ivd.v.z = mp->z;  // + downz;
 
         if (down) {
@@ -310,10 +311,10 @@ void CMatrixMapGroup::BuildBottom(int x, int y, BYTE *rawbottom) {
 #ifdef LANDSCAPE_BOTTOM_USE_NORMALES
         m_VertsSource_bottom.verts[i].ivd.n = mp->n;
 #endif
-        m_VertsSource_bottom.verts[i].tc[0].u = float(ts_inv * v->tx);
-        m_VertsSource_bottom.verts[i].tc[0].v = float(ts_inv * v->ty);
-        m_VertsSource_bottom.verts[i].tc[1].u = macrotexturestep * v->x;
-        m_VertsSource_bottom.verts[i].tc[1].v = macrotexturestep * v->y;
+        m_VertsSource_bottom.verts[i].tc[0].u = float(ts_inv * v.tx);
+        m_VertsSource_bottom.verts[i].tc[0].v = float(ts_inv * v.ty);
+        m_VertsSource_bottom.verts[i].tc[1].u = macrotexturestep * v.x;
+        m_VertsSource_bottom.verts[i].tc[1].v = macrotexturestep * v.y;
 
         if (mp->z < m_minz)
             m_minz = mp->z;

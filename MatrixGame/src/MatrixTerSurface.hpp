@@ -8,6 +8,7 @@
 
 #include "BigVB.hpp"
 #include "BigIB.hpp"
+#include "MapReader.hpp"
 
 #define SURFF_MACRO SETBIT(0)
 #define SURFF_GLOSS SETBIT(1)
@@ -61,10 +62,8 @@ class CTerSurface : public Base::CMain {
     static CBigVB<STerSurfVertex> *m_BigVB;
     static CBigVB<STerSurfVertexM> *m_BigVBM;
 
-    // union {
-        SBigVBSource<STerSurfVertex> m_VertsSource;
-        SBigVBSource<STerSurfVertexM> m_VertsSourceM;
-    // };
+    SBigVBSource<STerSurfVertex> m_VertsSource;
+    SBigVBSource<STerSurfVertexM> m_VertsSourceM;
     SBigIBSource m_IdxsSource;
 
     static CTerSurface *m_Surfaces;
@@ -100,15 +99,16 @@ public:
     // static void PrepareSurfaces(bool macro);
     static void ClearSurfaces(void);
 
-    static void Load(int i, BYTE *raw) { m_Surfaces[i].Load(raw); };
-    static void LoadM(int i, BYTE *raw) { m_Surfaces[i].LoadM(raw); };
+    static void Load(int i, MapReader raw);
+    static void LoadM(int i, MapReader raw);
 
     static void BeforeDrawAll(void) {
         if (m_BigVB)
             m_BigVB->BeforeDraw();
         if (m_BigVBM)
             m_BigVBM->BeforeDraw();
-        m_BigIB->BeforeDraw();
+        if (m_BigIB)
+            m_BigIB->BeforeDraw();
 
         m_SurfaceLeft = m_SurfacesCnt >> 1;
         m_SurfaceRite = m_SurfacesCnt >> 1;
@@ -132,8 +132,9 @@ public:
 
     void BeforeDraw(void);
 
-    void Load(BYTE *raw);
-    void LoadM(BYTE *raw);
+private:
+    template<class Vertex>
+    void LoadGeometry(MapReader &raw, SBigVBSource<Vertex> &source, CBigVB<Vertex> *&buffer);
 };
 
 #endif

@@ -684,8 +684,9 @@ public:
     // (y/MATRIX_MAP_GROUP_SIZE) * m_GroupSize.x ];  }
     inline CMatrixMapGroup *GetGroupByIndex(int x, int y) { return m_Group[x + y * m_GroupSize.x]; }
     inline CMatrixMapGroup *GetGroupByIndex(int i) { return m_Group[i]; }
+    CMatrixMapGroup *RequireGroup(int index) const;
     inline CMatrixMapGroup *GetGroupByIndexTest(int x, int y) {
-        return (x < 0 || y < 0 || x >= m_GroupSize.x || y >= m_GroupSize.x) ? NULL : m_Group[x + y * m_GroupSize.x];
+        return (x < 0 || y < 0 || x >= m_GroupSize.x || y >= m_GroupSize.y) ? NULL : m_Group[x + y * m_GroupSize.x];
     }
 
     float GetGroupMaxZLand(int x, int y);

@@ -6,6 +6,7 @@
 #pragma once
 
 class CMatrixMapObject;
+class MapReader;
 
 class CMatrixShadowProj : public CVOShadowProj {
     int m_DrawFrame;
@@ -13,7 +14,7 @@ class CMatrixShadowProj : public CVOShadowProj {
 
 public:
     bool AlreadyDraw(void);
-    BYTE *ReadGeometry(BYTE *raw);
+    void ReadGeometry(MapReader &raw);
 
     CMatrixMapStatic *GetOwner(void) { return m_Owner; }
 

@@ -5,6 +5,7 @@
 
 #include <utils.hpp>
 #include "MatrixMap.hpp"
+#include "MapReader.hpp"
 #include "MatrixLoadProgress.hpp"
 #include "Common.hpp"
 #include "MatrixObjectBuilding.hpp"
@@ -116,6 +117,16 @@ void CMatrixMap::PointCalcNormals(int x, int y) {
         // p0->n=n/float(cnt);
         D3DXVec3Normalize(&p0->n, &n);
     }
+}
+
+CMatrixMapGroup *CMatrixMap::RequireGroup(int index) const {
+    if (index < 0 || index >= m_GroupSize.x * m_GroupSize.y || !m_Group[index])
+        throw std::runtime_error("Invalid map group reference");
+    return m_Group[index];
+}
+
+static MapReader geometry(CDataBuf *column, int index) {
+    return MapReader({column->GetFirst<BYTE>(index), column->GetArrayLength(index)});
 }
 
 // Map records are packed into byte columns. CDataBuf owns aligned array starts,
@@ -368,19 +379,15 @@ void CMatrixMap::GroupBuild(CStorage &stor) {
 
     CDataBuf *grpc = stor.GetBuf(DATA_GROUPS, DATA_GROUPS_DATA, ST_BYTE);
     for (DWORD i = 0; grpc && i < grpc->GetArraysCount(); ++i) {
-        if (grpc->GetArrayLength(i) < sizeof(WORD) * 2)
-            throw std::runtime_error("Invalid map group header");
-        BYTE *g = grpc->GetFirst<BYTE>(i);
-        int x = *((WORD *)g);
-        g += 2;
-        int y = *((WORD *)g);
-        g += 2;
+        auto group = geometry(grpc, i);
+        const int x = group.read<WORD>();
+        const int y = group.read<WORD>();
 
         int disp = (x / MAP_GROUP_SIZE) + (y / MAP_GROUP_SIZE) * m_GroupSize.x;
         if (x >= m_Size.x || y >= m_Size.y || md[disp])
             throw std::runtime_error("Invalid map group coordinates");
         md[disp] = HNew(g_MatrixHeap) CMatrixMapGroup();
-        md[disp]->BuildBottom(x, y, g);
+        md[disp]->BuildBottom(x, y, group);
     }
 }
 
@@ -574,35 +581,18 @@ int CMatrixMap::ReloadDynamics(CStorage &stor, CMatrixMap::EReloadStep step, voi
 
             if (c7) {
                 if (c7->GetArrayLength(i) > 0) {
-                    BYTE *sh = c7->GetFirst<BYTE>(i);
-
-// Get Int - reads int from the stream and then advances the pointer to the next integer
-#define GINT()    \
-    (*(int *)sh); \
-    sh += sizeof(int)
-
-                    CMatrixShadowProj *s = HNew(g_MatrixHeap) CMatrixShadowProj(g_MatrixHeap, o);
-
-                    int sz = GINT();
-
-                    for (int g = 0; g < sz; ++g) {
-                        int idx = GINT();
-                        CMatrixMapGroup *gg = g_MatrixMap->GetGroupByIndex(idx);
-                        ASSERT(gg != NULL);
-                        gg->AddShadow(s);
-                    }
-
-                    sh = s->ReadGeometry(sh);
+                    auto shadow = geometry(c7, i);
+                    auto *s = HNew(g_MatrixHeap) CMatrixShadowProj(g_MatrixHeap, o);
                     o->m_ShadowProj = s;
+                    const auto groups = shadow.read<DWORD>();
+                    for (DWORD g = 0; g < groups; ++g)
+                        RequireGroup(shadow.read<int>())->AddShadow(s);
 
-                    o->m_ShCampos = *(D3DXVECTOR3 *)sh;
-                    o->m_ShDim = *(D3DXVECTOR2 *)(sh + sizeof(D3DXVECTOR3));
-
+                    s->ReadGeometry(shadow);
+                    o->m_ShCampos = shadow.read<D3DXVECTOR3>();
+                    o->m_ShDim = shadow.read<D3DXVECTOR2>();
                     o->MarkSpecialShadow();
-
                     o->RNoNeed(MR_ShadowProjGeom);
-
-#undef GINT
                 }
             }
         }
@@ -1482,32 +1472,19 @@ int CMatrixMap::PrepareMap(CStorage &stor, const std::wstring &mapname) {
         CDataBuf *srfc = stor.GetBuf(DATA_SURFACES, DATA_SURFACES_DATA, ST_BYTE);
         CDataBuf *srfcm = stor.GetBuf(DATA_SURFACES_M, DATA_SURFACES_DATA_M, ST_BYTE);
 
-        int whole = srfcm->GetArraysCount() + srfc->GetArraysCount();
-
-        if (whole > 0 && !striped) {
+        const DWORD macroCount = srfcm ? srfcm->GetArraysCount() : 0;
+        const DWORD count = srfc ? srfc->GetArraysCount() : 0;
+        const DWORD whole = macroCount + count;
+        if (whole && !striped)
             ERROR_S(L"Sorry, top textures are not stripified. Recompile map with last editor...");
-        }
 
         CTerSurface::AllocSurfaces(whole);
-
-        int index = 0;
-
-        float deltalp = 5000.0f / float(srfcm->GetArraysCount() + srfc->GetArraysCount());
-        float clp = 82100.0f;
-
-        for (DWORD i = 0; i < srfcm->GetArraysCount(); ++i) {
-            g_LoadProgress->SetCurLPPos(Float2Int(clp));
-            clp += deltalp;
-
-            CTerSurface::LoadM(i + index, srfcm->GetFirst<BYTE>(i));
-        }
-
-        index = srfcm->GetArraysCount();
-        for (DWORD i = 0; i < srfc->GetArraysCount(); ++i) {
-            g_LoadProgress->SetCurLPPos(Float2Int(clp));
-            clp += deltalp;
-
-            CTerSurface::Load(i + index, srfc->GetFirst<BYTE>(i));
+        for (DWORD i = 0; i < whole; ++i) {
+            g_LoadProgress->SetCurLPPos(82100 + Float2Int(5000.0f * i / whole));
+            if (i < macroCount)
+                CTerSurface::LoadM(i, geometry(srfcm, i));
+            else
+                CTerSurface::Load(i, geometry(srfc, i - macroCount));
         }
     }
 
