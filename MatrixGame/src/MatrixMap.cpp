@@ -31,7 +31,7 @@
 
 #include "Interface/CInterface.h"
 #include "Logic/MatrixTactics.h"
-#include "MatrixGameDll.hpp"
+#include "BattleHost.hpp"
 #include "MatrixSampleStateManager.hpp"
 #include "MatrixMultiSelection.hpp"
 

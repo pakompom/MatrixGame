@@ -13,7 +13,7 @@
 #include "MatrixObjectCannon.hpp"
 #include "Interface/MatrixHint.hpp"
 #include <stdio.h>
-#include "MatrixGameDll.hpp"
+#include "BattleHost.hpp"
 #include "MatrixMultiSelection.hpp"
 
 #include <random.hpp>

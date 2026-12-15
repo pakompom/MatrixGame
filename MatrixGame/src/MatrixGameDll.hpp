@@ -5,25 +5,8 @@
 
 #pragma once
 
-#include <BaseDef.hpp>
 #include <MatrixPlatform/Battle.hpp>
-#include <MatrixPlatform/Text.hpp>
 
-namespace Base {
-inline std::basic_string<RobotChar> robotText(std::wstring_view text) {
-#ifdef _WIN32
-    return std::wstring(text);
-#else
-    return Matrix::Text::toUtf16(text);
-#endif
-}
-}
-
-#ifdef MATRIX_HOSTED
-// Shared engine code uses the same names for both host interfaces.
-using SRobotsSettings = MatrixBattleSettings;
-using SMGDRangersInterface = MatrixBattleServices;
-#else
 #ifdef _WIN32
 #include <windows.h>
 using RobotInstance = HINSTANCE;
@@ -150,14 +133,3 @@ MATRIXGAMEDLL_API SMGDRobotInterface *MATRIX_ENTRY GetRobotInterface(void);
 }
 
 extern SMGDRobotInterface g_RobotInterface;
-#endif
-
-extern SMGDRangersInterface *g_RangersInterface;
-
-// 0-exit to windows (terminate)
-// 1-exit to main menu
-// 2-loss
-// 3-win
-// 4-cancel
-// +100-with error
-extern int g_ExitState;

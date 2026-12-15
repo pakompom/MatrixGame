@@ -9,7 +9,6 @@
 
 #include "StringConstants.hpp"
 #include "MatrixConfig.hpp"
-#include "MatrixGameDll.hpp"
 #include "MatrixGame.h"
 
 struct SKeyCodes {

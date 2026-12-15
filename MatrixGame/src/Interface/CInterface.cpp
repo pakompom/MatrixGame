@@ -14,7 +14,6 @@
 #include "CIFaceImage.h"
 #include "../MatrixObjectBuilding.hpp"
 #include "../MatrixMinimap.hpp"
-#include "../MatrixGameDll.hpp"
 #include "../MatrixFlyer.hpp"
 #include "../MatrixObjectCannon.hpp"
 #include "CAnimation.h"

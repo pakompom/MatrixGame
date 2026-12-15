@@ -15,7 +15,7 @@
 #include "MatrixMultiSelection.hpp"
 #include "MatrixMapStatic.hpp"
 #include "Interface/CIFaceMenu.h"
-#include "MatrixGameDll.hpp"
+#include "BattleHost.hpp"
 #include "MatrixInstantDraw.hpp"
 #include "Interface/MatrixHint.hpp"
 #include "MatrixObjectCannon.hpp"

@@ -3,7 +3,7 @@
 
 #pragma once
 
-#include "../MatrixGameDll.hpp"
+#include "../BattleHost.hpp"
 #include "Render.hpp"
 
 #include <limits>

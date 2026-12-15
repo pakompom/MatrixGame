@@ -4,7 +4,7 @@
 // Refer to the LICENSE file included
 
 #include "MatrixLoadProgress.hpp"
-#include "MatrixGameDll.hpp"
+#include "BattleHost.hpp"
 #include "Math3D.hpp"
 
 static SLoadProcessProps lp_props[] = {

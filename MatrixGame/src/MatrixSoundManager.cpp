@@ -2,7 +2,7 @@
 // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
 // Licensed under GPLv2 or any later version; see LICENSE.
 #include "MatrixSoundManager.hpp"
-#include "MatrixGameDll.hpp"
+#include "BattleHost.hpp"
 #include "MatrixMap.hpp"
 #include "SoundSystem.hpp"
 #include "HostSoundBackend.hpp"

@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include "MatrixGameDll.hpp"
+#include "BattleHost.hpp"
 
 #include "CHeap.hpp"
 #include "CBlockPar.hpp"
