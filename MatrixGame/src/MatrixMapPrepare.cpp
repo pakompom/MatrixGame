@@ -1942,7 +1942,34 @@ void CMatrixMap::CreatePoolDefaultResources(bool loading) {
 #endif
 }
 
-#ifndef MATRIX_HOSTED
+#ifdef MATRIX_HOSTED
+void CMatrixMap::RestoreGeneratedTextures() {
+    // Drop non-owning aliases to the old device's static shadow maps.
+    // Objects keep their own references until RNeed replaces them.
+    for (int i = 0; i < CMatrixMapObject::m_ShadowTexturesCount; ++i)
+        CMatrixMapObject::m_ShadowTextures[i] = {};
+
+    for (auto* item : m_AllObjects) {
+        item->RChange(MR_ShadowProjTex);
+        if (item->GetObjectType() == OBJECT_TYPE_MAPOBJECT) {
+            auto* object = static_cast<CMatrixMapObject*>(item);
+            if (object->m_ShadowType == SHADOW_PROJ_STATIC && object->m_Graph)
+                item->RNeed(MR_ShadowProjTex);
+        }
+    }
+
+    // Only redraw the objects which were already on the minimap.
+    if (m_Minimap.GetTexture()) {
+        m_Minimap.RenderBackground({}, 0, true);
+        for (auto* item : m_AllObjects) {
+            if (!item->IsNotOnMinimap()) {
+                item->RChange(MR_MiniMap);
+                item->RNeed(MR_Matrix | MR_Graph | MR_MiniMap);
+            }
+        }
+    }
+}
+#else
 void CMatrixMap::ReleasePoolDefaultResources(void) {
     DTRACE();
 

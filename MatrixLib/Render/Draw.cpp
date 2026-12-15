@@ -138,9 +138,10 @@ void resize(int width, int height) {
     f.state.viewport = {0,0,unsigned(width),unsigned(height),0,1};
 }
 
-void beginFrame(const MatrixRenderTarget& target) {
+bool beginFrame(const MatrixRenderTarget& target) {
     auto& f = frame();
-    if (f.host.generation != target.generation) {
+    const bool recreated = f.host.generation != target.generation;
+    if (recreated) {
         useGpu = false;
         resetBackend();
     }
@@ -150,6 +151,7 @@ void beginFrame(const MatrixRenderTarget& target) {
     bottomLeft = !sg_query_features().origin_top_left;
     if (target.width != g_ScreenX || target.height != g_ScreenY) resize(target.width, target.height);
     g_D3Dpp.MultiSampleType = target.samples > 1 ? target.samples : 0;
+    return recreated;
 }
 
 void endFrame() {

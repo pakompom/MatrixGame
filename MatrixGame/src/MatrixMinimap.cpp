@@ -1000,7 +1000,7 @@ bool CMinimap::StoreMinimapToCache(const std::wstring& filename, LPDIRECT3DTEXTU
 }
 
 #endif
-void CMinimap::RenderBackground(const std::wstring &name, DWORD uniq)
+void CMinimap::RenderBackground(const std::wstring &name, DWORD uniq, bool restoring)
 {
     DTRACE();
 
@@ -1236,14 +1236,15 @@ void CMinimap::RenderBackground(const std::wstring &name, DWORD uniq)
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_LIGHTING, FALSE));
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_AMBIENT, g_MatrixMap->m_AmbientColorObj));
 
-    CMatrixMapStatic *ms = CMatrixMapStatic::GetFirstLogic();
-    while (ms != NULL) {
-        if (ms->IsLiveBuilding()) {
-            ((CMatrixBuilding *)ms)->LogicTakt(100000);
-            ms->RNeed(MR_Matrix | MR_Graph | MR_MiniMap);
-            // RenderBuildingToMiniMapBackground((CMatrixBuilding *)ms);
+    // The initial load settles building animations. Device restoration
+    // must not advance the simulation or reset the player's discovery.
+    if (!restoring) {
+        for (auto* ms = CMatrixMapStatic::GetFirstLogic(); ms; ms = ms->GetNextLogic()) {
+            if (ms->IsLiveBuilding()) {
+                ms->AsBuilding()->LogicTakt(100000);
+                ms->RNeed(MR_Matrix | MR_Graph | MR_MiniMap);
+            }
         }
-        ms = ms->GetNextLogic();
     }
 
     RESETFLAG(g_MatrixMap->m_Flags, MMFLAG_DISABLE_DRAW_OBJECT_LIGHTS);

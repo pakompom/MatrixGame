@@ -715,6 +715,9 @@ public:
 
     // draw functions
 
+#ifdef MATRIX_HOSTED
+    void RestoreGeneratedTextures();
+#endif
     void BeforeDrawLandscape(bool all = false);
     void BeforeDrawLandscapeSurfaces(bool all = false);
 

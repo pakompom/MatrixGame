@@ -125,7 +125,7 @@ void render() {
             setup();
             ++target.generation;
         }
-        beginFrame(target);
+        CHECK(beginFrame(target) == (generation == 2));
         device.Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0, 1, 0);
         auto before = commits;
         for (int i = 0; i < 32; ++i) {

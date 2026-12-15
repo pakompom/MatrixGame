@@ -111,7 +111,8 @@ struct Image;
 
 void initialize(int width, int height, const MatrixRenderTarget* target = nullptr);
 void resize(int width, int height);
-void beginFrame(const MatrixRenderTarget& target);
+// A new graphics device invalidates procedurally rendered images.
+bool beginFrame(const MatrixRenderTarget& target);
 void endFrame();
 void shutdown() noexcept;
 
