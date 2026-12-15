@@ -40,14 +40,14 @@ else()
         -Wall
         -Wextra
         -Wpedantic
-        -Werror
+        $<$<CXX_COMPILER_ID:GNU>:-Werror>
 
         -Wno-unknown-pragmas
         -Wno-reorder
         -Wno-sign-compare
         -Wno-unused-function
         -Wno-unused-variable
-        -Wno-class-memaccess
+        $<$<CXX_COMPILER_ID:GNU>:-Wno-class-memaccess>
         -Wno-parentheses
         -Wno-switch
         -Wno-strict-aliasing
