@@ -13,7 +13,8 @@ namespace Input {
 namespace {
 using Point = Base::CPoint;
 constexpr unsigned MarqueeDelay = 220, OrderDelay = 350, HintDelay = 400;
-constexpr float StickRadius = 46.f;
+constexpr float StickRadius = 62.f, KnobRadius = 20.f;
+constexpr float StickTravel = StickRadius - KnobRadius;
 
 bool dialog() { return FLAG(g_MatrixMap->m_Flags, MMFLAG_DIALOG_MODE); }
 bool popup() { return FLAG(g_IFaceList->m_IfListFlags, POPUP_MENU_ACTIVE) && g_PopupMenu; }
@@ -122,7 +123,7 @@ void TouchControls::begin(Finger& f, Finger& other) {
     }
     if (pilot) {
         map.m_Cursor.SetPos(cursor); // steering does not aim the turret
-        if (other.role != Drive && f.pos.x < g_ScreenX * .43f && f.pos.y > g_ScreenY * .43f) {
+        if (other.role != Drive && f.pos.x < g_ScreenX * .45f && f.pos.y > g_ScreenY * .40f) {
             f.role = Drive;
             return;
         }
@@ -186,16 +187,18 @@ void TouchControls::transform() {
 }
 
 void TouchControls::steer(Finger& f) {
+    // Let the base follow a thumb that travels past the circular rim.
+    // The knob reaches full speed earlier, leaving room to steer at speed.
     const float radius = StickRadius * dp;
-    const auto axis = [radius](int delta) {
-        const float value = delta / radius;
+    const float span = distance(f.pos, f.start);
+    if (span > radius) {
+        f.start.x = f.pos.x + int(std::round((f.start.x - f.pos.x) * radius / span));
+        f.start.y = f.pos.y + int(std::round((f.start.y - f.pos.y) * radius / span));
+    }
+    const auto axis = [this](int delta) {
+        const float value = delta / (StickTravel * dp);
         return std::copysign(std::clamp((std::abs(value) - .16f) / .84f, 0.f, 1.f), value);
     };
-    // Move the anchor with overtravel so reversing never requires crossing
-    // the whole screen. Independent axes preserve full throttle in turns.
-    const auto limit = int(std::round(radius));
-    f.start.x = std::clamp(f.start.x, f.pos.x - limit, f.pos.x + limit);
-    f.start.y = std::clamp(f.start.y, f.pos.y - limit, f.pos.y + limit);
     turn = axis(f.pos.x - f.start.x);
     throttle = axis(f.start.y - f.pos.y);
 }
@@ -394,12 +397,12 @@ void TouchControls::draw() const {
         }
     }
     if (!pilot) return;
-    const Point anchor = stick ? stick->start : Point{int(g_ScreenX * .23f), int(g_ScreenY * .69f)};
-    const float span = StickRadius * dp / std::max(1.f, std::hypot(turn, throttle));
+    const Point anchor = stick ? stick->start : Point{int(g_ScreenX * .26f), int(g_ScreenY * .63f)};
+    const float span = StickTravel * dp / std::max(1.f, std::hypot(turn, throttle));
     const Point knob{anchor.x + int(turn * span), anchor.y - int(throttle * span)};
     ring(anchor, 0, StickRadius, stick ? 0x6605222c : 0x3605222c);
     ring(anchor, StickRadius - 2, StickRadius, stick ? 0xca71ddee : 0x8071ddee);
-    ring(knob, 0, 15, stick ? 0xb8308494 : 0x66308494);
-    ring(knob, 13, 15, stick ? 0xffc7fbff : 0x80c7fbff);
+    ring(knob, 0, KnobRadius, stick ? 0xb8308494 : 0x66308494);
+    ring(knob, KnobRadius - 2, KnobRadius, stick ? 0xffc7fbff : 0x80c7fbff);
 }
 }

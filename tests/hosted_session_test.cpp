@@ -477,6 +477,14 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
         CHECK(robot->AsRobot()->FindOrderLikeThat(ROT_MOVE_TO));
         CHECK(step(0, {{Event::FingerDown, 0, 650, 275, 500, 1}, {Event::Focus, 0}, {Event::Focus, 1}}) == MatrixRunning);
         CHECK(!Input::isVKeyPressed(Key::W) && !Input::isKeyPressed(KA_FIRE));
+        // A high, inward grip still drives. Past the rim a shallow diagonal
+        // keeps its direction instead of snapping both axes to full strength.
+        CHECK(step(0, {{Event::FingerDown, 0, 450, 316, 600, 1.5f},
+                       {Event::FingerMove, 0, 600, 241, 650, 1.5f}}) == MatrixRunning);
+        CHECK(!Input::isKeyPressed(KA_FIRE) && Input::actionStrength(KA_UNIT_RIGHT) == 1);
+        CHECK(Input::actionStrength(KA_UNIT_FORWARD) > 0 && Input::actionStrength(KA_UNIT_FORWARD) < 1);
+        CHECK(step(0, {{Event::FingerUp, 0, 600, 241, 700, 1.5f}}) == MatrixRunning);
+        CHECK(!Input::isKeyPressed(KA_UNIT_RIGHT) && !Input::isKeyPressed(KA_UNIT_FORWARD));
         CHECK(press(Key::Escape) == MatrixRunning && !player.IsArcadeMode());
     }
     int status = MatrixRunning;
