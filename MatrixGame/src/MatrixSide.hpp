@@ -542,6 +542,7 @@ public:
     CMatrixMapStatic *GetObjectUnderCursor();
     void OnRButtonDown(const CPoint &mouse);
     void OnRButtonDouble(const CPoint &mouse);
+    void UpdateTurretPreview(const CPoint& mouse, int ms = 0);
     void OnLButtonDown(const CPoint &mouse);
     void OnLButtonDouble(const CPoint &mouse);
     void OnRButtonUp(const CPoint &mouse);

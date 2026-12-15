@@ -5265,13 +5265,19 @@ void CIFaceList::DeleteDynamicTurrets() {
 
 void CIFaceList::BeginBuildTurret(int no) {
     CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
-    if (!ps->IsEnoughResources(g_Config.m_CannonsProps[no - 1].m_Resources))
+    auto* base = ps->m_ActiveObject;
+    if (!base || !base->IsLiveBuilding() || base->GetSide() != PLAYER_SIDE ||
+        base->AsBuilding()->HaveMaxTurrets() || base->AsBuilding()->m_BS.IsMaxItems() ||
+        !ps->IsEnoughResources(g_Config.m_CannonsProps[no - 1].m_Resources))
         return;
 
     ps->m_CannonForBuild.Delete();
-    CMatrixCannon *cannon = HNew(g_MatrixHeap) CMatrixCannon;
-    cannon->m_Pos.x = g_MatrixMap->m_TraceStopPos.x;
-    cannon->m_Pos.y = g_MatrixMap->m_TraceStopPos.y;
+    SETFLAG(m_IfListFlags, ORDERING_MODE | PREORDER_BUILD_TURRET);
+    base->AsBuilding()->CreatePlacesShow();
+    auto* cannon = HNew(g_MatrixHeap) CMatrixCannon;
+    ps->m_CannonForBuild.m_Cannon = cannon;
+    ps->m_CannonForBuild.m_ParentBuilding = base->AsBuilding();
+    cannon->m_Pos = base->AsBuilding()->m_Pos;
     cannon->SetSide(PLAYER_SIDE);
     cannon->UnitInit(no);
     cannon->m_Angle = 0;
@@ -5279,12 +5285,13 @@ void CIFaceList::BeginBuildTurret(int no) {
     cannon->m_ShadowType = SHADOW_OFF;
     cannon->m_ShadowSize = 128;
 
-    cannon->RNeed(MR_Matrix | MR_Graph);
-
-    ps->m_CannonForBuild.m_Cannon = cannon;
-    ps->m_CannonForBuild.m_ParentBuilding = (CMatrixBuilding *)ps->m_ActiveObject;
     ps->m_CurrentAction = BUILDING_TURRET;
-    g_MatrixMap->m_Cursor.SetPos(g_MatrixMap->m_Cursor.GetPosX(), (int)GetMainY() - 40);
+#ifdef MATRIX_HOSTED
+    if (!Input::usingTouch())
+#endif
+        g_MatrixMap->m_Cursor.SetPos(g_MatrixMap->m_Cursor.GetPosX(), (int)GetMainY() - 40);
+    ps->UpdateTurretPreview(g_MatrixMap->m_Cursor.GetPos());
+    cannon->RNeed(MR_Matrix | MR_Graph);
 }
 //////////////////////////////////////////////////////////////////////////////////////////////////////////////
 void SStateImages::SetStateLabelParams(int x, int y, int bound_x, int bound_y, int xAlign, int yAlign, int perenos,

@@ -1471,83 +1471,28 @@ void CMatrixBuilding::DeleteProgressBarClone(EPBCoord clone_type) {
 }
 
 int CMatrixBuilding::GetPlacesForTurrets(CPoint *places) {
-    int cx = Float2Int(m_Pos.x / GLOBAL_SCALE_MOVE);
-    int cy = Float2Int(m_Pos.y / GLOBAL_SCALE_MOVE);
+    // At most four pads belong to the building. A preview or click must
+    // not clear the pathfinder's scratch data for the entire map.
+    if (!m_TurretsPlacesCnt) return 0;
+    int ids[MAX_PLACES];
+    for (int i = 0; i < m_TurretsPlacesCnt; ++i)
+        ids[i] = g_MatrixMap->m_RN.FindInPL(m_TurretsPlaces[i].m_Coord);
 
-    int cnt = 0;
-    //    int dist[MAX_PLACES];
-
-    SMatrixPlace *place = g_MatrixMap->m_RN.m_Place;
-    for (int i = 0; i < g_MatrixMap->m_RN.m_PlaceCnt; i++, place++)
-        place->m_Data = 0;
-
-    CMatrixMapStatic *obj = CMatrixMapStatic::GetFirstLogic();
-    while (obj) {
-        if (obj->IsLiveCannon()) {
-            if (obj->AsCannon()->m_Place >= 0) {
-                place = g_MatrixMap->m_RN.GetPlace(obj->AsCannon()->m_Place);
-                place->m_Data = 1;
-            }
-        }
-        if (obj->IsLiveBuilding()) {
-            CMatrixMapStatic *bi = obj->AsBuilding()->m_BS.GetTopItem();
-            while (bi) {
-                if (bi->IsCannon()) {
-                    place = g_MatrixMap->m_RN.GetPlace(bi->AsCannon()->m_Place);
-                    place->m_Data = 1;
-                }
-                bi = bi->m_NextStackItem;
-            }
-        }
-        obj = obj->GetNextLogic();
+    const auto occupy = [&](int place) {
+        for (int i = 0; i < m_TurretsPlacesCnt; ++i)
+            if (ids[i] == place) ids[i] = -1;
+    };
+    for (auto* object = CMatrixMapStatic::GetFirstLogic(); object; object = object->GetNextLogic()) {
+        if (object->IsLiveCannon()) occupy(object->AsCannon()->m_Place);
+        if (!object->IsLiveBuilding()) continue;
+        for (auto* item = object->AsBuilding()->m_BS.GetTopItem(); item; item = item->m_NextStackItem)
+            if (item->IsCannon()) occupy(item->AsCannon()->m_Place);
     }
 
-    for (int i = 0; i < m_TurretsPlacesCnt; i++) {
-        place = g_MatrixMap->m_RN.GetPlace(g_MatrixMap->m_RN.FindInPL(m_TurretsPlaces[i].m_Coord));
-        if (place->m_Data)
-            continue;
-
-        places[cnt] = m_TurretsPlaces[i].m_Coord;
-        cnt++;
-    }
-
-    /*    CRect plr=g_MatrixMap->m_RN.CorrectRectPL(CRect(cx-16*2,cy-16*2,cx+16*2,cy+16*2));
-        SMatrixPlaceList * plist=g_MatrixMap->m_RN.m_PLList+plr.left+plr.top*g_MatrixMap->m_RN.m_PLSizeX;
-        for(int y=plr.top;y<plr.bottom;y++,plist+=g_MatrixMap->m_RN.m_PLSizeX-(plr.right-plr.left)) {
-            for(int x=plr.left;x<plr.right;x++,plist++) {
-                place=g_MatrixMap->m_RN.m_Place+plist->m_Sme;
-                for(int u=0;u<plist->m_Cnt;u++,place++) {
-                    if(place->m_Data) continue;
-
-                    for(i=0;i<m_TurretsPlaceCnt;i++) {
-                        if(m_TurretsPlace[i]==place->m_Pos) break;
-                    }
-                    if(i>=m_TurretsPlaceCnt) continue;
-
-                    int cd=POW2(place->m_Pos.x-cx)+POW2(place->m_Pos.y-cy);
-                    if(cd>POW2(40)) continue;
-
-                    for(i=0;i<cnt;i++) if(cd<dist[i]) break;
-                    if(i>=MAX_PLACES) continue;
-                    else if(i>=cnt) {
-                        cnt++;
-                    } else if(cnt<MAX_PLACES) {
-                        CopyMemory(dist+i+1,dist+i,(cnt-i)*sizeof(int));
-                        CopyMemory(places+i+1,places+i,(cnt-i)*sizeof(CPoint));
-                        cnt++;
-                    } else {
-                        CopyMemory(dist+i+1,dist+i,(cnt-i-1)*sizeof(int));
-                        CopyMemory(places+i+1,places+i,(cnt-i-1)*sizeof(CPoint));
-                    }
-                    dist[i]=cd;
-                    places[i]=place->m_Pos;
-                    places[i].x+=ROBOT_MOVECELLS_PER_SIZE/2;
-                    places[i].y+=ROBOT_MOVECELLS_PER_SIZE/2;
-
-                }
-            }
-        }*/
-    return cnt;
+    int count = 0;
+    for (int i = 0; i < m_TurretsPlacesCnt; ++i)
+        if (ids[i] >= 0) places[count++] = m_TurretsPlaces[i].m_Coord;
+    return count;
 }
 
 void CMatrixBuilding::CreatePlacesShow(void) {

@@ -4,6 +4,7 @@
 // Refer to the LICENSE file included
 
 #include <utils.hpp>
+#include <input.hpp>
 #include "MatrixSide.hpp"
 #include "MatrixMap.hpp"
 #include "MatrixRobot.hpp"
@@ -519,82 +520,13 @@ void CMatrixSideUnit::LogicTakt(int ms) {
 
     DCP();
     if (this == g_MatrixMap->GetPlayerSide()) {
-        if (m_CurrSel == BUILDING_SELECTED && m_ActiveObject) {
-            if (((CMatrixBuilding *)m_ActiveObject)->m_Side != m_Id) {
-                // Select(FLYER, NULL);
-                m_CurrentAction = NOTHING_SPECIAL;
-                m_CannonForBuild.m_CanBuildFlag = 0;
-                m_CannonForBuild.m_Cannon = NULL;
-                m_CannonForBuild.m_ParentBuilding = NULL;
-            }
+        if (m_CurrentAction == BUILDING_TURRET) {
+            UpdateTurretPreview(g_MatrixMap->m_Cursor.GetPos(), ms);
+            if (g_IFaceList->m_InFocus == INTERFACE)
+                g_MatrixMap->m_Cursor.Select(CURSOR_ARROW);
         }
-        switch (m_CurrentAction) {
-            case NOTHING_SPECIAL:
-                g_MatrixMap->m_Cursor.SetVisible(true);
-                break;
-            case BUILDING_TURRET:
-                if (m_CannonForBuild.m_Cannon) {
-                    bool build_flag = (m_CannonForBuild.m_ParentBuilding->m_TurretsHave <
-                                       m_CannonForBuild.m_ParentBuilding->m_TurretsMax);
-
-                    if (g_IFaceList->m_InFocus == UNKNOWN) {
-                        /*g_MatrixMap->m_Cursor.Select(CURSOR_EMPTY);*/
-                        g_MatrixMap->m_Cursor.SetVisible(false);
-                    }
-                    else if (g_IFaceList->m_InFocus == INTERFACE) {
-                        g_MatrixMap->m_Cursor.SetVisible(true);
-                        g_MatrixMap->m_Cursor.Select(CURSOR_ARROW);
-                    }
-
-                    CPoint places[MAX_PLACES];
-                    int places_cnt = m_CannonForBuild.m_ParentBuilding->GetPlacesForTurrets(places);
-                    // places->x, places+1->y
-
-                    D3DXVECTOR3 pos = g_MatrixMap->m_TraceStopPos;
-                    g_MatrixMap->Trace(&pos, g_MatrixMap->m_Camera.GetFrustumCenter(),
-                                       g_MatrixMap->m_Camera.GetFrustumCenter() + (g_MatrixMap->m_MouseDir * 10000.0f),
-                                       TRACE_LANDSCAPE | TRACE_WATER);
-
-                    int can_bld_flg = IsInPlaces(places, places_cnt, Float2Int(pos.x * INVERT(GLOBAL_SCALE_MOVE)),
-                                                 Float2Int(pos.y * INVERT(GLOBAL_SCALE_MOVE)));
-
-                    if (build_flag && can_bld_flg >= 0) {
-                        m_CannonForBuild.m_Cannon->SetTerainColor(0xFF00FF00);
-                        m_CannonForBuild.m_CanBuildFlag = 1;
-                    }
-                    else {
-                        m_CannonForBuild.m_Cannon->SetTerainColor(0xFFFF0000);
-                        m_CannonForBuild.m_CanBuildFlag = 0;
-                    }
-                    if (can_bld_flg >= 0) {
-                        m_CannonForBuild.m_Cannon->m_Pos.x = places[can_bld_flg].x * GLOBAL_SCALE_MOVE;
-                        m_CannonForBuild.m_Cannon->m_Pos.y = places[can_bld_flg].y * GLOBAL_SCALE_MOVE;
-                        m_CannonForBuild.m_Cannon->m_Place = g_MatrixMap->m_RN.FindInPL(places[can_bld_flg]);
-                    }
-                    else {
-                        m_CannonForBuild.m_Cannon->m_Pos.x = pos.x;
-                        m_CannonForBuild.m_Cannon->m_Pos.y = pos.y;
-                        m_CannonForBuild.m_Cannon->m_Place = -1;
-                    }
-
-                    if (can_bld_flg >= 0) {
-                        for (int i = 0; i < m_CannonForBuild.m_ParentBuilding->m_TurretsMax; i++) {
-                            if (m_CannonForBuild.m_ParentBuilding->m_TurretsPlaces[i].m_Coord == places[can_bld_flg]) {
-                                float dang = (float)AngleDist(
-                                        double(m_CannonForBuild.m_Cannon->m_Angle),
-                                        float(m_CannonForBuild.m_ParentBuilding->m_TurretsPlaces[i].m_Angle));
-
-                                m_CannonForBuild.m_Cannon->m_Angle += float(dang * (1.0 - pow(0.99, double(ms))));
-                                m_CannonForBuild.m_Cannon->SetMustBeAngle(
-                                        m_CannonForBuild.m_ParentBuilding->m_TurretsPlaces[i].m_Angle);
-                                break;
-                            }
-                        }
-                    }
-                    m_CannonForBuild.m_Cannon->RChange(MR_Matrix);
-                }
-                break;
-        }
+        if (m_CurrentAction == NOTHING_SPECIAL || m_CurrentAction == BUILDING_TURRET)
+            g_MatrixMap->m_Cursor.SetVisible(m_CurrentAction != BUILDING_TURRET || g_IFaceList->m_InFocus == INTERFACE);
     }
     DCP();
     while (object) {
@@ -622,25 +554,86 @@ void CMatrixSideUnit::OnMouseMove() {
     }
 }
 
-void CMatrixSideUnit::OnLButtonDown(const CPoint &) {
+void CMatrixSideUnit::UpdateTurretPreview(const CPoint& mouse, int ms) {
+    auto* cannon = m_CannonForBuild.m_Cannon;
+    auto* base = m_CannonForBuild.m_ParentBuilding;
+    if (!cannon || !base || m_ActiveObject != base || !base->IsLiveBuilding() || base->GetSide() != m_Id) {
+        m_CannonForBuild.Delete();
+        m_CurrentAction = NOTHING_SPECIAL;
+        g_IFaceList->ResetBuildCaMode();
+        return;
+    }
+
+    // A button event can arrive before either the next logic tick or the
+    // next world pick. Trace the event coordinates against the ground.
+    auto& camera = g_MatrixMap->m_Camera;
+    const auto& origin = camera.GetFrustumCenter();
+    D3DXVECTOR3 direction, pos{};
+    camera.CalcPickVector(mouse, direction);
+    auto* hit = g_MatrixMap->Trace(&pos, origin, origin + direction * 10000.0f, TRACE_LANDSCAPE | TRACE_WATER);
+    CPoint places[MAX_PLACES];
+    int count = base->GetPlacesForTurrets(places);
+    int slot = hit ? IsInPlaces(places, count, Float2Int(pos.x / GLOBAL_SCALE_MOVE),
+                               Float2Int(pos.y / GLOBAL_SCALE_MOVE)) : -1;
+#ifdef MATRIX_HOSTED
+    if (Input::usingTouch()) {
+        // Keep the original ground hit area, extending it to a finger-sized
+        // radius in logical pixels. Prefer the nearest of overlapping pads.
+        float best = 30.0f * 30.0f;
+        for (int i = 0; i < count; ++i) {
+            float x = places[i].x * GLOBAL_SCALE_MOVE, y = places[i].y * GLOBAL_SCALE_MOVE;
+            D3DXVECTOR3 pad(x, y, g_MatrixMap->GetZ(x, y));
+            if (!camera.IsInFrustum(pad)) continue;
+            auto point = camera.Project(pad, g_MatrixMap->GetIdentityMatrix());
+            const float dx = point.x - mouse.x, dy = point.y - mouse.y;
+            float distance = dx * dx + dy * dy;
+            if (distance < best) {
+                best = distance;
+                slot = i;
+            }
+        }
+    }
+#endif
+
+    cannon->m_Place = -1;
+    if (slot >= 0) {
+        cannon->m_Pos.x = places[slot].x * GLOBAL_SCALE_MOVE;
+        cannon->m_Pos.y = places[slot].y * GLOBAL_SCALE_MOVE;
+        cannon->m_Place = g_MatrixMap->m_RN.FindInPL(places[slot]);
+        for (int i = 0; i < base->m_TurretsPlacesCnt; ++i) {
+            const auto& pad = base->m_TurretsPlaces[i];
+            if (pad.m_Coord == places[slot]) {
+                const auto turn = AngleDist(double(cannon->m_Angle), double(pad.m_Angle));
+                cannon->m_Angle += float(turn * (1.0 - pow(0.99, double(ms))));
+                cannon->SetMustBeAngle(pad.m_Angle);
+                break;
+            }
+        }
+    } else if (hit && g_MatrixMap->UnitGetTest(TruncFloat(pos.x / GLOBAL_SCALE), TruncFloat(pos.y / GLOBAL_SCALE))) {
+        cannon->m_Pos.x = pos.x;
+        cannon->m_Pos.y = pos.y;
+    }
+
+    m_CannonForBuild.m_CanBuildFlag = cannon->m_Place >= 0 && !base->HaveMaxTurrets() &&
+        !base->m_BS.IsMaxItems() && IsEnoughResources(g_Config.m_CannonsProps[cannon->m_Num - 1].m_Resources);
+    cannon->SetTerainColor(m_CannonForBuild.m_CanBuildFlag ? 0xFF00FF00 : 0xFFFF0000);
+    cannon->RChange(MR_Matrix);
+}
+
+void CMatrixSideUnit::OnLButtonDown(const CPoint& mouse) {
     DTRACE();
     if (IsArcadeMode())
         return;
 
-    CMatrixMapStatic *pObject = GetObjectUnderCursor();
-
-    if (pObject == TRACE_STOP_NONE)
-        return;
-
-    if(m_CurrentAction == BUILDING_TURRET && m_CannonForBuild.m_Cannon && m_CannonForBuild.m_CanBuildFlag/* && (m_CannonForBuild.m_ParentBuilding->m_TurretsHave < m_CannonForBuild.m_ParentBuilding->m_TurretsMax)*/){
-        if (g_MatrixMap->IsPaused())
+    if (m_CurrentAction == BUILDING_TURRET) {
+        UpdateTurretPreview(mouse);
+        if (!m_CannonForBuild.m_CanBuildFlag || g_MatrixMap->IsPaused())
             return;
         CMatrixCannon *ca = g_MatrixMap->StaticAdd<CMatrixCannon>(true);
         ca->m_CurrState = CANNON_UNDER_CONSTRUCTION;
 
         ca->SetInvulnerability();
-        ca->m_Pos.x = m_CannonForBuild.m_Cannon->m_Pos.x;  // g_MatrixMap->m_TraceStopPos.x;
-        ca->m_Pos.y = m_CannonForBuild.m_Cannon->m_Pos.y;  // g_MatrixMap->m_TraceStopPos.y;
+        ca->m_Pos = m_CannonForBuild.m_Cannon->m_Pos;
         ca->m_Place = m_CannonForBuild.m_Cannon->m_Place;
         ca->SetSide(m_Id);
         ca->UnitInit(m_CannonForBuild.m_Cannon->m_Num);
@@ -652,12 +645,12 @@ void CMatrixSideUnit::OnLButtonDown(const CPoint &) {
         ca->m_ShadowSize = 128;
 
         ca->RNeed(MR_Matrix | MR_Graph);
-        ca->m_ParentBuilding = (CMatrixBuilding *)m_ActiveObject;
+        ca->m_ParentBuilding = m_CannonForBuild.m_ParentBuilding;
         ca->JoinToGroup();
 
         m_CannonForBuild.m_ParentBuilding->m_TurretsHave++;
         ca->SetHitPoint(0);
-        ((CMatrixBuilding *)m_ActiveObject)->m_BS.AddItem(ca);
+        ca->m_ParentBuilding->m_BS.AddItem(ca);
 
         AddResourceAmount(TITAN, -g_Config.m_CannonsProps[m_CannonForBuild.m_Cannon->m_Num - 1].m_Resources[TITAN]);
         AddResourceAmount(ELECTRONICS,
@@ -672,9 +665,10 @@ void CMatrixSideUnit::OnLButtonDown(const CPoint &) {
         return;
     }
 
-    if (m_CurrentAction == BUILDING_TURRET && m_CannonForBuild.m_Cannon) {
+    CMatrixMapStatic *pObject = GetObjectUnderCursor();
+    if (pObject == TRACE_STOP_NONE)
         return;
-    }
+
     int mx = Float2Int(g_MatrixMap->m_TraceStopPos.x / GLOBAL_SCALE_MOVE);
     int my = Float2Int(g_MatrixMap->m_TraceStopPos.y / GLOBAL_SCALE_MOVE);
     D3DXVECTOR3 tpos = g_MatrixMap->m_TraceStopPos;
@@ -980,6 +974,10 @@ void CMatrixSideUnit::Select(ESelType type, CMatrixMapStatic *pObject) {
     if (m_CurrSel == BUILDING_SELECTED || m_CurrSel == BASE_SELECTED) {
         g_IFaceList->DeletePersonal();
         g_IFaceList->DeleteDynamicTurrets();
+        if (m_CurrentAction == BUILDING_TURRET) {
+            m_CannonForBuild.Delete();
+            m_CurrentAction = NOTHING_SPECIAL;
+        }
         // RESETFLAG(g_IFaceList->m_IfListFlags, TURRET_BUILD_MODE | FLYER_BUILD_MODE);
         g_IFaceList->ResetOrderingMode();
 
@@ -1317,6 +1315,7 @@ void MATRIX_CALL CMatrixSideUnit::PlayerAction(void *object) {
 
 void SCannonForBuild::Delete(void) {
     DTRACE();
+    m_CanBuildFlag = 0;
     if (m_Cannon) {
         HDelete(CMatrixCannon, m_Cannon, g_MatrixHeap);
         m_Cannon = NULL;
