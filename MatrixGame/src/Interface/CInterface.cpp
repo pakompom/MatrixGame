@@ -1523,21 +1523,21 @@ void CInterface::Init(void) {
                     }
                 }
                 else if (pElement->m_strName == IF_LIVES_LABEL) {
-                    if (gsel || player_side->IsArcadeMode()) {
-                        if ((rsel || robot_sel) && cur_r) {
-                            if (lives != cur_r->GetHitPoint()) {
-                                lives = cur_r->GetHitPoint();
-                                max_lives = cur_r->GetMaxHitPoint();
-                                new_lives = true;
-                            }
-                        }
-                    }
-                    else if (player_side->m_CurrSel == BUILDING_SELECTED || player_side->m_CurrSel == BASE_SELECTED) {
-                        if (lives != player_side->m_ActiveObject->AsBuilding()->GetHitPoint()) {
-                            lives = player_side->m_ActiveObject->AsBuilding()->GetHitPoint();
-                            max_lives = player_side->m_ActiveObject->AsBuilding()->GetMaxHitPoint();
+                    const auto updateLives = [&](auto *unit) {
+                        const float current = unit->GetHitPoint();
+                        const float maximum = unit->GetMaxHitPoint();
+                        if (current != lives || maximum != max_lives) {
+                            lives = current;
+                            max_lives = maximum;
                             new_lives = true;
                         }
+                    };
+                    if (gsel || player_side->IsArcadeMode()) {
+                        if ((rsel || robot_sel) && cur_r)
+                            updateLives(cur_r);
+                    }
+                    else if (player_side->m_CurrSel == BUILDING_SELECTED || player_side->m_CurrSel == BASE_SELECTED) {
+                        updateLives(player_side->m_ActiveObject->AsBuilding());
                     }
                 }
                 else if (pElement->m_strName == IF_TURRETS_MAX) {
