@@ -655,8 +655,6 @@ void CGame::Deinit(void) {
         g_Render = NULL;
     }
 
-    CMatrixHint::ClearAll();
-
     if (g_MatrixMap) {
         ASSERT(g_MatrixHeap);
 
@@ -692,6 +690,8 @@ void CGame::Deinit(void) {
         HDelete(CIFaceMenu, g_PopupMenu, g_MatrixHeap);
         g_PopupMenu = NULL;
     }
+
+    CMatrixHint::ClearAll();
 
     if (g_PopupHead) {
         for (int i = 0; i < MENU_HEAD_ITEMS; i++) {

@@ -826,5 +826,12 @@ void CMatrixHint::DrawAll(void) {
 }
 
 void CMatrixHint::ClearAll(void) {
+    // The map and interface have released their own hints. A hovered
+    // element can still have a visible tooltip when the battle is closed.
+    // Destroy it without playing a dismissal sound during shutdown.
+    while (!m_hints.empty()) {
+        auto* hint = m_hints.front();
+        HDelete(CMatrixHint, hint, g_MatrixHeap);
+    }
     m_Bitmaps.clear();
 }
