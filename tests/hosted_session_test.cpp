@@ -32,7 +32,8 @@ struct Output {
 
 int renderErrors;
 struct Device {
-    Device() {
+    Device() { setup(); }
+    static void setup() {
         sg_desc desc{};
         desc.image_pool_size = 4096;
         desc.view_pool_size = 8192;
@@ -114,6 +115,8 @@ int MATRIX_ENTRY copyScreen(void* pixels, int, int height, int pitch) {
 void battle(MatrixLaunch launch, const std::string& map, int frames, int expectedResult = 0) {
     std::cerr << "Loading " << map << '\n';
     observed = {};
+    auto target = *launch.target;
+    launch.target = &target;
     auto name = Base::robotText(Matrix::Text::fromUtf8(map));
     launch.map = name.c_str();
     MatrixError error{};
@@ -150,6 +153,13 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
     CHECK(press(Key::F9) == MatrixRunning && observed.screenshots == 1);
     CHECK(press(Key::Enter) == MatrixRunning);
     CHECK(step(16, {{MatrixPan, 0, 0, 0, 10, 5}, {MatrixWheel, 0, 512, 384, 0, 1}}) == MatrixRunning);
+    if (expectedResult) {
+        CHECK(step(10, {{MatrixButtonDown, Key::MouseLeft, 420, 325, 0, 0},
+                        {MatrixMotion, 0, 520, 425, 0, 0},
+                        {MatrixButtonUp, Key::MouseLeft, 520, 425, 0, 0}}) == MatrixRunning);
+        CHECK(step(10, {{MatrixButtonDown, Key::MouseMiddle, 420, 325, 0, 0},
+                        {MatrixFocus, 0, 0, 0, 0, 0}, {MatrixFocus, 1, 0, 0, 0, 0}}) == MatrixRunning);
+    }
     int status = MatrixRunning;
     for (int i = 0; i < frames && status == MatrixRunning; ++i) {
         status = step(20, {});
@@ -162,6 +172,13 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
             draw();
         };
         CHECK(status == MatrixRunning);
+        if (expectedResult == 1) {
+            // Simulate mobile graphics context loss between two live frames.
+            sg_shutdown();
+            Device::setup();
+            ++target.generation;
+            draw();
+        }
         if (expectedResult == 4) {
             key(Key::Escape);
             key(Key::R);
@@ -207,6 +224,7 @@ int main(int argc, char** argv) {
         SMGDRangersInterface callbacks{nullptr, createSound, destroySound, playSound, playing,
             setValue, setValue, getValue, getValue, text, freeText, progress, tick, begin, musicVolume, setMusicVolume};
         MatrixRenderTarget target{};
+        target.generation = 1;
         target.pass.swapchain.width = target.width = settings.m_ResolutionX;
         target.pass.swapchain.height = target.height = settings.m_ResolutionY;
         target.pass.swapchain.color_format = target.color = SG_PIXELFORMAT_RGBA8;

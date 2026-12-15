@@ -6,6 +6,8 @@
 #include "MatrixGame.h"
 #include "MatrixFormGame.hpp"
 #include "MatrixMap.hpp"
+#include "MatrixMultiSelection.hpp"
+#include "Interface/CInterface.h"
 #include "MatrixLogic.hpp"
 #include "FormEvents.hpp"
 #include "CFile.hpp"
@@ -109,6 +111,7 @@ struct MatrixSession {
     Matrix::Runtime::FormEvents events;
     fps_counter<240> fps;
     bool started = false, edgeScroll = false, failed = false;
+    bool pointerMoved = true, drawn = false;
 
     explicit MatrixSession(const MatrixLaunch& request)
         : callbacks(*request.callbacks), warp(request.warp), screenshot(request.screenshot),
@@ -155,11 +158,21 @@ struct MatrixSession {
         }
         if (e.kind == MatrixFocus) {
             if (e.code) SETFLAG(g_Flags, GFLAG_APPACTIVE);
-            else RESETFLAG(g_Flags, GFLAG_APPACTIVE);
+            else {
+                RESETFLAG(g_Flags, GFLAG_APPACTIVE);
+                g_MatrixMap->MouseCam(false);
+                RESETFLAG(g_IFaceList->m_IfListFlags, MINIMAP_BUTTON_DOWN | MINIMAP_ENABLE_DRAG);
+                if (CMultiSelection::m_GameSelection) {
+                    CMultiSelection::m_GameSelection->End(false);
+                    CMultiSelection::m_GameSelection = nullptr;
+                }
+                pointerMoved = true;
+            }
             send(FocusEvent{e.code != 0});
             return;
         }
         if (!FLAG(g_Flags, GFLAG_APPACTIVE)) return;
+        const bool atCursor = e.x == g_MatrixMap->m_Cursor.GetPosX() && e.y == g_MatrixMap->m_Cursor.GetPosY();
         switch (e.kind) {
         case MatrixKeyDown:
         case MatrixKeyUp:
@@ -167,13 +180,22 @@ struct MatrixSession {
                 send(KeyEvent{Key(e.code), e.kind == MatrixKeyDown, false});
             break;
         case MatrixMotion:
+            pointerMoved |= !atCursor;
             send(MotionEvent{x, y, 0, 0});
             break;
         case MatrixButtonDown:
         case MatrixButtonUp:
         case MatrixButtonDouble:
-            if (e.code > 0 && e.code <= 6)
-                send(ButtonEvent{Key(e.code), e.kind != MatrixButtonUp, e.kind == MatrixButtonDouble ? 2u : 1u, x, y});
+            if (e.code <= 0 || e.code > 6) break;
+            // A tap can move, press and release between two rendered frames.
+            // Recompute only the changed hit tests before routing the click.
+            if (!atCursor) send(MotionEvent{x, y, 0, 0});
+            if (pointerMoved || !atCursor) {
+                g_IFaceList->UpdatePointerFocus();
+                if (drawn && g_IFaceList->m_InFocus == UNKNOWN) g_MatrixMap->UpdatePointerTrace();
+                pointerMoved = false;
+            }
+            send(ButtonEvent{Key(e.code), e.kind != MatrixButtonUp, e.kind == MatrixButtonDouble ? 2u : 1u, x, y});
             break;
         case MatrixWheel:
             send(WheelEvent{0, std::clamp(e.dy, -16.f, 16.f), x, y});
@@ -215,6 +237,8 @@ struct MatrixSession {
             throw;
         }
         Matrix::Render::endFrame();
+        pointerMoved = false;
+        drawn = true;
         fps++;
         g_DrawFPS = int(fps.count());
     }

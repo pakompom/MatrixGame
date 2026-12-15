@@ -585,6 +585,7 @@ public:
 
     void WaterClear(void);
     void WaterInit(void);
+    void UpdatePointerTrace();
 
     /**
      * @brief Processes cursor hovering over selectable things, sorts and goes through all objects binding their resources to GPU.

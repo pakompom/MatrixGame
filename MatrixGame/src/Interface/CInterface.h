@@ -349,6 +349,7 @@ public:
     void MoveStackIcons();
 
     void ShowInterface();
+    void UpdatePointerFocus();
     void BeforeRender();
     void Render();
     bool OnMouseMove(CPoint);

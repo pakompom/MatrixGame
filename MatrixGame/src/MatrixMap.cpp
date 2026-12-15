@@ -1043,6 +1043,13 @@ void CMatrixMap::WaterInit() {
     m_Water->Init();
 }
 
+void CMatrixMap::UpdatePointerTrace() {
+    m_Camera.CalcPickVector(m_Cursor.GetPos(), m_MouseDir);
+    const auto& origin = m_Camera.GetFrustumCenter();
+    m_TraceStopObj = Trace(&m_TraceStopPos, origin, origin + m_MouseDir * 10000.0f,
+                           TRACE_ALL, GetPlayerSide()->GetArcadedObject());
+}
+
 void CMatrixMap::BeforeDraw(void) {
     DTRACE();
 
@@ -1050,9 +1057,7 @@ void CMatrixMap::BeforeDraw(void) {
 
     m_Camera.BeforeDraw();
 
-    CPoint p(m_Cursor.GetPos());
-    // ScreenToClient(g_Wnd,&p);
-    m_Camera.CalcPickVector(p, m_MouseDir);
+    UpdatePointerTrace();
 
     //{
     //    static bool start = false;
@@ -1105,9 +1110,6 @@ void CMatrixMap::BeforeDraw(void) {
     //}
 
     // TAKT_BEGIN();
-    m_TraceStopObj =
-            Trace(&m_TraceStopPos, m_Camera.GetFrustumCenter(), m_Camera.GetFrustumCenter() + (m_MouseDir * 10000.0f),
-                  TRACE_ALL, g_MatrixMap->GetPlayerSide()->GetArcadedObject());
     if (IS_TRACE_STOP_OBJECT(m_TraceStopObj)) {
         if (m_TraceStopObj->GetObjectType() == OBJECT_TYPE_BUILDING) {
             ((CMatrixBuilding *)m_TraceStopObj)->ShowHitpoint();

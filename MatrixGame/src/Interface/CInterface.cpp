@@ -3507,11 +3507,14 @@ void CIFaceList::OnMouseLBUp() {
         g_PopupMenu->m_MenuGraphics->OnMouseLBUp();
     }
 }
+
+void CIFaceList::UpdatePointerFocus() {
+    m_InFocus = UNKNOWN;
+    if (OnMouseMove(g_MatrixMap->m_Cursor.GetPos())) m_InFocus = INTERFACE;
+}
+
 void CIFaceList::LogicTakt(int ms) {
-    g_IFaceList->m_InFocus = UNKNOWN;
-    if (g_IFaceList->OnMouseMove(g_MatrixMap->m_Cursor.GetPos())) {
-        g_IFaceList->m_InFocus = INTERFACE;
-    }
+    UpdatePointerFocus();
 
     CInterface *i = m_First;
     while (i) {
