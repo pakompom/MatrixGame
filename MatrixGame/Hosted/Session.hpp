@@ -12,7 +12,7 @@ struct MatrixRenderTarget;
 // One session owns the engine globals, including during startup and teardown.
 // The synchronous start call borrows strings and copies the callback table.
 // Native paths are UTF-8. Game strings and text callbacks are UTF-16.
-constexpr std::uint32_t MatrixSessionVersion = 2;
+constexpr std::uint32_t MatrixSessionVersion = 3;
 struct MatrixLaunch {
     std::uint32_t version, size, settingsSize, seed;
     const char* dataRoot;

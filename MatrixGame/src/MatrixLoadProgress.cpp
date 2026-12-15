@@ -6,6 +6,7 @@
 #include "MatrixLoadProgress.hpp"
 #include "BattleHost.hpp"
 #include "Math3D.hpp"
+#include <stdexcept>
 
 static SLoadProcessProps lp_props[] = {
         {L"Preloading robots", 70},
@@ -44,8 +45,14 @@ void CLoadProgress::SetCurLPPos(int i) {
 
     int ac = Float2Int(k * LPACCURACY);
     if (ac > m_lastacc) {
-        if (g_RangersInterface)
+        if (g_RangersInterface) {
+#ifdef MATRIX_HOSTED
+            if (!g_RangersInterface->m_ProgressBar(float(ac) / LPACCURACY))
+                throw std::runtime_error("Planetary battle loading cancelled");
+#else
             g_RangersInterface->m_ProgressBar(float(ac) / LPACCURACY);
+#endif
+        }
 
 #if defined(_DEBUG) && !defined(MATRIX_HOSTED)
         OutputDebugStringW(utils::format(L"\n%d", ac).c_str());

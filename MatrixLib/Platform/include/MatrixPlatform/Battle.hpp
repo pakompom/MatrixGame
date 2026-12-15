@@ -70,7 +70,8 @@ struct MatrixBattleServices {
                                    int wordwrap, int smex, int smy, Base::CRect *clipr, SMGDRangersInterfaceText *it);
     void(MATRIX_CALL *m_RangersTextClear)(SMGDRangersInterfaceText *it);
 
-    void(MATRIX_CALL *m_ProgressBar)(float val);
+    // Return zero to stop loading after a close request or host failure.
+    int(MATRIX_CALL *m_ProgressBar)(float val);
     float(MATRIX_CALL *m_MusicVolumeGet)(void);
     void(MATRIX_CALL *m_MusicVolumeSet)(float val);
 };
