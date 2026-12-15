@@ -55,7 +55,10 @@ struct Package::Impl {
     std::vector<Entry> entries;
     std::unordered_map<std::string, std::size_t> index;
     std::set<std::uint32_t> folders;
-    explicit Impl(const IO::fs::path& filename) : file(filename, IO::OpenMode::Read), fileSize(file.size()) {
+    // The host keeps its own read/write package handle open during battles.
+    // Windows requires compatible sharing even when we only request read access.
+    explicit Impl(const IO::fs::path& filename)
+        : file(filename, IO::OpenMode::Read, IO::ShareRead | IO::ShareWrite), fileSize(file.size()) {
         extent(0, 4, fileSize);
         folder(read32(file, 0), "", 0);
     }

@@ -52,6 +52,7 @@ int main() {
     write(bytes);
     std::unique_ptr<Assets::Package::Stream> survivor;
     {
+        IO::File host(path, IO::OpenMode::ReadWrite, IO::ShareRead | IO::ShareWrite);
         Assets::Package package(path);
         CHECK(package.entries().size() == 1);
         CHECK(package.contains(".\\DATA.BIN"));
