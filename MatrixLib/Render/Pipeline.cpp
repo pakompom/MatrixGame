@@ -255,6 +255,14 @@ sg_sampler makeSampler(const Sampler& s) {
     return sampler;
 }
 
+// Metal aligns each uniform block separately, by up to 256 bytes. Reserve
+// the cost of the selected shader. Most draws use the smaller material.
+constexpr size_t uniformBytes(Program program) {
+    auto aligned = [](size_t bytes) { return (bytes + 255) & ~size_t(255); };
+    return aligned(sizeof(model_t)) +
+           aligned(program == Program::Combiner ? sizeof(material_t) : sizeof(compact_t));
+}
+
 struct Renderer {
     std::array<sg_shader, size_t(Program::Count)> shaders{};
     std::map<Key, sg_pipeline> pipelines;
@@ -265,17 +273,13 @@ struct Renderer {
     std::vector<Command> commands;
     sg_pass_action action{};
     bool needsClear{};
-    // Metal allocates uniform blocks from a frame arena with up to 256
-    // bytes of alignment. Large map initialization can draw more than one
-    // whole frame of minimap and shadow geometry before the first present.
-    static constexpr size_t drawBytes = ((sizeof(model_t) + 255) & ~size_t(255))
-                                      + ((sizeof(material_t) + 255) & ~size_t(255));
-    size_t maxDraws{};
-    size_t submitted{};
+    // Map initialization can draw many frames' worth of offscreen shadow
+    // and minimap layers before the first present.
+    size_t budget{}, pending{}, submitted{};
 
-    void reserve(size_t draws) {
-        if (submitted + draws > maxDraws) sg_commit();
-        submitted += draws;
+    void reserve(size_t bytes) {
+        if (submitted + bytes > budget) sg_commit();
+        submitted += bytes;
     }
 
     static void committed(void* data) {
@@ -285,8 +289,8 @@ struct Renderer {
     }
     Renderer() {
         // Leave headroom for the host's final compositing pass.
-        size_t capacity = size_t(sg_query_desc().uniform_buffer_size) / drawBytes;
-        maxDraws = std::max<size_t>(1, capacity - capacity / 8);
+        const auto capacity = size_t(sg_query_desc().uniform_buffer_size);
+        budget = std::max(uniformBytes(Program::Combiner), capacity - capacity / 8);
         white.pixels = {1, 1, 1, D3DFMT_A8R8G8B8, SG_PIXELFORMAT_NONE, {255,255,255,255}};
         white.ensureResident();
         auto backend = sg_query_backend();
@@ -597,13 +601,14 @@ void resetBackend() noexcept {
 void enqueue(const DrawState& state, const Batch& draw) {
     if (!state.viewport.Width || !state.viewport.Height) return;
     auto& r = renderer();
-    if (r.commands.size() >= r.maxDraws) flush();
+    if (r.pending + uniformBytes(Program::Combiner) > r.budget) flush();
     auto& cmd = r.commands.emplace_back();
     try {
         cmd.viewport = state.viewport;
         modelUniforms(cmd.model, state);
         materialUniforms(cmd, state, r);
         bindGeometry(cmd, state, draw, r);
+        r.pending += uniformBytes(cmd.program);
     } catch (...) {
         // A failed draw must not reach a later end-of-scene flush.
         r.commands.pop_back();
@@ -635,7 +640,7 @@ void flush() {
     if (!hardware() || !backend || (!backend->needsClear && backend->commands.empty())) return;
     auto& r = *backend;
     auto pass = makePass(r);
-    r.reserve(r.commands.size());
+    r.reserve(r.pending);
     auto vertices = r.vertices.upload(false);
     auto indices = r.indices.upload(true);
     r.vertices.bytes.clear();
@@ -671,6 +676,7 @@ void flush() {
     }
     sg_end_pass();
     r.commands.clear();
+    r.pending = 0;
     r.action = {};
     r.needsClear = false;
     ++passId;
@@ -718,7 +724,7 @@ void uploadTarget(Image& image) {
     pass.label = "Matrix restore texture";
     pass.attachments.colors[0] = image.gpu->attachment;
     pass.action.colors[0].load_action = SG_LOADACTION_DONTCARE;
-    r.reserve(1);
+    r.reserve(uniformBytes(Program::Modulate));
     sg_begin_pass(pass);
     sg_apply_pipeline(pipeline);
     sg_apply_bindings(cmd.bindings);
