@@ -2,7 +2,7 @@
 // Licensed under GPLv2 or any later version; see LICENSE.
 // Run sokol-shdc -i Battle.glsl -o Battle.glsl.h --no-log-cmdline -l glsl410:glsl300es:hlsl5:metal_macos:metal_ios:metal_sim
 
-@vs battle_vs
+@block vertex_common
 layout(binding=0) uniform model {
     mat4 worldView;
     mat4 projection;
@@ -23,11 +23,6 @@ in vec2 uv1;
 
 out vec4 diffuse;
 out vec2 tex0;
-out vec2 tex1;
-out vec2 tex2;
-out vec2 tex3;
-out vec2 tex4;
-out vec2 tex5;
 out float eyeDepth;
 
 vec2 uv(int stage, vec3 n, vec3 refl) {
@@ -45,7 +40,7 @@ vec2 uv(int stage, vec3 n, vec3 refl) {
     return st;
 }
 
-void main() {
+void transformVertex(out vec3 n, out vec3 refl) {
     vec4 eye = worldView * vec4(position.xyz, 1);
     vec4 clip = projection * eye;
     if (attributes.x != 0.0) {
@@ -61,15 +56,36 @@ void main() {
     gl_Position = clip;
     gl_PointSize = 1.0;
 
-    vec3 n = attributes.z > 0.0 ? transpose(inverse(mat3(worldView))) * normal : vec3(0,0,1);
+    n = attributes.z > 0.0 ? transpose(inverse(mat3(worldView))) * normal : vec3(0,0,1);
     if (attributes.z > 1.0) n = normalize(n);
-    vec3 refl = reflect(normalize(eye.xyz), n);
+    refl = reflect(normalize(eye.xyz), n);
     diffuse = attributes.y != 0.0 ? color.bgra : vec4(1);
     if (lightDir.w != 0.0) {
         vec3 lighting = ambient.rgb + lightColor.rgb * max(0.0, dot(n, -lightDir.xyz));
         diffuse = clamp(vec4(lighting * diffuse.rgb, lightColor.a * diffuse.a), 0.0, 1.0);
     }
     tex0 = uv(0, n, refl);
+}
+@end
+
+@vs simple_vs
+@include_block vertex_common
+void main() {
+    vec3 n, refl;
+    transformVertex(n, refl);
+}
+@end
+
+@vs battle_vs
+@include_block vertex_common
+out vec2 tex1;
+out vec2 tex2;
+out vec2 tex3;
+out vec2 tex4;
+out vec2 tex5;
+void main() {
+    vec3 n, refl;
+    transformVertex(n, refl);
     tex1 = uv(1, n, refl);
     tex2 = uv(2, n, refl);
     tex3 = uv(3, n, refl);
@@ -101,12 +117,12 @@ layout(binding=5) uniform sampler sampler5;
 
 in vec4 diffuse;
 in vec2 tex0;
+in float eyeDepth;
 in vec2 tex1;
 in vec2 tex2;
 in vec2 tex3;
 in vec2 tex4;
 in vec2 tex5;
-in float eyeDepth;
 out vec4 fragColor;
 
 // Separate bindings avoid dynamically indexed samplers on GLES3 and WebGL2.
@@ -163,8 +179,8 @@ void main() {
 
 // Single-texture draws with optional color and tint modulation. Keep the
 // multiply-only path free of loops and indirect sampling on mobile GPUs.
-@fs simple_fs
-layout(binding=1) uniform modulation {
+@block compact_material
+layout(binding=1) uniform compact {
     vec4 tint;
     vec4 fog;
     vec4 params;
@@ -175,20 +191,60 @@ layout(binding=0) uniform sampler sampler0;
 
 in vec4 diffuse;
 in vec2 tex0;
-in vec2 tex1;
-in vec2 tex2;
-in vec2 tex3;
-in vec2 tex4;
-in vec2 tex5;
 in float eyeDepth;
 out vec4 fragColor;
 
-void main() {
-    vec4 tex = texture(sampler2D(texture0,sampler0), tex0, params.x);
-    vec4 current = tint * mix(vec4(1), tex, mask.xxxy) * mix(vec4(1), diffuse, mask.zzzw);
+void outputColor(vec4 current) {
     if (current.a < params.y) discard;
     float amount = clamp((eyeDepth-params.z)*params.w, 0.0, 1.0);
     fragColor = vec4(mix(current.rgb, fog.rgb, amount), current.a);
 }
 @end
-@program simple battle_vs simple_fs
+
+@fs simple_fs
+@include_block compact_material
+void main() {
+    vec4 tex = texture(sampler2D(texture0,sampler0), tex0, params.x);
+    outputColor(tint * mix(vec4(1), tex, mask.xxxy) * mix(vec4(1), diffuse, mask.zzzw));
+}
+@end
+@program simple simple_vs simple_fs
+
+// Layered surfaces use direct texture reads instead of the full combiner.
+// The mode is uniform for a draw, so implicit texture gradients stay valid.
+@fs surface_fs
+@include_block compact_material
+layout(binding=1) uniform texture2D texture1;
+layout(binding=1) uniform sampler sampler1;
+layout(binding=2) uniform texture2D texture2;
+layout(binding=2) uniform sampler sampler2;
+in vec2 tex1;
+in vec2 tex2;
+in vec2 tex3;
+in vec2 tex4;
+in vec2 tex5;
+
+vec3 water(vec3 base, vec4 reflection) {
+    return mix(min(2.0 * base * diffuse.rgb, vec3(1)), reflection.rgb, reflection.a);
+}
+
+void main() {
+    vec4 a = texture(sampler2D(texture0,sampler0), tex0, mask.x);
+    vec4 b = texture(sampler2D(texture1,sampler1), tex1, mask.y);
+    int mode = int(params.x);
+    if (mode == 1) {
+        outputColor(vec4(b.rgb, a.a));
+    } else if (mode == 2) {
+        outputColor(vec4(water(a.rgb, b), diffuse.a));
+    } else {
+        vec4 c = texture(sampler2D(texture2,sampler2), tex2, mask.z);
+        if (mode == 3) {
+            outputColor(vec4(water(b.rgb, c), a.a));
+        } else {
+            vec3 lit = c.rgb * diffuse.rgb * tint.rgb;
+            outputColor(vec4(min(lit + a.rgb * b.rgb, vec3(1)), c.a));
+        }
+    }
+}
+@end
+@program surface battle_vs surface_fs

@@ -1,6 +1,7 @@
 // MatrixGame - SR2 Planetary battles engine
 // Licensed under GPLv2 or any later version; see LICENSE.
 #include "Backend.hpp"
+#include "Material.hpp"
 #include <climits>
 #include "Battle.glsl.h"
 #include <bit>
@@ -16,8 +17,8 @@ struct Command {
     D3DVIEWPORT9 viewport{};
     model_t model{};
     material_t material{};
-    modulation_t modulation{};
-    bool simple{};
+    compact_t compact{};
+    Program program{};
     int first{}, count{};
     bool indexed{};
     // Textures can be replaced (or even deleted) in the middle of a pass.
@@ -96,7 +97,7 @@ struct Key {
     DWORD writes;
     DWORD zFunc;
     bool zWrite;
-    bool simple;
+    Program program;
     bool blending;
     DWORD src, dst;
     std::array<DWORD, D3DRS_CCW_STENCILPASS - D3DRS_STENCILENABLE + 1> stencil{};
@@ -256,7 +257,7 @@ sg_sampler makeSampler(const Sampler& s) {
 }
 
 struct Renderer {
-    sg_shader shader{}, simpleShader{};
+    std::array<sg_shader, size_t(Program::Count)> shaders{};
     std::map<Key, sg_pipeline> pipelines;
     std::map<Sampler, sg_sampler> samplers;
     std::map<std::pair<unsigned, unsigned>, Image> depths;
@@ -291,13 +292,12 @@ struct Renderer {
         white.ensureResident();
         auto backend = sg_query_backend();
         if (backend == SG_BACKEND_DUMMY) backend = SG_BACKEND_GLCORE;
-        shader = sg_make_shader(battle_shader_desc(backend));
-        simpleShader = sg_make_shader(simple_shader_desc(backend));
-        if (sg_query_shader_state(shader) != SG_RESOURCESTATE_VALID ||
-            sg_query_shader_state(simpleShader) != SG_RESOURCESTATE_VALID ||
-            !sg_add_commit_listener({committed, this})) {
-            if (shader.id) sg_destroy_shader(shader);
-            if (simpleShader.id) sg_destroy_shader(simpleShader);
+        shaders[size_t(Program::Combiner)] = sg_make_shader(battle_shader_desc(backend));
+        shaders[size_t(Program::Modulate)] = sg_make_shader(simple_shader_desc(backend));
+        shaders[size_t(Program::Surface)] = sg_make_shader(surface_shader_desc(backend));
+        const auto valid = [](sg_shader shader) { return sg_query_shader_state(shader) == SG_RESOURCESTATE_VALID; };
+        if (!std::all_of(shaders.begin(), shaders.end(), valid) || !sg_add_commit_listener({committed, this})) {
+            for (auto shader : shaders) if (shader.id) sg_destroy_shader(shader);
             throw std::runtime_error("Cannot initialize Matrix shader or frame listener");
         }
     }
@@ -306,13 +306,12 @@ struct Renderer {
         sg_remove_commit_listener({committed, this});
         for (auto& [key, pipeline] : pipelines) sg_destroy_pipeline(pipeline);
         for (auto& [key, sampler] : samplers) sg_destroy_sampler(sampler);
-        sg_destroy_shader(shader);
-        sg_destroy_shader(simpleShader);
+        for (auto shader : shaders) sg_destroy_shader(shader);
     }
 
     sg_pipeline pipeline(const Key& key) {
         auto& p = pipelines[key];
-        if (!p.id) p = makePipeline(key, key.simple ? simpleShader : shader);
+        if (!p.id) p = makePipeline(key, shaders[size_t(key.program)]);
         return p;
     }
     sg_sampler sampler(Sampler s) {
@@ -377,56 +376,6 @@ void modelUniforms(model_t& dst, const DrawState& state) {
     }
 }
 
-// Most terrain, user interface and particle passes consist of a product
-// of at most three terms. Fold only operations where no intermediate
-// clamp or temporary register can change the result.
-enum Term { Invalid = -1, Diffuse = 1, TextureSample = 2, Factor = 4 };
-
-int product(const Stage& stage, unsigned index, bool alpha, int previous) {
-    auto term = [&](DWORD arg) -> int {
-        switch (arg) {
-            case D3DTA_CURRENT: return previous;
-            case D3DTA_DIFFUSE: return Diffuse;
-            case D3DTA_TEXTURE: return index == 0 ? TextureSample : Invalid;
-            case D3DTA_TFACTOR: return Factor;
-            default: return Invalid;
-        }
-    };
-    auto op = alpha ? D3DTSS_ALPHAOP : D3DTSS_COLOROP;
-    switch (stage[op]) {
-        case D3DTOP_DISABLE: return previous;
-        case D3DTOP_SELECTARG1: return term(stage[op + 1]);
-        case D3DTOP_SELECTARG2: return term(stage[op + 2]);
-        case D3DTOP_MODULATE: {
-            int a = term(stage[op + 1]), b = term(stage[op + 2]);
-            return (a & b) ? Invalid : (a | b);
-        }
-        default: return Invalid;
-    }
-}
-
-bool modulation(Command& cmd, const DrawState& state, unsigned count) {
-    if (count > 2) return false;
-    int rgb = Diffuse, alpha = Diffuse;
-    for (unsigned i = 0; i < count; ++i) {
-        const auto& s = state.stages[i];
-        if (s[D3DTSS_RESULTARG] != D3DTA_CURRENT) return false;
-        rgb = product(s, i, false, rgb);
-        alpha = product(s, i, true, alpha);
-        if (rgb == Invalid || alpha == Invalid) return false;
-    }
-    const auto& src = cmd.material;
-    auto& dst = cmd.modulation;
-    set(dst.mask, !!(rgb & TextureSample), !!(alpha & TextureSample), !!(rgb & Diffuse), !!(alpha & Diffuse));
-    for (int i = 0; i < 4; ++i) {
-        dst.tint[i] = ((i < 3 ? rgb : alpha) & Factor) ? src.factor[i] : 1.0f;
-        dst.fog[i] = src.fogColor[i];
-        dst.params[i] = src.controls[i];
-    }
-    dst.params[0] = src.alphaOps[0][3];
-    return true;
-}
-
 void materialUniforms(Command& cmd, const DrawState& state, Renderer& renderer) {
     auto& r = state.render;
     auto& dst = cmd.material;
@@ -450,12 +399,28 @@ void materialUniforms(Command& cmd, const DrawState& state, Renderer& renderer) 
             std::bit_cast<float>(state.samplers[count][D3DSAMP_MIPMAPLODBIAS]));
     }
     dst.controls[0] = float(count);
-    cmd.simple = modulation(cmd, state, count);
-    auto slots = cmd.simple ? 1u : MaxTextures;
+    const auto plan = classify(state.stages, count);
+    cmd.program = plan.program;
+    if (cmd.program != Program::Combiner) {
+        auto& compact = cmd.compact;
+        for (int i = 0; i < 4; ++i) {
+            compact.tint[i] = ((i < 3 ? plan.rgb : plan.alpha) & Factor) ? dst.factor[i] : 1.0f;
+            compact.fog[i] = dst.fogColor[i];
+            compact.params[i] = dst.controls[i];
+        }
+        if (cmd.program == Program::Modulate) {
+            compact.params[0] = dst.alphaOps[0][3];
+            set(compact.mask, !!(plan.rgb & TextureSample), !!(plan.alpha & TextureSample),
+                !!(plan.rgb & Diffuse), !!(plan.alpha & Diffuse));
+        } else {
+            compact.params[0] = float(plan.surface);
+            set(compact.mask, dst.alphaOps[0][3], dst.alphaOps[1][3], dst.alphaOps[2][3], 0);
+        }
+    }
+    const auto slots = plan.slots();
     for (unsigned i = 0; i < slots; ++i) {
         const auto& image = state.textures[i];
-        const bool active = !cmd.simple || cmd.modulation.mask[0] || cmd.modulation.mask[1];
-        if (active && i < count && image && image != frame().color && !image->host) {
+        if (plan.samples(i, count) && image && image != frame().color && !image->host) {
             image->ensureResident();
             cmd.textures[i] = image->gpu;
             cmd.bindings.views[i] = image->gpu->texture;
@@ -582,7 +547,7 @@ void bindGeometry(Command& cmd, const DrawState& state, const Batch& draw, Rende
     }
     cmd.indexed = format != SG_INDEXTYPE_NONE;
     auto key = keyFor(state, draw.stride, primitive, format);
-    key.simple = cmd.simple;
+    key.program = cmd.program;
     cmd.pipeline = renderer.pipeline(key);
 }
 
@@ -683,9 +648,9 @@ void flush() {
             sg_apply_bindings(cmd.bindings);
         if (!previous || std::memcmp(&previous->model, &cmd.model, sizeof(cmd.model)))
             sg_apply_uniforms(UB_model, {&cmd.model, sizeof(cmd.model)});
-        if (cmd.simple) {
-            if (!previous || std::memcmp(&previous->modulation, &cmd.modulation, sizeof(cmd.modulation)))
-                sg_apply_uniforms(UB_modulation, {&cmd.modulation, sizeof(cmd.modulation)});
+        if (cmd.program != Program::Combiner) {
+            if (!previous || std::memcmp(&previous->compact, &cmd.compact, sizeof(cmd.compact)))
+                sg_apply_uniforms(UB_compact, {&cmd.compact, sizeof(cmd.compact)});
         } else if (!previous || std::memcmp(&previous->material, &cmd.material, sizeof(cmd.material))) {
             sg_apply_uniforms(UB_material, {&cmd.material, sizeof(cmd.material)});
         }
@@ -714,6 +679,7 @@ void uploadTarget(Image& image) {
     auto& op = state.stages[0];
     op[D3DTSS_COLOROP] = op[D3DTSS_ALPHAOP] = D3DTOP_SELECTARG1;
     op[D3DTSS_COLORARG1] = op[D3DTSS_ALPHAARG1] = D3DTA_TEXTURE;
+    op[D3DTSS_RESULTARG] = D3DTA_CURRENT;
     state.stages[1][D3DTSS_COLOROP] = D3DTOP_DISABLE;
     struct Vertex { float x,y,z,w,u,v; };
     float x = float(p.width) - .5f, y = float(p.height) - .5f;
@@ -724,7 +690,7 @@ void uploadTarget(Image& image) {
     materialUniforms(cmd, state, r);
     Key key{};
     key.fvf = state.fvf;
-    key.simple = true;
+    key.program = cmd.program;
     key.stride = sizeof(Vertex);
     key.color = SG_PIXELFORMAT_RGBA8;
     key.depth = SG_PIXELFORMAT_NONE;
@@ -745,7 +711,7 @@ void uploadTarget(Image& image) {
     sg_apply_pipeline(pipeline);
     sg_apply_bindings(cmd.bindings);
     sg_apply_uniforms(UB_model, {&cmd.model, sizeof(cmd.model)});
-    sg_apply_uniforms(UB_modulation, {&cmd.modulation, sizeof(cmd.modulation)});
+    sg_apply_uniforms(UB_compact, {&cmd.compact, sizeof(cmd.compact)});
     sg_draw(0, 4, 1);
     sg_end_pass();
 }

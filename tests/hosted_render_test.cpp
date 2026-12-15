@@ -1,6 +1,6 @@
 // MatrixGame - SR2 Planetary battles engine
 // Licensed under GPLv2 or any later version; see LICENSE.
-#include "Backend.hpp"
+#include "Material.hpp"
 #include "Test.hpp"
 #include <cstring>
 #include <iostream>
@@ -55,6 +55,48 @@ void blockCompression() {
     auto bc3 = decode(dds, 1);
     bc3.decompress();
     CHECK(bc3.bytes[3] == 70 && bc3.bytes[7] == 80);
+}
+
+void materials() {
+    std::array<Stage, MaxStages> stages{};
+    auto layer = [&](unsigned i, DWORD op, DWORD a, DWORD b, DWORD alpha) {
+        auto& s = stages[i];
+        s[D3DTSS_COLOROP] = op;
+        s[D3DTSS_COLORARG1] = a;
+        s[D3DTSS_COLORARG2] = b;
+        s[D3DTSS_ALPHAOP] = D3DTOP_SELECTARG1;
+        s[D3DTSS_ALPHAARG1] = alpha;
+        s[D3DTSS_RESULTARG] = D3DTA_CURRENT;
+    };
+
+    layer(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE, D3DTA_TEXTURE);
+    layer(1, D3DTOP_MODULATE, D3DTA_TFACTOR, D3DTA_CURRENT, D3DTA_CURRENT);
+    auto plan = classify(stages, 2);
+    CHECK(plan.program == Program::Modulate && plan.rgb == (Factor | Diffuse | TextureSample));
+    CHECK(plan.alpha == TextureSample && plan.slots() == 1);
+    // Duplicate factors and complements must go through the full combiner.
+    stages[1][D3DTSS_COLORARG1] = D3DTA_DIFFUSE;
+    CHECK(classify(stages, 2).program == Program::Combiner);
+    stages[1][D3DTSS_COLORARG1] = D3DTA_TFACTOR | D3DTA_COMPLEMENT;
+    CHECK(classify(stages, 2).program == Program::Combiner);
+
+    layer(0, D3DTOP_SELECTARG1, D3DTA_CURRENT, D3DTA_CURRENT, D3DTA_TEXTURE);
+    layer(1, D3DTOP_MODULATE2X, D3DTA_TEXTURE, D3DTA_DIFFUSE, D3DTA_CURRENT);
+    layer(2, D3DTOP_BLENDTEXTUREALPHA, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTA_CURRENT);
+    plan = classify(stages, 3);
+    CHECK(plan.program == Program::Surface && plan.surface == SurfaceMode::Shore && plan.samples(2, 3));
+    std::swap(stages[2][D3DTSS_COLORARG1], stages[2][D3DTSS_COLORARG2]);
+    CHECK(classify(stages, 3).program == Program::Combiner);
+
+    layer(0, D3DTOP_SELECTARG1, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTA_CURRENT);
+    layer(1, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTA_CURRENT);
+    stages[1][D3DTSS_RESULTARG] = D3DTA_TEMP;
+    layer(2, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE, D3DTA_TEXTURE);
+    layer(3, D3DTOP_ADD, D3DTA_TEMP, D3DTA_CURRENT, D3DTA_CURRENT);
+    plan = classify(stages, 4);
+    CHECK(plan.program == Program::Surface && plan.surface == SurfaceMode::Reflection && plan.rgb == 0);
+    stages[1][D3DTSS_RESULTARG] = D3DTA_CURRENT;
+    CHECK(classify(stages, 4).program == Program::Combiner);
 }
 
 unsigned errors;
@@ -155,6 +197,7 @@ int main() {
     try {
         pixels();
         blockCompression();
+        materials();
         render();
         return 0;
     } catch (const std::exception& e) {
