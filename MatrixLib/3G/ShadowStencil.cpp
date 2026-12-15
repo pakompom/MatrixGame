@@ -150,9 +150,8 @@ void CVOShadowStencil::Build(CVectorObject &obj, int frame, const D3DXVECTOR3 &v
 
     SVOFrameRuntime *frr = obj.m_Geometry.m_FramesRuntime + frame;
 
-    int sz = (frr->m_EdgeVertexIndexCount) * sizeof(int);
-    int *verts = (int *)_alloca(sz);
-    memset(verts, -1, sz);
+    static thread_local std::vector<int> verts;
+    verts.assign(frr->m_EdgeVertexIndexCount, -1);
     int verts_c = 0;
 
     // struct SSPoly

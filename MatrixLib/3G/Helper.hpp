@@ -6,13 +6,19 @@
 #ifndef HELPER_INCLUDE
 #define HELPER_INCLUDE
 
+#ifndef MATRIX_HOSTED
 #include <windows.h>
+#endif
 #include <cstdint>
 
 #include "CMain.hpp"
 
+#ifdef MATRIX_HOSTED
+#include "Draw.hpp"
+#else
 #include "d3d9.h"
 #include "d3dx9tex.h"
+#endif
 
 // Класс для отображения дебуг информации в 3D
 

@@ -7,6 +7,8 @@
 #include <algorithm>
 
 #include "VectorObject.hpp"
+#include <array>
+#include <vector>
 #include "ShadowStencil.hpp"
 #include "CStorage.hpp"
 
@@ -208,6 +210,7 @@ void CVectorObject::LoadSpecial(EObjectLoad olf, SKIN_GET sg, DWORD gsp) {
             std::wstring mn;
             for (int i = 0; i < m_Geometry.m_MatrixsCnt; ++i) {
                 mn = c0->GetAsWStr(i);
+                if (mn.size() >= std::size(m_Geometry.m_Matrixs[i].m_Name)) ERROR_E;
                 memcpy(m_Geometry.m_Matrixs[i].m_Name, mn.c_str(), (mn.length() + 1) * sizeof(wchar));
 
                 m_Geometry.m_Matrixs[i].m_Id = id[i];
@@ -249,6 +252,7 @@ void CVectorObject::LoadSpecial(EObjectLoad olf, SKIN_GET sg, DWORD gsp) {
             std::wstring mn;
             for (int i = 0; i < m_Geometry.m_AnimationsCnt; ++i) {
                 mn = c0->GetAsWStr(i);
+                if (mn.size() >= std::size(m_Geometry.m_Animations[i].m_Name)) ERROR_E;
                 memcpy(m_Geometry.m_Animations[i].m_Name, mn.c_str(), (mn.length() + 1) * sizeof(wchar));
 
                 m_Geometry.m_Animations[i].m_Id = id[i];
@@ -271,6 +275,7 @@ void CVectorObject::LoadSpecial(EObjectLoad olf, SKIN_GET sg, DWORD gsp) {
 
         // frames data
         sz = c0->GetArrayLength(0);
+        if (sz % sizeof(SVOKadr)) ERROR_E;
         m_Geometry.m_FramesCnt = sz / sizeof(SVOKadr);
         m_Geometry.m_Frames = (SVOKadr *)HAlloc(sz, g_CacheHeap);
         memcpy(m_Geometry.m_Frames, c0->GetFirst<BYTE>(0), sz);
@@ -315,6 +320,7 @@ void CVectorObject::LoadSpecial(EObjectLoad olf, SKIN_GET sg, DWORD gsp) {
                             fr->m_EdgeVertexIndexMin = ee->v01;
                     }
 
+                    if (k->m_EdgeCnt == 0) continue;
                     fr->m_EdgeVertexIndexCount =
                             1 + (fr->m_EdgeVertexIndexCount - fr->m_EdgeVertexIndexMin) / sizeof(SVOVertex);
                     fr->m_EdgeVertexIndexMin /= sizeof(SVOVertex);
@@ -334,6 +340,7 @@ void CVectorObject::LoadSpecial(EObjectLoad olf, SKIN_GET sg, DWORD gsp) {
         CDataBuf *c = stor.GetBuf(L"unions", L"data", ST_BYTE);
         if (c) {
             int sz = c->GetArrayLength(0);
+            if (sz % sizeof(SVOUnion)) ERROR_E;
 
             m_Geometry.m_UnionsCnt = sz / sizeof(SVOUnion);
             m_Geometry.m_Unions = (SVOUnion *)HAlloc(sz, g_CacheHeap);
@@ -511,7 +518,9 @@ bool CVectorObject::PickSimple(const D3DXMATRIX &ma, const D3DXMATRIX &ima, cons
     if (!D3DXBoxBoundProbe(&m_GeometrySimple->m_AsIs.m_Mins, &m_GeometrySimple->m_AsIs.m_Maxs, &_orig, &_dir))
         return false;
 
-    BYTE *vflags = (BYTE *)_alloca(m_GeometrySimple->m_AsIs.m_VertsCnt);
+    static thread_local std::vector<BYTE> scratch;
+    scratch.resize(m_GeometrySimple->m_AsIs.m_VertsCnt);
+    BYTE* vflags = scratch.data();
 
     // TAKT_BEGIN();
 
@@ -642,7 +651,9 @@ bool CVectorObject::PickFull(int noframe, const D3DXMATRIX &ma, const D3DXMATRIX
 
     int i;
 
-    BYTE *vflags = (BYTE *)_alloca(m_Geometry.m_Vertices.size / sizeof(SVOVertex));
+    static thread_local std::vector<BYTE> scratch;
+    scratch.resize(m_Geometry.m_Vertices.size / sizeof(SVOVertex));
+    BYTE* vflags = scratch.data();
     BYTE *cvflags;
 
     // TAKT_BEGIN();
@@ -1478,7 +1489,7 @@ void CVectorObject::BeforeDraw(void) {
     m_RemindCore.Use(FREE_VO_TIME_PERIOD);
 }
 
-void CVectorObject::Draw(int noframe, DWORD user_param, const SSkin *ds) {
+void CVectorObject::Draw(int noframe, uintptr_t user_param, const SSkin *ds) {
     DTRACE();
 
     if (noframe < 0)
@@ -1510,7 +1521,11 @@ void CVectorObject::Draw(int noframe, DWORD user_param, const SSkin *ds) {
 
     int pass = -1;
 
-    bool *nextpass = (bool *)_alloca(m_Geometry.m_SurfacesCnt);
+    std::array<BYTE, 32> next{};
+    std::vector<BYTE> extra;
+    if (m_Geometry.m_SurfacesCnt > int(next.size()))
+        extra.resize(m_Geometry.m_SurfacesCnt);
+    BYTE* nextpass = extra.empty() ? next.data() : extra.data();
 
     for (int i = 0; i < m_Geometry.m_SurfacesCnt; ++i)
         nextpass[i] = true;
@@ -1665,8 +1680,8 @@ void CVectorObjectAnim::InitLights(CTextureManaged *tex_light) {
                     m_Lights[l].intervals =
                             (SColorInterval *)HAlloc(sizeof(SColorInterval) * m_Lights[l].intervals_cnt, g_CacheHeap);
 
-                    int *times = (int *)_alloca((sizeof(int) + sizeof(DWORD)) * (pars - 1));
-                    DWORD *colors = (DWORD *)(times + (pars - 1));
+                    std::vector<int> times(pars - 1);
+                    std::vector<DWORD> colors(pars - 1);
 
                     for (int pa = 1; pa < pars; ++pa) {
                         times[pa - 1] = li_info.GetStrPar(pa, L",").GetStrPar(0, L":").GetInt();
@@ -2223,7 +2238,7 @@ void CVectorObjectGroup::ShadowStencilOn(bool zn) {
 
 struct SEVH_data_group {
     const D3DXMATRIX *m;
-    DWORD data;
+    uintptr_t data;
     ENUM_VERTS_HANDLER evh;
 };
 
@@ -2234,7 +2249,7 @@ static bool evhg_tp(const SVOVertex &v, uintptr_t data) {
     return d->evh(vv, d->data);
 };
 
-void CVectorObjectGroup::EnumFrameVerts_transform_position(ENUM_VERTS_HANDLER evh, DWORD data) const {
+void CVectorObjectGroup::EnumFrameVerts_transform_position(ENUM_VERTS_HANDLER evh, uintptr_t data) const {
     SEVH_data_group d;
     d.data = data;
     d.evh = evh;
@@ -2411,7 +2426,7 @@ void CVectorObjectGroup::DrawLights(bool now, const D3DXMATRIX *iview) {
     }
 }
 
-void CVectorObjectGroup::Draw(DWORD userparam) {
+void CVectorObjectGroup::Draw(uintptr_t userparam) {
     DTRACE();
 
     CVectorObjectGroupUnit *u = m_First;

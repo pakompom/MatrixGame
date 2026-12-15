@@ -6,7 +6,11 @@
 #ifndef CVERTEXBUFFER_H
 #define CVERTEXBUFFER_H
 
+#ifdef MATRIX_HOSTED
+#include "Draw.hpp"
+#else
 #include "d3dx9.h"
+#endif
 #include "CCoordSystem.hpp"
 #include "SVertex.hpp"
 

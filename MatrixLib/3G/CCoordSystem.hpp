@@ -6,7 +6,11 @@
 #ifndef CCOORDSYSTEM_H
 #define CCOORDSYSTEM_H
 
+#ifdef MATRIX_HOSTED
+#include "Draw.hpp"
+#else
 #include "d3dx9.h"
+#endif
 
 // координатная система.
 class CCoordSystem : public CMain {

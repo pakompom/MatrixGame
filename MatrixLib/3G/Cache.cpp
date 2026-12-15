@@ -13,7 +13,7 @@
 #include <utils.hpp>
 
 #include <fstream>
-#include <filesystem>
+
 
 void CacheReplaceFileExt(
     std::wstring &outname,
@@ -22,16 +22,17 @@ void CacheReplaceFileExt(
 {
     DTRACE();
 
-    std::filesystem::path path{mname};
-    path.replace_extension(ext);
-    outname = path;
-
-    // Append the part after the '?' (if it exists)
-    size_t lenfile = mname.find(L'?');
-    if (lenfile != std::wstring_view::npos)
-    {
-        outname += mname.substr(lenfile);
-    }
+    // These are virtual paths, with either slash convention and an optional
+    // '?Alpha' etc. suffix. The output may alias the input.
+    const auto flags = mname.find(L'?');
+    const auto path = mname.substr(0, flags);
+    const auto dot = path.rfind(L'.');
+    const auto start = path.find_last_of(L"/\\") + 1;
+    std::wstring result(path.substr(0, dot > start ? dot : path.size()));
+    if (!ext.empty() && ext.front() != L'.') result += L'.';
+    result += ext;
+    if (flags != mname.npos) result += mname.substr(flags);
+    outname = std::move(result);
 }
 
 void CacheReplaceFileNameAndExt(
@@ -41,21 +42,13 @@ void CacheReplaceFileNameAndExt(
 {
     DTRACE();
 
-    std::filesystem::path path{mname};
-    path.replace_filename(replname);
-    outname = path;
-
-    // Append the part after the '?' (if it exists)
-    size_t lenfile = mname.find(L'?');
-    if (lenfile != std::wstring_view::npos)
-    {
-        outname += mname.substr(lenfile);
-    }
+    const auto flags = mname.find(L'?');
+    const auto path = mname.substr(0, flags);
+    std::wstring result(path.substr(0, path.find_last_of(L"/\\") + 1));
+    result += replname;
+    if (flags != mname.npos) result += mname.substr(flags);
+    outname = std::move(result);
 }
-
-////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
 
 void CCacheData::Prepare()
 {

@@ -5,8 +5,12 @@
 
 #pragma once
 
+#ifdef MATRIX_HOSTED
+#include "Draw.hpp"
+#else
 #include "d3d9.h"
 #include "d3dx9tex.h"
+#endif
 
 #include "Cache.hpp"
 #include "D3DControl.hpp"
@@ -253,6 +257,11 @@ struct SVOKadrEdge {
     SVONormal n0, n1;  // normals
 };
 
+// These records are loaded from packed VO arrays. They never hold native pointers.
+static_assert(sizeof(SVOVertex) == 32 && sizeof(SVOUnion) == 24);
+static_assert(sizeof(SVOKadr) == 64 && sizeof(SVOKadrEdge) == 16);
+static_assert(sizeof(SVOFrameIndex) == 8);
+
 struct SVOGeometrySimple {
     struct SVOGS_asis {
         int m_TriCnt;
@@ -427,7 +436,7 @@ public:
                                                    CBaseTexture *tex_to_update = NULL);
 
     void BeforeDraw(void);
-    void Draw(int noframe, DWORD user_param, const SSkin *ds);
+    void Draw(int noframe, uintptr_t user_param, const SSkin *ds);
 
     void LoadSpecial(EObjectLoad flags, SKIN_GET sg, DWORD gsp);
     void PrepareSpecial(EObjectLoad flags, SKIN_GET sg, DWORD gsp) {
@@ -648,7 +657,7 @@ public:
                   float *outt) const;
 
     void BeforeDraw(void);
-    void Draw(DWORD user_param) { VO()->Draw(m_VOFrame, user_param, m_Skin); }
+    void Draw(uintptr_t user_param) { VO()->Draw(m_VOFrame, user_param, m_Skin); }
     void DrawLights(bool now, const D3DXMATRIX &objma, const D3DXMATRIX *iview);
 };
 
@@ -727,7 +736,7 @@ public:
 
     CVectorObjectGroupUnit *Pick(const D3DXVECTOR3 &orig, const D3DXVECTOR3 &dir, float *outt) const;
 
-    void EnumFrameVerts_transform_position(ENUM_VERTS_HANDLER evh, DWORD data) const;
+    void EnumFrameVerts_transform_position(ENUM_VERTS_HANDLER evh, uintptr_t data) const;
 
     void BoundGet(D3DXVECTOR3 &bmin, D3DXVECTOR3 &bmax);
     void BoundGetAllFrame(D3DXVECTOR3 &bmin, D3DXVECTOR3 &bmax);
@@ -739,7 +748,7 @@ public:
     void Load(const wchar *filename, CTextureManaged *lt, SKIN_GET sg, DWORD gsp);
 
     void BeforeDraw(bool proceed_shadows);
-    void Draw(DWORD user_param);
+    void Draw(uintptr_t user_param);
     void DrawLights(bool now = false, const D3DXMATRIX *iview = NULL);
     void ShadowStencilDraw(void);
 };

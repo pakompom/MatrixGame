@@ -21,11 +21,13 @@
 #include "DiagnosticFile.hpp"
 
 #include <fstream>
+#include <bit>
 #include <chrono>
 #include <thread>
 
 #include <stdio.h>
 
+#ifndef MATRIX_HOSTED
 #ifdef __GNUC__
     #include "dxerr9.h"
     #define DXGetErrorStringW DXGetErrorString9W
@@ -33,16 +35,19 @@
 #else
     #include "dxerr.h"
 #endif // __GNUC__
+#endif
 
 HINSTANCE g_HInst = 0;
 IDirect3D9 *g_D3D = NULL;
 IDirect3DDevice9 *g_D3DD = NULL;
 D3DCAPS9 g_D3DDCaps;
-ATOM g_WndA = 0;
 HWND g_Wnd = 0;
+#ifndef MATRIX_HOSTED
+ATOM g_WndA = 0;
 bool g_WndExtern = false;
 WNDPROC g_WndOldProg = nullptr;
 std::wstring g_WndClassName;
+#endif
 int g_ScreenX = 0, g_ScreenY = 0;
 D3DPRESENT_PARAMETERS g_D3Dpp;
 
@@ -69,6 +74,11 @@ STextureStageOp g_AlphaOp[8] = {
         {D3DTOP_DISABLE, D3DTA_CURRENT, D3DTA_CURRENT}, {D3DTOP_DISABLE, D3DTA_CURRENT, D3DTA_CURRENT}};
 #endif
 
+#ifdef MATRIX_HOSTED
+std::wstring CExceptionD3D::Info() const {
+    return L"Matrix rendering operation failed (" + std::to_wstring(m_Error) + L")";
+}
+#else
 static D3DGAMMARAMP g_StoreRamp0;
 static D3DGAMMARAMP g_StoreRamp1;
 
@@ -669,6 +679,8 @@ LRESULT CALLBACK L3G_WndProc(HWND hWnd, UINT message, WPARAM wParam, LPARAM lPar
 ////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
 ////////////////////////////////////////////////////////////////////////////////
+#endif
+
 void S3D_Default() {
     D3DXMATRIX mWorld;
     D3DXMatrixIdentity(&mWorld);
@@ -684,7 +696,7 @@ void S3D_Default() {
         ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP));
 
         ASSERT_DX(g_Sampler.SetState(i, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR));
-        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, *((LPDWORD)(&fBias))));
+        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(fBias)));
 
         ASSERT_DX(g_D3DD->SetTexture(i, NULL));
         ASSERT_DX(g_D3DD->SetTextureStageState(i, D3DTSS_TEXCOORDINDEX, 0));

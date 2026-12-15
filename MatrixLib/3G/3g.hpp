@@ -13,8 +13,12 @@
 #include "Form.hpp"
 #include "Helper.hpp"
 
+#ifdef MATRIX_HOSTED
+#include "Draw.hpp"
+#else
 #include "d3d9.h"
 #include "d3dx9tex.h"
+#endif
 
 #define GFLAG_APPACTIVE SETBIT(0)
 //#define GFLAG_FORMACCESS            SETBIT(1)

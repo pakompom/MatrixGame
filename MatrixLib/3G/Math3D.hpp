@@ -5,13 +5,18 @@
 
 #pragma once
 
+#ifdef MATRIX_HOSTED
+#include "Draw.hpp"
+#else
 #include "d3d9.h"
 #include "d3dx9tex.h"
+#endif
 
 #include "CHeap.hpp"
 #include "CMain.hpp"
 #include "CException.hpp"
 
+#include <bit>
 #include <random.hpp>
 
 using namespace Base; // TODO: remove
@@ -25,7 +30,9 @@ using namespace Base; // TODO: remove
 
 #define GRAD2RAD(a) ((a)*ToRad)
 
+#ifndef M_PI
 #define M_PI        3.14159265358979323846
+#endif
 #define M_PI_MUL(x) float((x)*M_PI)
 
 #define POW2(x) ((x) * (x))
@@ -51,12 +58,12 @@ using namespace Base; // TODO: remove
 
 inline unsigned char FP_NORM_TO_BYTE2(float p) {
     float fpTmp = p + 1.0f;
-    return ((*(unsigned *)&fpTmp) >> 15) & 0xFF;
+    return (std::bit_cast<uint32_t>(fpTmp) >> 15) & 0xFF;
 }
 
 inline unsigned char FP_NORM_TO_BYTE3(float p) {
     float ftmp = p + 12582912.0f;
-    return (BYTE)((*(unsigned long *)&ftmp) & 0xFF);
+    return (BYTE)(std::bit_cast<uint32_t>(ftmp) & 0xFF);
 }
 
 inline int DetermineGreaterPowerOfTwo(int val) {

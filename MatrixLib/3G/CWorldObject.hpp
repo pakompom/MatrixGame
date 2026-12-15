@@ -6,7 +6,11 @@
 #ifndef CWORLDOBJECT_H
 #define CWORLDOBJECT_H
 
+#ifdef MATRIX_HOSTED
+#include "Draw.hpp"
+#else
 #include "d3dx9.h"
+#endif
 
 #include "../Base/CList.hpp"
 

@@ -6,7 +6,11 @@
 #ifndef CVERTEX_H
 #define CVERTEX_H
 
+#ifdef MATRIX_HOSTED
+#include "Draw.hpp"
+#else
 #include "d3dx9.h"
+#endif
 
 struct SVertex {
     D3DXVECTOR3 v;

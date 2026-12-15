@@ -11,8 +11,12 @@
 #include "CBitmap.hpp"
 #include "CBlockPar.hpp"
 
+#ifdef MATRIX_HOSTED
+#include "Draw.hpp"
+#else
 #include "d3d9.h"
 #include "d3dx9tex.h"
+#endif
 
 //#define TF_NORMAL	SETBIT(0)		// У текстуры есть пиксели без alpha и прозрачности
 //#define TF_TRANS	SETBIT(1)		// У текстуры есть прозрачные пиксели

@@ -6,7 +6,11 @@
 #ifndef CCAMERA_H
 #define CCAMERA_H
 
+#ifdef MATRIX_HOSTED
+#include "Draw.hpp"
+#else
 #include "d3dx9.h"
+#endif
 #include "CCoordSystem.hpp"
 
 // camera
