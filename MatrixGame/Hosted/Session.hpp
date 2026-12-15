@@ -3,6 +3,7 @@
 #pragma once
 
 #include "MatrixGameDll.hpp"
+#include "HostServices.hpp"
 
 struct MatrixSession;
 struct MatrixRenderTarget;
@@ -23,6 +24,9 @@ struct MatrixLaunch {
     void (MATRIX_ENTRY *warp)(int x, int y);
     void (MATRIX_ENTRY *screenshot)();
     int (MATRIX_ENTRY *copyScreen)(void* rgba, int width, int height, int pitch);
+    // Optional. Pass a sheet to install native cursors, null to animate the
+    // current one. Frame -1 hides it. Return zero to use the software cursor.
+    int (MATRIX_ENTRY *cursor)(const MatrixCursorSheet* sheet, int frame);
 };
 
 struct MatrixError {
@@ -40,7 +44,7 @@ struct MatrixEvent {
     float dx, dy; // pan in battle pixels, or signed wheel ticks in dy
 };
 static_assert(sizeof(MatrixEvent) == 24);
-static_assert(sizeof(MatrixLaunch) == 16 + 14 * sizeof(void*));
+static_assert(sizeof(MatrixLaunch) == 16 + 15 * sizeof(void*));
 
 // A negative result indicates failure. On error the caller still owns a
 // successfully created session and must end it before starting another.

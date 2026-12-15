@@ -6,11 +6,17 @@
 #include "MatrixMap.hpp"
 
 #include "CFile.hpp"
+#ifdef MATRIX_HOSTED
+#include "HostServices.hpp"
+#endif
 
 #define CURSOR_Z 0.0f
 
 void CMatrixCursor::SetVisible(bool flag) {
-#ifndef MATRIX_HOSTED
+#ifdef MATRIX_HOSTED
+    if (!g_Config.m_SoftwareCursor && m_FramesCnt && bool(FLAG(m_CursorFlags, CURSOR_VISIBLE)) != flag)
+        Matrix::Host::setCursor(nullptr, flag ? m_Frame : -1);
+#else
     if (!g_Config.m_SoftwareCursor) {
         if (FLAG(m_CursorFlags, CURSOR_VISIBLE) && !flag) {
             while (ShowCursor(false) >= 0)
@@ -94,6 +100,25 @@ void CMatrixCursor::Select(const std::wstring& name) {
     if (idx == g_Config.m_CursorsCnt || m_CursorSize <= 0 || m_FramesCnt < 1 ||
         (m_FramesCnt > 1 && m_CursorTimePeriod <= 0))
         throw std::runtime_error("Invalid cursor definition");
+#ifdef MATRIX_HOSTED
+    if (!g_Config.m_SoftwareCursor) {
+        CBitmap bitmap;
+        std::wstring path;
+        if (CFile::FileExist(path, n.c_str(), L"png") && bitmap.LoadFromPNG(path) && bitmap.BytePP() == 4) {
+            const int columns = bitmap.SizeX() / m_CursorSize;
+            const int rows = bitmap.SizeY() / m_CursorSize;
+            const MatrixCursorSheet sheet{bitmap.Data(), bitmap.Pitch(), m_CursorSize, columns, m_FramesCnt,
+                                          m_HotSpot.x, m_HotSpot.y};
+            if (columns * rows >= m_FramesCnt &&
+                Matrix::Host::setCursor(&sheet, FLAG(m_CursorFlags, CURSOR_VISIBLE) ? m_Frame : -1))
+                return;
+        }
+        // Some window systems cannot create color cursors, or the backing
+        // asset is a GPU-only texture. Keep the same atlas in the battle pass.
+        Matrix::Host::setCursor(nullptr, -1);
+        g_Config.m_SoftwareCursor = true;
+    }
+#endif
     if (g_Config.m_SoftwareCursor) {
         m_CursorTexture = (CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged, n.c_str());
         m_CursorTexture->MipmapOff();
@@ -208,13 +233,14 @@ void CMatrixCursor::Takt(int ms) {
         }
     }
     if (oldframe != m_Frame && FLAG(m_CursorFlags, CURSOR_VISIBLE)) {
-#ifndef MATRIX_HOSTED
         if (!g_Config.m_SoftwareCursor) {
-            // switch hardware icon
+#ifdef MATRIX_HOSTED
+            Matrix::Host::setCursor(nullptr, m_Frame);
+#else
             SetCursor(m_CursorIcons[m_Frame]);
+#endif
             return;
         }
-#endif
         CalcUV();
     }
 }

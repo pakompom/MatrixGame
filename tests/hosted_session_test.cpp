@@ -56,7 +56,7 @@ struct Device {
 
 struct Callbacks {
     bool invalid = false;
-    int tick = 0, begin = 0, texts = 0, screenshots = 0;
+    int tick = 0, begin = 0, texts = 0, screenshots = 0, cursorFrames = 0;
     float progress = 0, music = 1;
     std::set<std::uintptr_t> images, sounds;
 } observed;
@@ -95,6 +95,15 @@ void MATRIX_CALL tick() { ++observed.tick; }
 void MATRIX_CALL begin() { ++observed.begin; }
 float MATRIX_CALL musicVolume() { return observed.music; }
 void MATRIX_CALL setMusicVolume(float value) { observed.music = value; }
+int MATRIX_ENTRY cursor(const MatrixCursorSheet* sheet, int frame) {
+    if (sheet) {
+        if (!sheet->rgba || sheet->pitch < 4 * sheet->size || sheet->columns <= 0 ||
+            sheet->size <= 0 || sheet->count <= 0) observed.invalid = true;
+        observed.cursorFrames = sheet->count;
+    }
+    if (frame < -1 || frame >= observed.cursorFrames) observed.invalid = true;
+    return 1;
+}
 void MATRIX_ENTRY screenshot() { ++observed.screenshots; }
 int MATRIX_ENTRY copyScreen(void* pixels, int, int height, int pitch) {
     std::memset(pixels, 0x7f, std::size_t(height) * pitch);
@@ -114,6 +123,7 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
     CHECK(!matrix_session_begin(&launch, nullptr));
     CHECK(observed.begin == 1 && observed.progress > .9f);
     CHECK(observed.texts > 0);
+    if (launch.cursor) CHECK(observed.cursorFrames > 0);
 
     const auto step = [&](int elapsed, std::initializer_list<MatrixEvent> events) {
         const int status = matrix_session_step(session, elapsed, 0, events.begin(), int(events.size()), &error);
@@ -203,7 +213,7 @@ int main(int argc, char** argv) {
         target.pass.swapchain.sample_count = target.samples = 1;
         MatrixLaunch launch{MatrixSessionVersion, sizeof(MatrixLaunch), sizeof(settings), 721,
             argv[1], path.c_str(), invalid.c_str(), language.c_str(), briefing.c_str(), victory.c_str(),
-            defeat.c_str(), planet.c_str(), &settings, &callbacks, &target, nullptr, screenshot, copyScreen};
+            defeat.c_str(), planet.c_str(), &settings, &callbacks, &target, nullptr, screenshot, copyScreen, nullptr};
         if (argc > 2) {
             battle(launch, argv[2], argc == 4 ? std::stoi(argv[3]) : 50);
         } else {
@@ -214,6 +224,7 @@ int main(int argc, char** argv) {
             CHECK(!matrix_session_begin(&launch, &error) && error.message[0]);
             CHECK(observed.images.empty() && observed.sounds.empty());
             battle(launch, "training.cmap", 40, 4);
+            launch.cursor = cursor;
             battle(launch, "Atoll.cmap", 40, 1);
         }
         CHECK(fs::current_path() == initial);

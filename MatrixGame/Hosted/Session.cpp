@@ -51,7 +51,7 @@ std::wstring nativeText(const RobotChar* text) {
 }
 
 void validate(const MatrixLaunch* launch) {
-    if (!launch || launch->version != MatrixSessionVersion || launch->size != sizeof(MatrixLaunch)
+    if (!launch || launch->version != MatrixSessionVersion || launch->size < offsetof(MatrixLaunch, cursor)
         || launch->settingsSize != sizeof(SRobotsSettings))
         throw std::invalid_argument("Incompatible MatrixGame host interface");
     if (!launch->dataRoot || !launch->writeRoot || !launch->map || !*launch->map
@@ -103,6 +103,7 @@ struct MatrixSession {
     decltype(MatrixLaunch::warp) warp;
     decltype(MatrixLaunch::screenshot) screenshot;
     decltype(MatrixLaunch::copyScreen) copyScreen;
+    decltype(MatrixLaunch::cursor) cursor;
     Base::FileEnvironment files;
     std::optional<CFormMatrixGame> form;
     Matrix::Runtime::FormEvents events;
@@ -111,7 +112,7 @@ struct MatrixSession {
 
     explicit MatrixSession(const MatrixLaunch& request)
         : callbacks(*request.callbacks), warp(request.warp), screenshot(request.screenshot),
-          copyScreen(request.copyScreen),
+          copyScreen(request.copyScreen), cursor(request.size >= sizeof(MatrixLaunch) ? request.cursor : nullptr),
           files(Matrix::IO::pathFromUtf8(request.dataRoot), Matrix::IO::pathFromUtf8(request.writeRoot),
                 std::array<std::filesystem::path, 1>{"DATA/robots.pkg"}) {}
 
@@ -229,6 +230,10 @@ bool valid(MatrixSession* session, const Call& call, MatrixError* error) noexcep
 
 namespace Matrix::Host {
 bool edgeScroll() noexcept { return active && active->edgeScroll; }
+bool supportsCursor() noexcept { return active && active->cursor; }
+bool setCursor(const MatrixCursorSheet* sheet, int frame) noexcept {
+    return supportsCursor() && active->cursor(sheet, frame);
+}
 void warpPointer(int x, int y) noexcept {
     if (active && active->warp) active->warp(x, y);
 }

@@ -12,6 +12,7 @@
 #include "input.hpp"
 #ifdef MATRIX_HOSTED
 #include "Draw.hpp"
+#include "HostServices.hpp"
 #endif
 
 #include "MatrixGame.h"
@@ -283,7 +284,7 @@ void CGame::Init(
 
     // Init the 3d engine
 #ifdef MATRIX_HOSTED
-    settings.m_SoftwareCursor = true;
+    if (!Matrix::Host::supportsCursor()) settings.m_SoftwareCursor = true;
     g_ScreenX = settings.m_ResolutionX;
     g_ScreenY = settings.m_ResolutionY;
     SETFLAG(g_Flags, GFLAG_STENCILAVAILABLE);
