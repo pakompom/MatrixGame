@@ -59,6 +59,40 @@ void blockCompression() {
     CHECK(bc3.bytes[3] == 70 && bc3.bytes[7] == 80);
 }
 
+void fileTexture(Device& device) {
+    // BC1 without mipmaps expands to a larger full color mip chain.
+    // After upload only the smaller source needs to remain in memory.
+    Bytes dds(128 + 32);
+    std::memcpy(dds.data(), "DDS ", 4);
+    dds[4] = 124;
+    dds[12] = dds[16] = 8;
+    dds[76] = 32;
+    dds[80] = 4;
+    std::memcpy(dds.data() + 84, "DXT1", 4);
+    for (size_t i = 129; i < dds.size(); i += 8) dds[i] = 0xf8;
+    Texture* texture;
+    CHECK(D3DXCreateTextureFromFileInMemoryEx(&device, dds.data(), UINT(dds.size()), 0, 0, 0, 0,
+          D3DFMT_UNKNOWN, D3DPOOL_MANAGED, 0, 0, 0, nullptr, nullptr, &texture) == S_OK);
+    const auto& image = *texture->image();
+    texture->PreLoad();
+    CHECK(image.encoded == dds && image.pixels.bytes.empty());
+    CHECK(texture->AddDirtyRect(nullptr) == S_OK);
+    texture->PreLoad();
+    CHECK(image.encoded == dds && image.pixels.bytes.empty());
+    D3DLOCKED_RECT lock{};
+    CHECK(texture->LockRect(3, &lock, nullptr, 0) == S_OK);
+    auto* pixel = static_cast<std::uint8_t*>(lock.pBits);
+    CHECK(pixel[2] == 255 && !pixel[1] && !pixel[0]);
+    pixel[1] = 47;
+    CHECK(texture->UnlockRect(3) == S_OK);
+    texture->PreLoad();
+    CHECK(image.encoded.empty());
+    CHECK(texture->LockRect(3, &lock, nullptr, D3DLOCK_READONLY) == S_OK);
+    CHECK(static_cast<std::uint8_t*>(lock.pBits)[1] == 47);
+    CHECK(texture->UnlockRect(3) == S_OK);
+    texture->Release();
+}
+
 void materials() {
     std::array<Stage, MaxStages> stages{};
     auto layer = [&](unsigned i, DWORD op, DWORD a, DWORD b, DWORD alpha) {
@@ -130,6 +164,7 @@ void render() {
     target.generation = 1;
     initialize(64, 64, &target);
     Device device;
+    fileTexture(device);
     Texture* image;
     CHECK(device.CreateTexture(8, 8, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &image, nullptr) == S_OK);
     D3DLOCKED_RECT lock{};

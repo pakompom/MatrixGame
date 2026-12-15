@@ -43,6 +43,9 @@ struct ResidentImage {
 
 struct Image {
     Pixels pixels;
+    // Keep the smaller file representation of immutable assets for device
+    // recreation. The decoded chain can be released once uploaded.
+    Bytes encoded;
     DWORD usage{};
     D3DPOOL pool{};
     bool host = false;
@@ -52,6 +55,7 @@ struct Image {
 
     bool target() const { return usage & D3DUSAGE_RENDERTARGET; }
     bool depth() const { return pixels.format == D3DFMT_D24S8; }
+    void restorePixels();
     void ensureResident();
     void syncToCpu();
     HRESULT lock(UINT level, D3DLOCKED_RECT* lock, const RECT* area, DWORD flags);

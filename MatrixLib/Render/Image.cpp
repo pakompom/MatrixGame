@@ -40,6 +40,10 @@ ResidentImage::~ResidentImage() {
     if (image.id) sg_destroy_image(image);
 }
 
+void Image::restorePixels() {
+    if (pixels.bytes.empty() && !encoded.empty()) pixels = decode(encoded, pixels.levels);
+}
+
 void Image::ensureResident() {
     if (!hardware() || host || (gpu && gpu->generation == generation())) return;
     auto resident = std::make_shared<ResidentImage>();
@@ -58,14 +62,20 @@ void Image::ensureResident() {
         desc.usage.color_attachment = true;
         desc.usage.copy_src = true;
     } else {
+        restorePixels();
         const auto bc = pixels.blocks;
         if (bc != SG_PIXELFORMAT_NONE && sg_query_pixelformat(bc).sample &&
             !(pixels.width % 4) && !(pixels.height % 4)) {
             desc.pixel_format = bc;
             desc.data = {pixels.bytes.data(), pixels.bytes.size()};
         } else {
-            pixels.decompress();
-            converted = pixels.rgba(false);
+            if (bc == SG_PIXELFORMAT_NONE) {
+                converted = pixels.rgba(false);
+            } else {
+                auto decoded = pixels;
+                decoded.decompress();
+                converted = decoded.rgba(false);
+            }
             desc.data = {converted.data(), converted.size()};
         }
     }
@@ -89,12 +99,17 @@ void Image::ensureResident() {
             throw std::runtime_error("Cannot allocate Matrix target view");
     }
     gpu = std::move(resident);
+    if (!encoded.empty()) Bytes{}.swap(pixels.bytes);
     if (target() && !pixels.bytes.empty()) uploadTarget(*this);
 }
 
 void Image::syncToCpu() {
     if (depth()) throw std::logic_error("Cannot read a depth image as color");
     if (!target()) {
+        // A CPU lock (or a surface copy) may change any mip level. Keep
+        // these pixels authoritative from now on, including after a reset.
+        restorePixels();
+        Bytes{}.swap(encoded);
         pixels.decompress();
         return;
     }
@@ -197,8 +212,9 @@ HRESULT Device::UpdateTexture(Texture* from, Texture* to) {
     const auto& dst = to->image();
     if (src->pixels.width != dst->pixels.width || src->pixels.height != dst->pixels.height ||
         src->pixels.format != dst->pixels.format || src->pixels.levels != dst->pixels.levels) return E_FAIL;
-    if (src->target()) src->syncToCpu();
+    if (src->target() || dst->target()) src->syncToCpu();
     dst->pixels = src->pixels;
+    dst->encoded = src->encoded;
     dst->gpu.reset();
     dst->modified = false;
     return S_OK;
@@ -214,7 +230,7 @@ HRESULT D3DXLoadSurfaceFromSurface(IDirect3DSurface9* to, void*, const RECT* dst
     auto& in = *from->image();
     auto& out = *to->image();
     in.syncToCpu();
-    out.pixels.decompress();
+    if (!out.target()) out.syncToCpu();
     if (in.pixels.levelSize(from->level()) != out.pixels.levelSize(to->level())) return E_FAIL;
     out.pixels.bytes.resize(out.pixels.offset(out.pixels.levels));
     std::memmove(out.pixels.bytes.data() + out.pixels.offset(to->level()),
@@ -231,7 +247,9 @@ HRESULT D3DXCreateTextureFromFileInMemoryEx(IDirect3DDevice9*, const void* sourc
     auto result = std::make_shared<Matrix::Render::Image>();
     result->usage = usage;
     result->pool = pool;
-    result->pixels = Matrix::Render::decode({static_cast<const std::uint8_t*>(source), bytes}, levels);
+    const std::span file{static_cast<const std::uint8_t*>(source), bytes};
+    result->pixels = Matrix::Render::decode(file, levels);
+    if (file.size() < result->pixels.bytes.size()) result->encoded.assign(file.begin(), file.end());
     *texture = new IDirect3DTexture9(std::move(result));
     return S_OK;
 }

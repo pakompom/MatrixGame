@@ -121,7 +121,7 @@ Pixels fromDds(Source file, unsigned levels) {
             throw std::runtime_error("Unsupported DDS pixel format");
         const auto size = p.offset(stored);
         if (src.size() < size / 4 * (bits / 8)) throw std::runtime_error("Truncated DDS");
-        p.bytes.resize(size);
+        p.bytes.resize(p.offset(p.levels));
         const std::uint32_t masks[]{field(100), field(96), field(92), field(104)};
         const bool gray = (field(80) & 0x20000) != 0;
         for (size_t i = 0; i < size; i += 4) {
@@ -143,7 +143,7 @@ Pixels fromPng(Source file, unsigned levels) {
     if (file.size() > INT32_MAX || !bitmap.LoadFromPNG(const_cast<Byte*>(file.data()), int(file.size())))
         throw std::runtime_error("Invalid PNG texture");
     auto p = newPixels(bitmap.SizeX(), bitmap.SizeY(), levels);
-    p.bytes.resize(p.offset(1));
+    p.bytes.resize(p.offset(p.levels));
     auto* out = p.bytes.data();
     const auto stride = bitmap.BytePP();
     for (unsigned y = 0; y < p.height; ++y) {
@@ -183,7 +183,7 @@ struct Jpeg {
         pixels = newPixels(decoder.image_width, decoder.image_height, levels);
         jpeg_start_decompress(&decoder);
         row.resize(pixels.width * 3);
-        pixels.bytes.resize(pixels.offset(1));
+        pixels.bytes.resize(pixels.offset(pixels.levels));
         while (decoder.output_scanline < decoder.output_height) {
             auto* out = pixels.bytes.data() + decoder.output_scanline * pixels.width * 4;
             auto* line = row.data();
