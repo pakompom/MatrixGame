@@ -542,122 +542,21 @@ inline void SEffectHandler::Unconnect(void) {
 #endif
 }
 
-enum EEffectSpawnerType {
-    EST_SMOKE = 1,
-    EST_FIRE = 2,
-    EST_SOUND = 3,
-    EST_LIGHTENING = 4,
-
-    EEffectSpawnerType_FORCE_DWORD = 0x7FFFFFFF
-};
-
-struct SpawnEffectProps;
-
-void EffectSpawnerFire(SpawnEffectProps *props);
-void EffectSpawnerSmoke(SpawnEffectProps *props);
-void EffectSpawnerSound(SpawnEffectProps *props);
-void EffectSpawnerLightening(SpawnEffectProps *props);
-
-void SpawnEffectLighteningDestructor(SpawnEffectProps *props);
-
-struct SpawnEffectProps {
-    typedef void (*SEP_DESTRUCTOR)(SpawnEffectProps *props);
-    typedef void (*EFFECT_SPAWNER)(SpawnEffectProps *props);
-
-    int m_Size;          // structure size
-    EEffectType m_Type;  // effect type
-    D3DXVECTOR3 m_Pos;
-    SEP_DESTRUCTOR m_Destructor;
-    EFFECT_SPAWNER m_Spawner;
-};
-
-struct SpawnEffectSmoke : public SpawnEffectProps {
-    SpawnEffectSmoke(void) {
-        memset(this, 0, sizeof(SpawnEffectSmoke));
-        m_Size = sizeof(SpawnEffectSmoke);
-        m_Spawner = EffectSpawnerSmoke;
-    }
-    float m_ttl;
-    float m_puffttl;
-    float m_spawntime;
-    DWORD m_color;
-    float m_speed;
-    bool m_intense;
-};
-
-struct SpawnEffectFire : public SpawnEffectProps {
-    SpawnEffectFire(void) {
-        memset(this, 0, sizeof(SpawnEffectFire));
-        m_Size = sizeof(SpawnEffectFire);
-        m_Spawner = EffectSpawnerFire;
-    }
-    float m_ttl;
-    float m_puffttl;
-    float m_spawntime;
-    float m_dispfactor;
-    float m_speed;
-    bool m_intense;
-};
-
-struct SpawnEffectSound : public SpawnEffectProps {
-    SpawnEffectSound(void) {
-        memset(this, 0, sizeof(SpawnEffectSound));
-        m_Size = sizeof(SpawnEffectSound);
-        m_Spawner = EffectSpawnerSound;
-    }
-    float m_pan0, m_pan1;
-    float m_vol0, m_vol1;
-    float m_attn;
-    wchar m_name[32];
-    // bool        m_looped;
-};
-
-struct SpawnEffectLightening : public SpawnEffectProps {
-#ifdef _DEBUG
-    SpawnEffectLightening()
-      : m_Effect(DEBUG_CALL_INFO)
-#else
-    SpawnEffectLightening(void)
-#endif
-
-    {
-        memset(this, 0, sizeof(SpawnEffectLightening));
-        m_Size = sizeof(SpawnEffectLightening);
-        m_Spawner = EffectSpawnerLightening;
-        m_Destructor = SpawnEffectLighteningDestructor;
-    }
-
-    union {
-        SpawnEffectLightening *m_Pair;
-        std::wstring *m_Tag;
-    };
-
-    float m_ttl;
-    float m_Width;
-    float m_Dispers;  // if < 0 then non host effect. not produced
-    DWORD m_Color;
-
-    SEffectHandler m_Effect;
-};
-
-class CEffectSpawner : public CMain {
-    SpawnEffectProps *m_Props;
+class CEffectSpawner {
     int m_NextTime;
     int m_TTL;
     int m_MIN_period;
     int m_MAX_period;
-
     CMatrixMapStatic *m_Under;
 
+    virtual void Spawn() = 0;
+
 public:
-    CEffectSpawner(int minperiod, int maxperiod, int ttl, SpawnEffectProps *props);
-    ~CEffectSpawner();
+    D3DXVECTOR3 m_Pos;
 
-    SpawnEffectProps *Props(void) { return m_Props; }
-
-    CMatrixMapStatic *GetUnder(void) { return m_Under; };
-
-    bool OutOfTime(void) const;
-
-    void Takt(float ms);
+    CEffectSpawner(int minperiod, int maxperiod, int ttl);
+    virtual ~CEffectSpawner() = default;
+    CMatrixMapStatic *GetUnder() const { return m_Under; }
+    bool OutOfTime() const;
+    void Takt();
 };

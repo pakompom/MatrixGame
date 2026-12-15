@@ -157,6 +157,24 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
     CHECK(press(Key::F9) == MatrixRunning && observed.screenshots == 1);
     CHECK(press(Key::Enter) == MatrixRunning);
     CHECK(step(16, {{MatrixPan, 0, 0, 0, 10, 5}, {MatrixWheel, 0, 512, 384, 0, 1}}) == MatrixRunning);
+    if (expectedResult == 4) {
+        // Custom maps can have unmatched lightning endpoints. A matched
+        // pair must also survive one endpoint expiring before its partner.
+        const auto pos = g_MatrixMap->m_Camera.GetFrustumCenter();
+        g_MatrixMap->AddEffectSpawner(pos.x, pos.y, 50, 0, L"4,20,40,orphan,100,FFFFFFFF,2,1");
+        g_MatrixMap->AddEffectSpawner(pos.x + 20, pos.y, 50, 0, L"4,20,40,pair,100,FFFFFFFF,2,1");
+        g_MatrixMap->AddEffectSpawner(pos.x + 60, pos.y, 50, 160, L"4,20,40,pair,100,FFFFFFFF,2,1");
+        const auto lightningCount = [] {
+            int count = 0;
+            for (auto *effect = g_MatrixMap->m_EffectsFirst; effect; effect = effect->m_Next)
+                if (effect->GetType() == EFFECT_LIGHTENING) ++count;
+            return count;
+        };
+        for (int i = 0; i < 5; ++i) CHECK(step(20, {}) == MatrixRunning);
+        CHECK(lightningCount() == 1);
+        for (int i = 0; i < 15; ++i) CHECK(step(20, {}) == MatrixRunning);
+        CHECK(lightningCount() == 0);
+    }
     if (expectedResult) {
         CHECK(step(10, {{MatrixButtonDown, Key::MouseLeft, 420, 325, 0, 0},
                         {MatrixMotion, 0, 520, 425, 0, 0},

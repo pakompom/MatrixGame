@@ -115,31 +115,10 @@ static const SBillboardID2Texname bb2tn[] = {{BBT_SMOKE, BB_TEXTURE_NAME_SMOKE},
 //////////////////////////////
 //////////////////////////////
 
-CEffectSpawner::CEffectSpawner(int minperiod, int maxperiod, int ttl, SpawnEffectProps *props)
-  : CMain(), m_MIN_period(minperiod), m_MAX_period(maxperiod),
-    m_NextTime(Double2Int(g_MatrixMap->GetTime() + (RND(minperiod, maxperiod)))), m_Under(TRACE_STOP_NONE),
-    m_TTL((ttl > 1) ? (g_MatrixMap->GetTime() + ttl) : 0) {
-    m_Props = (SpawnEffectProps *)HAlloc(props->m_Size, CMatrixEffect::m_Heap);
-    memcpy(m_Props, props, props->m_Size);
-}
-
-void SpawnEffectLighteningDestructor(SpawnEffectProps *props) {
-    SpawnEffectLightening *li = (SpawnEffectLightening *)props;
-    if (li->m_Pair) {
-        li->m_Pair->m_Pair = NULL;
-#ifdef _DEBUG
-        li->m_Effect.Release(DEBUG_CALL_INFO);
-#else
-        li->m_Effect.Release();
-#endif
-    }
-}
-
-CEffectSpawner::~CEffectSpawner() {
-    if (m_Props->m_Destructor)
-        m_Props->m_Destructor(m_Props);
-    HFree(m_Props, CMatrixEffect::m_Heap);
-}
+CEffectSpawner::CEffectSpawner(int minperiod, int maxperiod, int ttl)
+  : m_NextTime(Double2Int(g_MatrixMap->GetTime() + RND(minperiod, maxperiod))),
+    m_TTL(ttl > 1 ? g_MatrixMap->GetTime() + ttl : 0),
+    m_MIN_period(minperiod), m_MAX_period(maxperiod), m_Under(TRACE_STOP_NONE) {}
 
 struct FOwner {
     float dist;
@@ -177,13 +156,13 @@ static bool FindOwner(const D3DXVECTOR3 &center, CMatrixMapStatic *ms, uintptr_t
     return true;
 }
 
-void CEffectSpawner::Takt(float) {
+void CEffectSpawner::Takt() {
     if (m_Under == NULL) {
         FOwner data;
         data.dist = 100 * 100;
         data.target = &m_Under;
 
-        g_MatrixMap->FindObjects(m_Props->m_Pos, 100, 1.0f, TRACE_BUILDING | TRACE_OBJECT, NULL, FindOwner,
+        g_MatrixMap->FindObjects(m_Pos, 100, 1.0f, TRACE_BUILDING | TRACE_OBJECT, NULL, FindOwner,
                                  (uintptr_t)&data);
         if (m_Under == NULL) {
             m_Under = TRACE_STOP_LANDSCAPE;
@@ -192,42 +171,12 @@ void CEffectSpawner::Takt(float) {
 
     if (g_MatrixMap->GetTime() > m_NextTime) {
         m_NextTime = g_MatrixMap->GetTime() + Double2Int(RND(m_MIN_period, m_MAX_period));
-        m_Props->m_Spawner(m_Props);
+        Spawn();
     }
 }
 
 bool CEffectSpawner::OutOfTime(void) const {
     return (m_TTL > 1) && (g_MatrixMap->GetTime() > m_TTL);
-}
-
-void EffectSpawnerFire(SpawnEffectProps *props) {
-    SpawnEffectFire *fire = (SpawnEffectFire *)props;
-    CMatrixEffect::CreateFire(NULL, fire->m_Pos, fire->m_ttl, fire->m_puffttl, fire->m_spawntime, fire->m_dispfactor,
-                              fire->m_intense, fire->m_speed);
-}
-void EffectSpawnerSmoke(SpawnEffectProps *props) {
-    SpawnEffectSmoke *smoke = (SpawnEffectSmoke *)props;
-    CMatrixEffect::CreateSmoke(NULL, smoke->m_Pos, smoke->m_ttl, smoke->m_puffttl, smoke->m_spawntime, smoke->m_color,
-                               smoke->m_intense, smoke->m_speed);
-}
-void EffectSpawnerSound(SpawnEffectProps *props) {
-    SpawnEffectSound *sound = (SpawnEffectSound *)props;
-    CSound::AddSound(sound->m_Pos, sound->m_attn * 0.002f, sound->m_pan0, sound->m_pan1, sound->m_vol0, sound->m_vol1,
-                     sound->m_name);
-}
-void EffectSpawnerLightening(SpawnEffectProps *props) {
-    SpawnEffectLightening *li = (SpawnEffectLightening *)props;
-
-    ASSERT(li->m_Width > 0);  // make sure it has pair (editor must save this effect correctly)
-
-    if (li->m_Pair && li->m_Dispers >= 0) {
-        // ok, effect has pair and its host
-
-        SpawnEffectLightening *l = (FRND(1) < 0.5f) ? li : li->m_Pair;
-
-        CMatrixEffect::CreateLightening(&li->m_Effect, li->m_Pos, li->m_Pair->m_Pos, l->m_ttl, li->m_Dispers,
-                                        l->m_Width, l->m_Color);
-    }
 }
 
 //////////////////////////////

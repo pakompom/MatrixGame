@@ -12,6 +12,7 @@
 
 #include "CStorage.hpp"
 
+#include <memory>
 #include <vector>
 
 //#define DRAW_LANDSCAPE_SETKA 1
@@ -343,8 +344,7 @@ public:
     int m_EffectsCnt;
     // CDWORDMap         m_Effects;
 
-    CEffectSpawner *m_EffectSpawners;
-    int m_EffectSpawnersCnt;
+    std::vector<std::unique_ptr<CEffectSpawner>> m_EffectSpawners;
 
     CMatrixMapStatic *m_NextLogicObject;
 

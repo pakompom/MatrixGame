@@ -1726,14 +1726,7 @@ void CMatrixMap::Restart(void) {
     // removing all objects
     StaticClear();
 
-    if (m_EffectSpawners) {
-        for (int i = 0; i < m_EffectSpawnersCnt; ++i) {
-            m_EffectSpawners[i].~CEffectSpawner();
-        }
-        HFree(m_EffectSpawners, g_MatrixHeap);
-    }
-    m_EffectSpawnersCnt = 0;
-    m_EffectSpawners = NULL;
+    m_EffectSpawners.clear();
 
     // removing all effects
     while (m_EffectsFirst) {

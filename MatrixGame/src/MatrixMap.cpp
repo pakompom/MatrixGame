@@ -7,6 +7,7 @@
 #include <new>
 #include <algorithm>
 #include <iterator>
+#include <optional>
 
 #ifndef MATRIX_HOSTED
 #include <windows.h>
@@ -97,9 +98,6 @@ CMatrixMap::CMatrixMap()
     m_maxz = -10000.0;
     D3DXMatrixIdentity(&m_Identity);
 
-    m_EffectSpawners = NULL;
-    m_EffectSpawnersCnt = 0;
-
     m_ShadowVB = NULL;
 
     m_ShadeTime = 0;
@@ -174,14 +172,7 @@ void CMatrixMap::Clear(void) {
 #endif
     }
 
-    if (m_EffectSpawners) {
-        for (int i = 0; i < m_EffectSpawnersCnt; ++i) {
-            m_EffectSpawners[i].~CEffectSpawner();
-        }
-        HFree(m_EffectSpawners, g_MatrixHeap);
-    }
-    m_EffectSpawnersCnt = 0;
-    m_EffectSpawners = NULL;
+    m_EffectSpawners.clear();
     CMatrixEffect::ClearEffects();
 
     MacrotextureClear();
@@ -2430,9 +2421,8 @@ void CMatrixMap::Takt(int step) {
     m_DI.Takt(step);
     DCP();
 
-    for (i = 0; i < m_EffectSpawnersCnt; ++i) {
-        m_EffectSpawners[i].Takt(fstep);
-    }
+    for (const auto& spawner : m_EffectSpawners)
+        spawner->Takt();
     DCP();
     RemoveEffectSpawnerByTime();
     DCP();
@@ -2965,170 +2955,155 @@ void CMatrixMap::SubEffect(PCMatrixEffect e)
 //}
 
 void CMatrixMap::RemoveEffectSpawnerByObject(CMatrixMapStatic *ms) {
-    int i = 0;
-    while (i < m_EffectSpawnersCnt) {
-        if (m_EffectSpawners[i].GetUnder() == ms) {
-            m_EffectSpawners[i].~CEffectSpawner();
-            --m_EffectSpawnersCnt;
-            if (i == m_EffectSpawnersCnt) {
-                return;
-            }
-            m_EffectSpawners[i] = m_EffectSpawners[m_EffectSpawnersCnt];
-            continue;
+    for (size_t i = 0; i < m_EffectSpawners.size();) {
+        if (m_EffectSpawners[i]->GetUnder() == ms) {
+            m_EffectSpawners[i].swap(m_EffectSpawners.back());
+            m_EffectSpawners.pop_back();
+        } else {
+            ++i;
         }
-        ++i;
     }
 }
 
-void CMatrixMap::RemoveEffectSpawnerByTime(void) {
-    int i = 0;
-    while (i < m_EffectSpawnersCnt) {
-        if (m_EffectSpawners[i].OutOfTime())
-            break;
-        ++i;
+void CMatrixMap::RemoveEffectSpawnerByTime() {
+    // Preserve the original update order and at most one expiry per tick.
+    for (auto& spawner : m_EffectSpawners) {
+        if (spawner->OutOfTime()) {
+            spawner.swap(m_EffectSpawners.back());
+            m_EffectSpawners.pop_back();
+            return;
+        }
     }
-    if (i >= m_EffectSpawnersCnt)
-        return;
+}
 
-    m_EffectSpawners[i].~CEffectSpawner();
-    --m_EffectSpawnersCnt;
-    if (i == m_EffectSpawnersCnt) {
-        return;
+namespace {
+enum SpawnerType { EST_SMOKE = 1, EST_FIRE = 2, EST_SOUND = 3, EST_LIGHTENING = 4 };
+
+struct SmokeSpawner final : CEffectSpawner {
+    using CEffectSpawner::CEffectSpawner;
+    float ttl, puffTTL, interval, speed;
+    bool intense;
+    DWORD color;
+
+    void Spawn() override {
+        CMatrixEffect::CreateSmoke(nullptr, m_Pos, ttl, puffTTL, interval, color, intense, speed);
     }
-    m_EffectSpawners[i] = m_EffectSpawners[m_EffectSpawnersCnt];
+};
+
+struct FireSpawner final : CEffectSpawner {
+    using CEffectSpawner::CEffectSpawner;
+    float ttl, puffTTL, interval, speed, dispersion;
+    bool intense;
+
+    void Spawn() override {
+        CMatrixEffect::CreateFire(nullptr, m_Pos, ttl, puffTTL, interval, dispersion, intense, speed);
+    }
+};
+
+struct SoundSpawner final : CEffectSpawner {
+    using CEffectSpawner::CEffectSpawner;
+    float pan0, pan1, vol0, vol1, attenuation;
+    std::wstring name;
+
+    void Spawn() override {
+        CSound::AddSound(m_Pos, attenuation * 0.002f, pan0, pan1, vol0, vol1, name.c_str());
+    }
+};
+
+struct LightningSpawner final : CEffectSpawner {
+    using CEffectSpawner::CEffectSpawner;
+    std::optional<std::wstring> tag;
+    LightningSpawner *partner = nullptr;
+    float ttl, width, dispersion;
+    DWORD color;
+    SEffectHandler effect;
+
+    ~LightningSpawner() override {
+        if (partner) partner->partner = nullptr;
+    }
+
+    void Spawn() override {
+        // Only the first endpoint emits. An unpaired tag is never a pointer.
+        if (!partner || dispersion < 0) return;
+        const auto *style = FRND(1) < 0.5f ? this : partner;
+        CMatrixEffect::CreateLightening(&effect, m_Pos, partner->m_Pos, style->ttl, dispersion,
+                                         style->width, style->color);
+    }
+};
 }
 
 void CMatrixMap::AddEffectSpawner(float x, float y, float z, int ttl, const std::wstring &in_par) {
-    SpawnEffectSmoke smoke;
-    SpawnEffectFire fire;
-    SpawnEffectSound sound;
-    SpawnEffectLightening lightening;
-
-    SpawnEffectProps *props = &smoke;
-
-    ParamParser par{in_par};
-    int parcnt = par.GetCountPar(L",");
-    if (parcnt < 3)
-        return;
-    parcnt -= 3;
-
-    int minper = par.GetStrPar(1, L",").GetInt();
-    int maxper = par.GetStrPar(2, L",").GetInt();
-
-    int idx = 3;
-
-    m_EffectSpawners = (CEffectSpawner *)HAllocEx(m_EffectSpawners, sizeof(CEffectSpawner) * (m_EffectSpawnersCnt + 1),
-                                                  g_MatrixHeap);
-
-    EEffectSpawnerType type = (EEffectSpawnerType)par.GetStrPar(0, L",").GetInt();
-
-    bool light_need_action = false;
-
-    switch (type) {
+    const ParamParser par{in_par};
+    if (par.GetCountPar(L",") < 3) return;
+    const auto field = [&](int index) { return par.GetStrPar(index, L","); };
+    const auto number = [&](int index) { return static_cast<float>(field(index).GetDouble()); };
+    const int minper = field(1).GetInt();
+    const int maxper = field(2).GetInt();
+    std::unique_ptr<CEffectSpawner> spawner;
+    switch (field(0).GetInt()) {
         case EST_SMOKE: {
-            smoke.m_Type = EFFECT_SMOKE;
-
-            smoke.m_ttl = (float)par.GetStrPar(idx++, L",").GetDouble();
-            smoke.m_puffttl = (float)par.GetStrPar(idx++, L",").GetDouble();
-            smoke.m_spawntime = (float)par.GetStrPar(idx++, L",").GetDouble();
-            smoke.m_intense = par.GetStrPar(idx++, L",").GetBool();
-            smoke.m_speed = (float)par.GetStrPar(idx++, L",").GetDouble();
-            smoke.m_color = par.GetStrPar(idx++, L",").GetHexUnsigned();
-
+            auto smoke = std::make_unique<SmokeSpawner>(minper, maxper, ttl);
+            smoke->ttl = number(3);
+            smoke->puffTTL = number(4);
+            smoke->interval = number(5);
+            smoke->intense = field(6).GetBool();
+            smoke->speed = number(7);
+            smoke->color = field(8).GetHexUnsigned();
+            spawner = std::move(smoke);
             break;
         }
         case EST_FIRE: {
-            props = &fire;
-
-            fire.m_Type = EFFECT_FIRE;
-
-            fire.m_ttl = (float)par.GetStrPar(idx++, L",").GetDouble();
-            fire.m_puffttl = (float)par.GetStrPar(idx++, L",").GetDouble();
-            fire.m_spawntime = (float)par.GetStrPar(idx++, L",").GetDouble();
-            fire.m_intense = par.GetStrPar(idx++, L",").GetBool();
-            fire.m_speed = (float)par.GetStrPar(idx++, L",").GetDouble();
-            fire.m_dispfactor = (float)par.GetStrPar(idx++, L",").GetDouble();
-
+            auto fire = std::make_unique<FireSpawner>(minper, maxper, ttl);
+            fire->ttl = number(3);
+            fire->puffTTL = number(4);
+            fire->interval = number(5);
+            fire->intense = field(6).GetBool();
+            fire->speed = number(7);
+            fire->dispersion = number(8);
+            spawner = std::move(fire);
             break;
         }
         case EST_SOUND: {
-            props = &sound;
-
-            sound.m_Type = EFFECT_UNDEFINED;
-
-            sound.m_vol0 = (float)par.GetStrPar(idx++, L",").GetDouble();
-            sound.m_vol1 = (float)par.GetStrPar(idx++, L",").GetDouble();
-            sound.m_pan0 = (float)par.GetStrPar(idx++, L",").GetDouble();
-            sound.m_pan1 = (float)par.GetStrPar(idx++, L",").GetDouble();
-            sound.m_attn = (float)par.GetStrPar(idx++, L",").GetDouble();
-            // sound.m_looped = par.GetStrPar(idx++,L",").GetBool();
-
-            std::wstring nam(par.GetStrPar(idx++, L","));
-            if (nam.length() >= std::size(sound.m_name)) {
-                ERROR_S(L"Effect spawner: sound name too long!");
-            }
-
-            memcpy(sound.m_name, nam.c_str(), (nam.length() + 1) * sizeof(wchar));
-
+            auto sound = std::make_unique<SoundSpawner>(minper, maxper, ttl);
+            sound->vol0 = number(3);
+            sound->vol1 = number(4);
+            sound->pan0 = number(5);
+            sound->pan1 = number(6);
+            sound->attenuation = number(7);
+            sound->name = field(8);
+            spawner = std::move(sound);
             break;
         }
         case EST_LIGHTENING: {
-            props = &lightening;
-            lightening.m_Type = EFFECT_LIGHTENING;
+            auto bolt = std::make_unique<LightningSpawner>(minper, maxper, ttl);
+            bolt->tag = field(3);
+            bolt->ttl = number(4);
+            bolt->color = field(5).GetHexUnsigned();
+            bolt->width = number(6);
+            bolt->dispersion = number(7);
 
-            lightening.m_Tag = HNew(g_MatrixHeap) std::wstring();
-
-            *lightening.m_Tag = par.GetStrPar(idx++, L",");
-
-            lightening.m_ttl = (float)par.GetStrPar(idx++, L",").GetDouble();
-            lightening.m_Color = par.GetStrPar(idx++, L",").GetHexUnsigned();
-
-            // set negative width. it means that m_Tag used instead of m_Pair;
-            lightening.m_Width = -(float)par.GetStrPar(idx++, L",").GetDouble();
-            lightening.m_Dispers = (float)par.GetStrPar(idx++, L",").GetDouble();
-
-            // seek tag
-            int bla = m_EffectSpawnersCnt - 1;
-            while (bla >= 0) {
-                if (m_EffectSpawners[bla].Props()->m_Type == EFFECT_LIGHTENING) {
-                    SpawnEffectLightening *l = (SpawnEffectLightening *)m_EffectSpawners[bla].Props();
-                    if (l->m_Width < 0) {
-                        if (*l->m_Tag == *lightening.m_Tag) {
-                            NEG_FLOAT(l->m_Width);
-                            NEG_FLOAT(lightening.m_Width);
-
-                            using std::wstring;
-                            HDelete(wstring, l->m_Tag, g_MatrixHeap);
-                            HDelete(wstring, lightening.m_Tag, g_MatrixHeap);
-                            lightening.m_Pair = l;
-
-                            lightening.m_Dispers = -1;  // me - non host
-
-                            light_need_action = true;
-                        }
-                    }
+            // Match the most recent unpaired endpoint exactly once. Stable
+            // object addresses survive growth and swap-removal of the list.
+            for (auto it = m_EffectSpawners.rbegin(); it != m_EffectSpawners.rend(); ++it) {
+                auto *prev = dynamic_cast<LightningSpawner *>(it->get());
+                if (prev && prev->tag == bolt->tag) {
+                    prev->tag.reset();
+                    bolt->tag.reset();
+                    prev->partner = bolt.get();
+                    bolt->partner = prev;
+                    bolt->dispersion = -1;
+                    break;
                 }
-                --bla;
             }
-
+            spawner = std::move(bolt);
             break;
         }
         default:
             ERROR_E;
-    };
-
-    props->m_Pos.x = x;
-    props->m_Pos.y = y;
-    props->m_Pos.z = z;
-
-    new(&m_EffectSpawners[m_EffectSpawnersCnt]) CEffectSpawner(minper, maxper, ttl, props);
-
-    if (light_need_action) {
-        SpawnEffectLightening *l = (SpawnEffectLightening *)m_EffectSpawners[m_EffectSpawnersCnt].Props();
-        l->m_Pair->m_Pair = l;
+            return;
     }
-
-    ++m_EffectSpawnersCnt;
+    spawner->m_Pos = D3DXVECTOR3(x, y, z);
+    m_EffectSpawners.push_back(std::move(spawner));
 }
 
 void CMatrixMap::LeaveDialogMode(void) {
