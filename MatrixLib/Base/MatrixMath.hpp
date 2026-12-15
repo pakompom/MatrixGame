@@ -13,6 +13,7 @@
 #include <cstring>
 #include <limits>
 #include <numbers>
+#include <type_traits>
 
 // Portable math for the original engine's left-handed coordinate system.
 // Vectors multiply matrices from the left. Translation is in row four.
@@ -46,34 +47,34 @@ static_assert(sizeof(D3DXMATRIX) == 64 && sizeof(D3DXPLANE) == 16);
 template<class T>
 concept MatrixVector = std::same_as<T,D3DXVECTOR2> || std::same_as<T,D3DXVECTOR3> || std::same_as<T,D3DXVECTOR4>;
 
-template<MatrixVector V> constexpr V& operator+=(V& a, const V& b) {
+template<class V> constexpr std::enable_if_t<MatrixVector<V>, V&> operator+=(V& a, const V& b) {
     a.x += b.x;
     a.y += b.y;
     if constexpr (requires { a.z; }) a.z += b.z;
     if constexpr (requires { a.w; }) a.w += b.w;
     return a;
 }
-template<MatrixVector V> constexpr V& operator-=(V& a, const V& b) {
+template<class V> constexpr std::enable_if_t<MatrixVector<V>, V&> operator-=(V& a, const V& b) {
     a.x -= b.x;
     a.y -= b.y;
     if constexpr (requires { a.z; }) a.z -= b.z;
     if constexpr (requires { a.w; }) a.w -= b.w;
     return a;
 }
-template<MatrixVector V> constexpr V& operator*=(V& a, float scale) {
+template<class V> constexpr std::enable_if_t<MatrixVector<V>, V&> operator*=(V& a, float scale) {
     a.x *= scale;
     a.y *= scale;
     if constexpr (requires { a.z; }) a.z *= scale;
     if constexpr (requires { a.w; }) a.w *= scale;
     return a;
 }
-template<MatrixVector V> constexpr V& operator/=(V& a, float scale) { return a *= 1.f / scale; }
-template<MatrixVector V> constexpr V operator+(V a, const V& b) { return a += b; }
-template<MatrixVector V> constexpr V operator-(V a, const V& b) { return a -= b; }
-template<MatrixVector V> constexpr V operator-(V a) { return a *= -1.f; }
-template<MatrixVector V> constexpr V operator*(V a, float scale) { return a *= scale; }
-template<MatrixVector V> constexpr V operator*(float scale, V a) { return a *= scale; }
-template<MatrixVector V> constexpr V operator/(V a, float scale) { return a /= scale; }
+template<class V> constexpr std::enable_if_t<MatrixVector<V>, V&> operator/=(V& a, float scale) { return a *= 1.f / scale; }
+template<class V> constexpr std::enable_if_t<MatrixVector<V>, V> operator+(V a, const V& b) { return a += b; }
+template<class V> constexpr std::enable_if_t<MatrixVector<V>, V> operator-(V a, const V& b) { return a -= b; }
+template<class V> constexpr std::enable_if_t<MatrixVector<V>, V> operator-(V a) { return a *= -1.f; }
+template<class V> constexpr std::enable_if_t<MatrixVector<V>, V> operator*(V a, float scale) { return a *= scale; }
+template<class V> constexpr std::enable_if_t<MatrixVector<V>, V> operator*(float scale, V a) { return a *= scale; }
+template<class V> constexpr std::enable_if_t<MatrixVector<V>, V> operator/(V a, float scale) { return a /= scale; }
 
 inline constexpr float D3DXVec2Dot(const D3DXVECTOR2* a, const D3DXVECTOR2* b) {
     return a->x * b->x + a->y * b->y;
