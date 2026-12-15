@@ -349,6 +349,9 @@ public:
 
     void ShowInterface();
     void UpdatePointerFocus();
+#ifdef MATRIX_HOSTED
+    CPoint TouchPoint(CPoint p, float dp, bool *onButton = nullptr) const;
+#endif
     void BeforeRender();
     void Render();
     bool OnMouseMove(CPoint);

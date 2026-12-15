@@ -13,6 +13,10 @@
 #include "CAnimation.h"
 #include "MatrixHint.hpp"
 #include "../MatrixSampleStateManager.hpp"
+#ifdef MATRIX_HOSTED
+#include <input.hpp>
+#include <algorithm>
+#endif
 
 CIFaceElement::CIFaceElement(void) : m_Flags(0) {
     m_nId = 0;
@@ -152,6 +156,20 @@ void CIFaceElement::BeforeRender(void) {
     }
 }
 
+#ifdef MATRIX_HOSTED
+static float touchIconScale(const CIFaceElement &e) {
+    // Fit the original sprites in the gaps around each slot. Command buttons
+    // already abut their neighbours, so keep those at their native size.
+    const float dp = Input::touchScale();
+    if (e.m_StackOwner) return std::min(dp, e.m_nId == STACK_ICON ? 1.1f : 1.16f);
+    if (!e.IsButton()) return 1;
+    if (e.m_strName == IF_MAIN_MENU_BUTTON) return std::min(dp, 1.2f);
+    if (e.m_strName == IF_BASE_UP || e.m_strName == IF_BASE_DOWN) return std::min(dp, 1.5f);
+    if (e.m_strName == IF_MAP_ZOOM_IN || e.m_strName == IF_MAP_ZOOM_OUT) return std::min(dp, 2.f);
+    return 1;
+}
+#endif
+
 void CIFaceElement::Render(BYTE alpha) {
     CMatrixSideUnit *player_side = g_MatrixMap->GetPlayerSide();
 
@@ -226,7 +244,21 @@ void CIFaceElement::Render(BYTE alpha) {
         }
 #endif
 
-        CInstDraw::AddVerts(m_StateImages[GetState()].m_Geom, m_StateImages[GetState()].pImage);
+        const auto &image = m_StateImages[GetState()];
+#ifdef MATRIX_HOSTED
+        if (const float scale = Input::usingTouch() ? touchIconScale(*this) : 1.f; scale > 1) {
+            SVert_V4_UV icon[4];
+            memcpy(icon, image.m_Geom, sizeof(icon));
+            const float cx = m_PosElInX + m_xSize * .5f - .5f;
+            const float cy = m_PosElInY + m_ySize * .5f - .5f;
+            for (auto &v : icon) {
+                v.p.x = cx + (v.p.x - cx) * scale;
+                v.p.y = cy + (v.p.y - cy) * scale;
+            }
+            CInstDraw::AddVerts(icon, image.pImage);
+        } else
+#endif
+            CInstDraw::AddVerts(image.m_Geom, image.pImage);
 
         if (m_Animation) {
             m_Animation->GetCurrentFrame()->m_StateImages[IFACE_NORMAL].pImage->Prepare();
@@ -290,6 +322,11 @@ void CIFaceElement::Reset() {
 }
 
 bool CIFaceElement::ElementAlpha(CPoint mouse) {
+#ifdef MATRIX_HOSTED
+    // A finger can use the whole slot, including holes in an icon's artwork.
+    if (Input::usingTouch() && IsButton())
+        return true;
+#endif
     // Portrait clicks already use ElementCatch's full slot. Apply the same
     // rule on hover and release so they never lock a GPU render target.
     if (m_nId == PERSONAL_ICON_ID || IS_GROUP_ICON(m_nId) || m_StackOwner)
@@ -361,7 +398,7 @@ void CIFaceElement::RecalcPos(const float &x, const float &y, bool ichanged) {
     D3DXVECTOR3 dp(m_xPos + i_x, m_yPos + i_y, m_zPos);
 
     nC = 0;
-    while (m_StateImages[nC].Set && nC < MAX_STATES) {
+    while (nC < MAX_STATES && m_StateImages[nC].Set) {
         for (int i = 0; i < 4; i++) {
             m_StateImages[nC].m_Geom[i].p.x += dp.x;
             m_StateImages[nC].m_Geom[i].p.y += dp.y;

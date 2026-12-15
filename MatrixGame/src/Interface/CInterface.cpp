@@ -924,6 +924,8 @@ CIFaceElement *CInterface::DelElement(CIFaceElement *pElement) {
     DCP();
 
     CIFaceElement *next = pElement->m_NextElement;
+    if (g_IFaceList && g_IFaceList->m_FocusedElement == pElement)
+        g_IFaceList->m_FocusedElement = nullptr;
     DCP();
 
     LIST_DEL(pElement, m_FirstElement, m_LastElement, m_PrevElement, m_NextElement);
@@ -941,7 +943,7 @@ bool CInterface::AddElement(CIFaceElement *pElement) {
     D3DXVECTOR3 dp(pElement->m_xPos + m_xPos, m_yPos + pElement->m_yPos, pElement->m_zPos);
 
     int nC = 0;
-    while (pElement->m_StateImages[nC].Set && nC < MAX_STATES) {
+    while (nC < MAX_STATES && pElement->m_StateImages[nC].Set) {
         for (int i = 0; i < 4; i++) {
             pElement->m_StateImages[nC].m_Geom[i].p.x += dp.x;
             pElement->m_StateImages[nC].m_Geom[i].p.y += dp.y;
@@ -3436,11 +3438,12 @@ void CIFaceList::Render() {
     }
 }
 
-// The part menu and constructor are modal on touch. Even taps outside
-// their controls belong to them, so they cannot issue an order underneath.
-static CInterface* touchConstructor() {
+// A modal panel owns even taps outside its controls, so they cannot issue
+// an order underneath or move the camera through the minimap.
+static CInterface* touchModal() {
 #ifdef MATRIX_HOSTED
-    if (!Input::usingTouch() || FLAG(g_MatrixMap->m_Flags, MMFLAG_DIALOG_MODE)) return nullptr;
+    if (!Input::usingTouch()) return nullptr;
+    if (FLAG(g_MatrixMap->m_Flags, MMFLAG_DIALOG_MODE)) return g_IFaceList->m_Hints;
     if (FLAG(g_IFaceList->m_IfListFlags, POPUP_MENU_ACTIVE) && g_PopupMenu)
         return g_PopupMenu->m_MenuGraphics;
     auto* panel = g_MatrixMap->GetPlayerSide()->m_ConstructPanel;
@@ -3452,9 +3455,45 @@ static CInterface* touchConstructor() {
     return nullptr;
 }
 
+#ifdef MATRIX_HOSTED
+CPoint CIFaceList::TouchPoint(CPoint p, float dp, bool *onButton) const {
+    // Find the closest visible slot, keeping tightly packed rows distinct.
+    // Only the pointer used for UI dispatch moves, never the gesture origin.
+    const auto *modal = touchModal();
+    CPoint result = p;
+    float best = -1;
+    for (auto *ui = m_Last; ui; ui = ui->m_PrevInterface) {
+        if (!ui->GetAlpha() || (modal && modal != ui)) continue;
+        if (g_MatrixMap->IsPaused() && !modal && ui->m_strName != IF_MINI_MAP) continue;
+        for (auto *e = ui->m_LastElement; e; e = e->m_PrevElement) {
+            if (!e->GetVisibility() || (!e->IsButton() && !IS_GROUP_ICON(e->m_nId) && !e->m_StackOwner)) continue;
+            const float x = e->m_PosElInX + e->m_xSize * .5f;
+            const float y = e->m_PosElInY + e->m_ySize * .5f;
+            if (x < 0 || x >= g_ScreenX || y < 0 || y >= g_ScreenY) continue;
+            // Only active dialog buttons belong to the current confirmation.
+            // Elsewhere keep disabled neighbours from redirecting a tap.
+            if (ui == m_Hints && e->GetState() == IFACE_DISABLED) continue;
+            // Limit the reach of zoom and queue buttons to avoid accidental taps.
+            const float limit = e->m_StackOwner ? 20.f : ui->m_strName == IF_MINI_MAP ? 24.f : 40.f;
+            const float radius = std::min(limit, 20 * dp);
+            float dx = std::abs(p.x - x), dy = std::abs(p.y - y);
+            if (dx > std::max(radius, e->m_xSize * .6f) || dy > std::max(radius, e->m_ySize * .6f)) continue;
+            dx = std::max(0.f, dx - e->m_xSize * .5f);
+            dy = std::max(0.f, dy - e->m_ySize * .5f);
+            const float d = dx * dx + dy * dy;
+            if (best >= 0 && d >= best) continue;
+            result = CPoint(Float2Int(x), Float2Int(y));
+            best = d;
+        }
+    }
+    if (onButton) *onButton = best >= 0;
+    return result;
+}
+#endif
+
 bool CIFaceList::OnMouseLBDown() {
     DTRACE();
-    if (auto* modal = touchConstructor()) {
+    if (auto* modal = touchModal()) {
         m_FocusedInterface = modal;
         modal->OnMouseLBDown();
         return true;
@@ -3503,7 +3542,7 @@ bool CIFaceList::OnMouseRBDown() {
 
 bool CIFaceList::OnMouseMove(CPoint mouse) {
     DTRACE();
-    if (auto* modal = touchConstructor()) {
+    if (auto* modal = touchModal()) {
         m_FocusedInterface = modal;
         modal->OnMouseMove(mouse);
         return true;
@@ -3530,7 +3569,7 @@ bool CIFaceList::OnMouseMove(CPoint mouse) {
 
 void CIFaceList::OnMouseLBUp() {
     DTRACE();
-    if (auto* modal = touchConstructor()) {
+    if (auto* modal = touchModal()) {
         // The down event may already have opened or closed the part menu.
         if (modal == m_FocusedInterface) modal->OnMouseLBUp();
         return;

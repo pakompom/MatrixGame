@@ -86,6 +86,10 @@ public:
 
     bool ElementCatch(CPoint);
     bool ElementAlpha(CPoint mouse);
+    bool IsButton() const {
+        return m_Type == IFACE_PUSH_BUTTON || m_Type == IFACE_CHECK_BUTTON ||
+               m_Type == IFACE_CHECK_BUTTON_SPECIAL || m_Type == IFACE_CHECK_PUSH_BUTTON;
+    }
 
     virtual void CheckGroupReset(CIFaceElement *, CIFaceElement *);
     virtual void ElementGeomInit(void *pObj, bool full_size = false);
