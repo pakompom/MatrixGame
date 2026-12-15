@@ -34,8 +34,8 @@ public:
     bool Prepare(CBigIB *bib);  // avoid Dirty and NoNeed states
     void MarkNoNeed(CBigIB *bib);
 
-    int size;  // in bytes
-    WORD *inds;
+    int size = 0;  // in bytes
+    WORD *inds = nullptr;
 };
 
 struct SBigIBPart {
@@ -249,6 +249,7 @@ __inline void CBigIB::AddSource(SBigIBSource *src) {
 
 __inline bool CBigIB::DelSource(SBigIBSource *src)  // return true if BigIB has destroyed
 {
+    if (src->one < 0) return false;  // May never have been registered on a failed map load.
     ASSERT(src->one < m_IB_count);
 
     int i;

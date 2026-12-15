@@ -40,8 +40,8 @@ public:
     bool Prepare(CBigVB<V> *bvb, int stl);  // avoid Dirty and NoNeed states. returns true if it is unsuccessful
     void MarkNoNeed(CBigVB<V> *bvb);
 
-    int size;  // in bytes
-    V *verts;
+    int size = 0;  // in bytes
+    V *verts = nullptr;
 };
 
 template <class V>
@@ -339,6 +339,7 @@ inline void CBigVB<V>::AddSource(SBigVBSource<V> *src) {
 template <class V>
 __inline bool CBigVB<V>::DelSource(SBigVBSource<V> *src)  // return true if BigVB has destroyed
 {
+    if (src->one < 0) return false;  // May never have been registered on a failed map load.
     ASSERT(src->one < m_VB_count);
 
     int i;
