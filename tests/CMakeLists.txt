@@ -90,6 +90,23 @@ endif()
 add_executable(MatrixRuntimeTest runtime_test.cpp)
 target_link_libraries(MatrixRuntimeTest PRIVATE MatrixRuntime)
 add_test(NAME runtime COMMAND MatrixRuntimeTest)
+add_executable(MatrixMathTest matrix_math_test.cpp)
+target_link_libraries(MatrixMathTest PRIVATE MatrixBase)
+add_test(NAME matrix-math COMMAND MatrixMathTest)
+if(MATRIXGAME_BUILD_HOSTED)
+    add_library(MatrixTestGPU STATIC sokol_dummy.c)
+    target_include_directories(MatrixTestGPU PUBLIC ${PROJECT_SOURCE_DIR}/ThirdParty/sokol)
+    add_executable(MatrixHostedSessionTest hosted_session_test.cpp)
+    target_include_directories(MatrixHostedSessionTest PRIVATE
+        ${PROJECT_SOURCE_DIR}/MatrixGame/src
+        ${PROJECT_SOURCE_DIR}/MatrixLib/Base
+        ${PROJECT_SOURCE_DIR}/MatrixLib/Render
+        ${PROJECT_SOURCE_DIR}/MatrixLib/Platform/include)
+    target_link_libraries(MatrixHostedSessionTest PRIVATE MatrixHosted MatrixTestGPU MatrixBuildOptions)
+    if(MATRIXGAME_ASSET_ROOT)
+        add_test(NAME hosted-session COMMAND MatrixHostedSessionTest "${MATRIXGAME_ASSET_ROOT}")
+    endif()
+endif()
 if(MATRIXGAME_BUILD_WINDOWING)
     add_executable(MatrixFormEventsTest form_events_test.cpp)
     target_link_libraries(MatrixFormEventsTest PRIVATE MatrixFormEvents)
