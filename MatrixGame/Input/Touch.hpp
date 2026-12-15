@@ -1,7 +1,7 @@
 // MatrixGame - SR2 Planetary battles engine
 // Licensed under GPLv2 or any later version; see LICENSE.
 #pragma once
-#include "Session.hpp"
+#include <MatrixPlatform/Input.hpp>
 #include "BaseDef.hpp"
 
 class CFormMatrixGame;
@@ -9,6 +9,8 @@ class CMatrixMapStatic;
 enum EKeyAction : int;
 
 namespace Input {
+using Matrix::Input::Event;
+
 class TouchControls {
     using Point = Base::CPoint;
     enum Role { Free, Consumed, Hud, Minimap, World, Pan, Marquee, Place, Camera, Drive, Aim };
@@ -34,9 +36,10 @@ class TouchControls {
     void release(CFormMatrixGame& form, Finger& finger, Finger& other, std::uint32_t time);
 
 public:
-    bool active = false;
+    explicit TouchControls(float scale);
+    bool active;
     float scale() const noexcept { return dp; }
-    void contact(CFormMatrixGame& form, const MatrixEvent& event);
+    void contact(CFormMatrixGame& form, const Event& event);
     void update(int elapsedMs);
     void reset();
     bool back();

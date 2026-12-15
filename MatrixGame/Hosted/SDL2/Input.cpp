@@ -8,6 +8,7 @@
 #include <cstring>
 
 namespace Matrix::SDL2 {
+using Input::Event;
 namespace {
 Input::Key button(Uint8 value) {
     switch (value) {
@@ -21,7 +22,7 @@ Input::Key button(Uint8 value) {
 }
 } // namespace
 
-bool translate(const SDL_Event& event, const MatrixViewport& v, int width, int height, MatrixEvent& out) {
+bool translate(const SDL_Event& event, const MatrixViewport& v, int width, int height, Event& out) {
     out = {};
     out.timestamp = event.common.timestamp;
     if (event.type == SDL_KEYDOWN || event.type == SDL_KEYUP) {
@@ -30,7 +31,7 @@ bool translate(const SDL_Event& event, const MatrixViewport& v, int width, int h
         // Keep battle controls at the same physical positions across layouts.
         out.code = key.scancode == SDL_SCANCODE_AC_BACK ? Input::Escape :
             Windowing::translateKey(key.scancode == SDL_SCANCODE_UNKNOWN ? key.sym : SDLK_UNKNOWN, key.scancode);
-        out.kind = event.type == SDL_KEYDOWN ? MatrixKeyDown : MatrixKeyUp;
+        out.kind = event.type == SDL_KEYDOWN ? Event::KeyDown : Event::KeyUp;
         return out.code != Input::Unknown;
     }
 
@@ -50,21 +51,21 @@ bool translate(const SDL_Event& event, const MatrixViewport& v, int width, int h
     };
     switch (event.type) {
         case SDL_MOUSEMOTION:
-            out.kind = MatrixMotion;
+            out.kind = Event::Motion;
             return event.motion.which != SDL_TOUCH_MOUSEID && mouse(event.motion.x, event.motion.y);
         case SDL_MOUSEBUTTONDOWN:
         case SDL_MOUSEBUTTONUP: {
             const auto& b = event.button;
             if (b.which == SDL_TOUCH_MOUSEID) return false;
             out.code = button(b.button);
-            out.kind = event.type == SDL_MOUSEBUTTONUP ? MatrixButtonUp :
-                       b.clicks && b.clicks % 2 == 0 ? MatrixButtonDouble : MatrixButtonDown;
+            out.kind = event.type == SDL_MOUSEBUTTONUP ? Event::ButtonUp :
+                       b.clicks && b.clicks % 2 == 0 ? Event::ButtonDouble : Event::ButtonDown;
             return out.code != Input::Unknown && mouse(b.x, b.y);
         }
         case SDL_MOUSEWHEEL: {
             const auto& wheel = event.wheel;
             if (wheel.which == SDL_TOUCH_MOUSEID) return false;
-            out.kind = MatrixWheel;
+            out.kind = Event::Wheel;
             // Preserve the host's scroll direction, including natural scrolling.
             out.value = wheel.preciseY != 0 ? wheel.preciseY : float(wheel.y);
             if (!std::isfinite(out.value) || out.value == 0) return false;
@@ -86,15 +87,15 @@ bool translate(const SDL_Event& event, const MatrixViewport& v, int width, int h
             const double y = double(f.y) * v.outputH - v.y;
             // A contact cannot start in a letterbox bar, but a drag can end there.
             if (event.type == SDL_FINGERDOWN && (x < 0 || y < 0 || x >= v.w || y >= v.h)) return false;
-            out.kind = event.type == SDL_FINGERDOWN ? MatrixFingerDown :
-                       event.type == SDL_FINGERUP ? MatrixFingerUp : MatrixFingerMove;
+            out.kind = event.type == SDL_FINGERDOWN ? Event::FingerDown :
+                       event.type == SDL_FINGERUP ? Event::FingerUp : Event::FingerMove;
             out.device = f.touchId;
             out.finger = f.fingerId;
             out.value = v.density * height / v.h;
             return std::isfinite(out.value) && position(std::round(x * width / v.w), std::round(y * height / v.h));
         }
         case SDL_WINDOWEVENT: {
-            out.kind = MatrixMotion;
+            out.kind = Event::Motion;
             if (event.window.event == SDL_WINDOWEVENT_LEAVE) {
                 out.x = out.y = -1;
                 return true;
@@ -125,7 +126,7 @@ bool Cursors::reapply() const noexcept {
     return SDL_ShowCursor(SDL_ENABLE) >= 0;
 }
 
-int Cursors::set(const MatrixCursorSheet* sheet, int frame) {
+int Cursors::set(const Matrix::Input::CursorSheet* sheet, int frame) {
     if (frame < -1 || frame >= (sheet ? sheet->count : int(frames_.size()))) return 0;
     // Build the whole atlas before replacing the active cursor. The game
     // releases the PNG pixels as soon as this callback returns.

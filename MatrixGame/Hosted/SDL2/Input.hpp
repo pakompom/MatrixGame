@@ -2,7 +2,7 @@
 // Licensed under GPLv2 or any later version; see LICENSE.
 #pragma once
 
-#include "Session.hpp"
+#include <MatrixPlatform/Input.hpp>
 #include <SDL.h>
 #include <memory>
 #include <vector>
@@ -11,7 +11,7 @@ struct MatrixViewport;
 
 namespace Matrix::SDL2 {
 bool translate(const SDL_Event& event, const MatrixViewport& view, int logicalWidth, int logicalHeight,
-               MatrixEvent& out);
+               Matrix::Input::Event& out);
 
 class Cursors {
     using Cursor = std::unique_ptr<SDL_Cursor, decltype(&SDL_FreeCursor)>;
@@ -21,7 +21,7 @@ class Cursors {
 
 public:
     ~Cursors();
-    int set(const MatrixCursorSheet* sheet, int frame);
+    int set(const Matrix::Input::CursorSheet* sheet, int frame);
     bool reapply() const noexcept;
 };
 } // namespace Matrix::SDL2

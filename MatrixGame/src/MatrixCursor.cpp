@@ -8,7 +8,6 @@
 #include "CFile.hpp"
 #ifdef MATRIX_HOSTED
 #include "HostServices.hpp"
-#include "Session.hpp"
 #endif
 
 #define CURSOR_Z 0.0f
@@ -108,7 +107,7 @@ void CMatrixCursor::Select(const std::wstring& name) {
         if (CFile::FileExist(path, n.c_str(), L"png") && bitmap.LoadFromPNG(path) && bitmap.BytePP() == 4) {
             const int columns = bitmap.SizeX() / m_CursorSize;
             const int rows = bitmap.SizeY() / m_CursorSize;
-            const MatrixCursorSheet sheet{bitmap.Data(), bitmap.Pitch(), m_CursorSize, columns, m_FramesCnt,
+            const Matrix::Input::CursorSheet sheet{bitmap.Data(), bitmap.Pitch(), m_CursorSize, columns, m_FramesCnt,
                                           m_HotSpot.x, m_HotSpot.y};
             if (columns * rows >= m_FramesCnt &&
                 Matrix::Host::setCursor(&sheet, FLAG(m_CursorFlags, CURSOR_VISIBLE) ? m_Frame : -1))

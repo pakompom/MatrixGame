@@ -79,17 +79,17 @@ struct Call {
 
 struct MatrixSession {
     MatrixBattleServices callbacks;
-    MatrixOutput output;
+    MatrixDisplay output;
     Base::FileEnvironment files;
     std::optional<CFormMatrixGame> form;
     Input::BattleInput input;
     fps_counter<240> fps;
     bool started = false, failed = false;
 
-    MatrixSession(const MatrixLaunch& request, const MatrixOutput& sinks)
+    MatrixSession(const MatrixLaunch& request, const MatrixDisplay& sinks)
         : callbacks(*request.callbacks), output(sinks),
           files(Matrix::IO::pathFromUtf8(request.dataRoot), Matrix::IO::pathFromUtf8(request.writeRoot),
-                std::array<std::filesystem::path, 1>{"DATA/robots.pkg"}) {}
+                std::array<std::filesystem::path, 1>{"DATA/robots.pkg"}), input(sinks.touchScale) {}
 
     void start(const MatrixLaunch& request) {
         auto map = nativeText(request.map);
@@ -105,14 +105,12 @@ struct MatrixSession {
                     language.empty() ? nullptr : language.c_str(), briefing.c_str(),
                     victory.c_str(), defeat.c_str(), planet.c_str());
         form.emplace();
-        input.attach(*form);
         FormChange(&*form);
         SETFLAG(g_Flags, GFLAG_APPACTIVE);
         RESETFLAG(g_Flags, GFLAG_EXITLOOP);
     }
 
     bool close() noexcept {
-        input.detach();
         const bool ok = !started || CGame::SafeFree();
         form.reset();
         g_RangersInterface = nullptr;
@@ -120,10 +118,10 @@ struct MatrixSession {
         return ok;
     }
 
-    int step(int elapsedMs, int allowEdgeScroll, const MatrixEvent* events, int count) {
+    int step(int elapsedMs, int allowEdgeScroll, const Matrix::Input::Event* events, int count) {
         if (elapsedMs < 0 || count < 0 || (count && !events))
             throw std::invalid_argument("Invalid battle step");
-        input.process(events, count, elapsedMs, allowEdgeScroll != 0);
+        input.process(*form, events, count, elapsedMs, allowEdgeScroll != 0);
         if (FLAG(g_Flags, GFLAG_APPACTIVE) && !FLAG(g_Flags, GFLAG_EXITLOOP | GFLAG_APPCLOSE)) {
             const int rate = FLAG(g_Flags, GFLAG_4SPEED) ? 4 : 1;
             const int delta = std::min(elapsedMs, 100 / rate) * rate;
@@ -169,7 +167,7 @@ bool validateLaunch(const MatrixLaunch* launch, MatrixError* error) noexcept {
 }
 
 bool supportsCursor() noexcept { return active && active->output.cursor; }
-bool setCursor(const MatrixCursorSheet* sheet, int frame) noexcept {
+bool setCursor(const Matrix::Input::CursorSheet* sheet, int frame) noexcept {
     return supportsCursor() && active->output.cursor(active->output.context, sheet, frame);
 }
 void screenshot() noexcept {
@@ -177,7 +175,7 @@ void screenshot() noexcept {
 }
 }
 
-MatrixSession* MATRIX_ENTRY matrix_session_begin(const MatrixLaunch* launch, const MatrixOutput* output, MatrixError* error) noexcept {
+MatrixSession* MATRIX_ENTRY matrix_session_begin(const MatrixLaunch* launch, const MatrixDisplay* output, MatrixError* error) noexcept {
     Call call;
     if (!call.acquired || active) {
         report(error, "A planetary battle is already active");
@@ -198,7 +196,7 @@ MatrixSession* MATRIX_ENTRY matrix_session_begin(const MatrixLaunch* launch, con
 }
 
 int MATRIX_ENTRY matrix_session_step(MatrixSession* session, int elapsedMs, int allowEdgeScroll,
-                                     const MatrixEvent* events, int count, MatrixError* error) noexcept {
+                                     const Matrix::Input::Event* events, int count, MatrixError* error) noexcept {
     Call call;
     if (!valid(session, call, error)) return MatrixFailure;
     try {

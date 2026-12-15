@@ -13,11 +13,10 @@
 namespace Input {
 namespace { BattleInput* current; }
 
-void BattleInput::attach(CFormMatrixGame& game) {
-    form = &game;
+BattleInput::BattleInput(float touchScale) : touch(touchScale) {
     current = this;
 }
-void BattleInput::detach() noexcept {
+BattleInput::~BattleInput() {
     if (current == this) current = nullptr;
 }
 
@@ -40,62 +39,63 @@ void BattleInput::cancel() {
     }
 }
 
-void BattleInput::dispatch(const MatrixEvent& e) {
+void BattleInput::dispatch(CFormMatrixGame& form, const Event& e) {
     switch (e.kind) {
-    case MatrixKeyDown:
-    case MatrixKeyUp:
-        if (e.kind == MatrixKeyDown && e.code == Key::Escape && touch.back()) break;
-        if (e.code > 0 && e.code <= 255) form->Keyboard(e.kind == MatrixKeyDown, std::uint8_t(e.code));
+    case Event::KeyDown:
+    case Event::KeyUp:
+        if (e.kind == Event::KeyDown && e.code == Key::Escape && touch.back()) break;
+        if (e.code > 0 && e.code <= 255) form.Keyboard(e.kind == Event::KeyDown, std::uint8_t(e.code));
         break;
-    case MatrixFingerDown:
-    case MatrixFingerMove:
-    case MatrixFingerUp:
-        if (drawn) touch.contact(*form, e);
+    case Event::FingerDown:
+    case Event::FingerMove:
+    case Event::FingerUp:
+        if (drawn) touch.contact(form, e);
         break;
-    case MatrixMotion:
-    case MatrixButtonDown:
-    case MatrixButtonDouble:
-    case MatrixButtonUp: {
+    case Event::Motion:
+    case Event::ButtonDown:
+    case Event::ButtonDouble:
+    case Event::ButtonUp: {
+        if (e.kind == Event::ButtonUp && !isVKeyPressed(e.code)) break;
         if (touch.active) {
             touch.reset();
             touch.active = false;
         }
-        if (e.kind == MatrixMotion || g_MatrixMap->m_Cursor.GetPos() != Base::CPoint(e.x, e.y))
-            form->MouseMove(e.x, e.y);
-        if (e.kind == MatrixMotion || e.code <= 0 || e.code > 6) break;
+        if (e.kind == Event::Motion || g_MatrixMap->m_Cursor.GetPos() != Base::CPoint(e.x, e.y))
+            form.MouseMove(e.x, e.y);
+        if (e.kind == Event::Motion || e.code <= 0 || e.code > 6) break;
         // A button can arrive between frames before hover/trace has run.
         g_IFaceList->UpdatePointerFocus();
         if (drawn && g_IFaceList->m_InFocus == UNKNOWN) g_MatrixMap->UpdatePointerTrace();
-        const auto status = e.kind == MatrixButtonUp ? B_UP : e.kind == MatrixButtonDouble ? B_DOUBLE : B_DOWN;
-        form->MouseKey(status, e.code, e.x, e.y);
+        const auto status = e.kind == Event::ButtonUp ? B_UP : e.kind == Event::ButtonDouble ? B_DOUBLE : B_DOWN;
+        form.MouseKey(status, e.code, e.x, e.y);
         break;
     }
-    case MatrixWheel:
+    case Event::Wheel:
         if (std::isfinite(e.value)) {
             wheel += std::clamp(e.value, -16.f, 16.f);
             const int steps = int(wheel);
             wheel -= float(steps);
-            if (steps) form->MouseKey(B_WHEEL, steps, e.x, e.y);
+            if (steps) form.MouseKey(B_WHEEL, steps, e.x, e.y);
         }
         break;
     default: throw std::invalid_argument("Invalid battle input event");
     }
 }
 
-void BattleInput::process(const MatrixEvent* events, int count, int& elapsedMs, bool edgeScroll) {
+void BattleInput::process(CFormMatrixGame& form, const Event* events, int count, int& elapsedMs, bool edgeScroll) {
     scrolling = edgeScroll;
     const auto exiting = [] { return FLAG(g_Flags, GFLAG_EXITLOOP | GFLAG_APPCLOSE); };
     for (int i = 0; i < count && !exiting(); ++i) {
         const auto& e = events[i];
-        if (e.kind == MatrixClose) SETFLAG(g_Flags, GFLAG_APPCLOSE);
-        else if (e.kind == MatrixCancel) cancel();
-        else if (e.kind == MatrixFocus) {
+        if (e.kind == Event::Close) SETFLAG(g_Flags, GFLAG_APPCLOSE);
+        else if (e.kind == Event::Cancel) cancel();
+        else if (e.kind == Event::Focus) {
             elapsedMs = 0;
             if (!e.code) cancel();
             INITFLAG(g_Flags, GFLAG_APPACTIVE, e.code != 0);
-            form->SystemEvent(e.code ? SYSEV_ACTIVATED : SYSEV_DEACTIVATING);
+            form.SystemEvent(e.code ? SYSEV_ACTIVATED : SYSEV_DEACTIVATING);
         }
-        else if (FLAG(g_Flags, GFLAG_APPACTIVE)) dispatch(e);
+        else if (FLAG(g_Flags, GFLAG_APPACTIVE)) dispatch(form, e);
     }
     if (!exiting() && touch.active && FLAG(g_Flags, GFLAG_APPACTIVE)) touch.update(elapsedMs);
 }

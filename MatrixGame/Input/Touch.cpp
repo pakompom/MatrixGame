@@ -66,6 +66,10 @@ void cancelOrder() {
 }
 }
 
+TouchControls::TouchControls(float scale) : active(scale > 0) {
+    if (active) dp = std::clamp(scale, .5f, 5.f);
+}
+
 void TouchControls::reset() {
     if (active && CMultiSelection::m_GameSelection) {
         CMultiSelection::m_GameSelection->End(false);
@@ -90,11 +94,12 @@ bool TouchControls::back() {
 void TouchControls::begin(Finger& f, Finger& other) {
     auto& map = *g_MatrixMap;
     auto& side = *map.GetPlayerSide();
-    const bool hit = focus(f.pos);
+    bool button = false;
+    const bool hit = focus(g_IFaceList->TouchPoint(f.pos, dp, &button));
     if (dialog() || popup() || constructor() || hit) {
         if (other.role != Free && other.role != Drive) return;
         D3DXVECTOR2 point;
-        const bool minimap = hit && !dialog() && !constructor() && g_IFaceList->m_FocusedInterface->m_strName == IF_MINI_MAP
+        const bool minimap = hit && !button && !dialog() && !constructor() && g_IFaceList->m_FocusedInterface->m_strName == IF_MINI_MAP
                              && map.m_Minimap.CalcMinimap2World(point);
         f.role = minimap ? Minimap : Hud;
         return;
@@ -225,7 +230,7 @@ void TouchControls::release(CFormMatrixGame& form, Finger& f, Finger& other, std
     case Aim: lock = nullptr; break;
     case Hud:
         if (f.moved && !popup()) break;
-        if (focus(p)) {
+        if (focus(g_IFaceList->TouchPoint(p, dp))) {
             g_IFaceList->OnMouseLBDown();
             g_IFaceList->OnMouseLBUp();
         } else if (popup()) g_PopupMenu->ResetMenu(true);
@@ -256,14 +261,14 @@ void TouchControls::release(CFormMatrixGame& form, Finger& f, Finger& other, std
     f.role = Free;
 }
 
-void TouchControls::contact(CFormMatrixGame& form, const MatrixEvent& e) {
+void TouchControls::contact(CFormMatrixGame& form, const Event& e) {
     auto& side = *g_MatrixMap->GetPlayerSide();
     active = true;
     if (pilot != side.IsRobotMode()) {
         reset();
         pilot = side.IsRobotMode();
     }
-    const bool down = e.kind == MatrixFingerDown;
+    const bool down = e.kind == Event::FingerDown;
     const Point p{std::clamp(e.x, 0, g_ScreenX - 1), std::clamp(e.y, 0, g_ScreenY - 1)};
     const auto matches = [&](const Finger& f) { return f.role != Free && f.id == e.finger && f.device == e.device; };
     if (down && (matches(fingers[0]) || matches(fingers[1]))) return;
@@ -305,7 +310,7 @@ void TouchControls::contact(CFormMatrixGame& form, const MatrixEvent& e) {
         case Hud: if (popup()) focus(p); break;
         default: break;
         }
-        if (e.kind == MatrixFingerUp) release(form, f, other, e.timestamp);
+        if (e.kind == Event::FingerUp) release(form, f, other, e.timestamp);
         return;
     }
 }

@@ -11,11 +11,12 @@
 #include <utility>
 
 namespace {
+using Matrix::Input::Event;
 struct Output {
     Matrix::SDL2::Cursors cursors;
     bool capture = false;
 
-    static int cursor(void* self, const MatrixCursorSheet* sheet, int frame) noexcept {
+    static int cursor(void* self, const Matrix::Input::CursorSheet* sheet, int frame) noexcept {
         try { return static_cast<Output*>(self)->cursors.set(sheet, frame); }
         catch (...) { return 0; } // fall back to the in-game cursor
     }
@@ -43,7 +44,7 @@ int run(MatrixSession* session, const MatrixPlatform& app, const MatrixBattleSet
     auto last = SDL_GetTicks64(), next = last;
     MatrixViewport view{};
     bool focused = true, pointer = false, refresh = true;
-    std::array<MatrixEvent, 64> events{};
+    std::array<Event, 64> events{};
     int n = 0;
     const auto translate = [&](const SDL_Event& raw) {
         if (raw.type == SDL_WINDOWEVENT) {
@@ -52,8 +53,8 @@ int run(MatrixSession* session, const MatrixPlatform& app, const MatrixBattleSet
         }
         if (!Matrix::SDL2::translate(raw, view, settings.m_ResolutionX, settings.m_ResolutionY, events[n])) return;
         const auto kind = events[n++].kind;
-        if (kind == MatrixMotion || kind == MatrixButtonDown) pointer = true;
-        if (kind == MatrixFingerDown) pointer = false;
+        if (kind == Event::Motion || kind == Event::ButtonDown) pointer = true;
+        if (kind == Event::FingerDown) pointer = false;
     };
     for (;;) {
         SDL_Event event;
@@ -73,7 +74,7 @@ int run(MatrixSession* session, const MatrixPlatform& app, const MatrixBattleSet
             case PollCancel:
                 refresh = true;
                 pointer = false;
-                events[n++] = {MatrixCancel, 0, 0, 0, 0, 0};
+                events[n++] = {Event::Cancel};
                 break;
             case PollSuspend:
             case PollResume:
@@ -81,7 +82,7 @@ int run(MatrixSession* session, const MatrixPlatform& app, const MatrixBattleSet
                 refresh = true;
                 pointer = false;
                 if (focused && nativeCursor) output.cursors.reapply();
-                events[n++] = {MatrixFocus, int(focused), 0, 0, 0, 0};
+                events[n++] = {Event::Focus, int(focused)};
                 break;
             case PollClose: return 0;
             default: return MatrixFailure;
@@ -138,10 +139,12 @@ int MATRIX_ENTRY matrix_run(const MatrixLaunch* launch, const MatrixPlatform* ap
     request.settings = &settings;
     MatrixViewport view{};
     Output output;
-    MatrixOutput sinks{app->acquire(&view), &output, Output::screenshot,
+    MatrixDisplay sinks{app->acquire(&view), &output, Output::screenshot,
                        app->flags & MatrixNativeCursor ? Output::cursor : nullptr};
     if (!sinks.target) return MatrixFailure;
     if (app->flags & MatrixMobileUI) scaleUI(settings, view);
+    if ((app->flags & MatrixMobile) && view.h > 0)
+        sinks.touchScale = view.density * settings.m_ResolutionY / view.h;
     auto* session = matrix_session_begin(&request, &sinks, error);
     if (!session) return MatrixFailure;
     int result = MatrixFailure;

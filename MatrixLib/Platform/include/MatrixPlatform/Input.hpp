@@ -24,6 +24,26 @@ enum Key : std::uint8_t {
     LeftBracket = 0xdb, Backslash, RightBracket, Apostrophe, NonUSBackslash = 0xe2
 };
 
+// A frame-driven host supplies physical events in logical scene coordinates.
+// Preserve contact identity and the device clock during a stalled frame.
+struct Event {
+    enum Kind {
+        KeyDown, KeyUp, Motion, ButtonDown, ButtonUp, ButtonDouble, Wheel,
+        Focus, Close, FingerDown, FingerMove, FingerUp, Cancel
+    } kind;
+    int code = 0; // binding ID or focus state
+    int x = 0, y = 0;
+    std::uint32_t timestamp = 0; // milliseconds, wraps at 32 bits
+    float value = 0; // logical units per dp for touch, signed ticks for the wheel
+    std::int64_t device = 0, finger = 0;
+};
+
+// A borrowed atlas of tightly spaced square RGBA frames.
+struct CursorSheet {
+    const void* rgba;
+    int pitch, size, columns, count, hotX, hotY;
+};
+
 class State {
     std::bitset<256> held_;
 public:

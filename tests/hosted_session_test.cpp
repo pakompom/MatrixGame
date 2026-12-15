@@ -12,7 +12,7 @@
 #include "MatrixMultiSelection.hpp"
 #include "Image.hpp"
 #include "input.hpp"
-#include "Target.h"
+#include <MatrixPlatform/RenderTarget.h>
 #include "Test.hpp"
 #include <MatrixPlatform/File.hpp>
 #include <MatrixPlatform/Input.hpp>
@@ -24,6 +24,7 @@
 #include <set>
 
 namespace {
+using Matrix::Input::Event;
 namespace fs = std::filesystem;
 using Matrix::Input::Key;
 
@@ -115,7 +116,7 @@ void MATRIX_CALL progress(float fraction) {
 }
 float MATRIX_CALL musicVolume() { return observed.music; }
 void MATRIX_CALL setMusicVolume(float value) { observed.music = value; }
-int cursor(void*, const MatrixCursorSheet* sheet, int frame) {
+int cursor(void*, const Matrix::Input::CursorSheet* sheet, int frame) {
     if (sheet) {
         if (!sheet->rgba || sheet->pitch < 4 * sheet->size || sheet->columns <= 0 ||
             sheet->size <= 0 || sheet->count <= 0) observed.invalid = true;
@@ -126,7 +127,7 @@ int cursor(void*, const MatrixCursorSheet* sheet, int frame) {
 }
 void screenshot(void*) { ++observed.screenshots; }
 
-void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, int frames,
+void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, int frames,
             int expectedResult = 0, bool pilot = false) {
     std::cerr << "Loading " << map << '\n';
     observed = {};
@@ -147,13 +148,13 @@ void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, in
     CHECK(observed.texts > 0);
     if (output.cursor) CHECK(observed.cursorFrames > 0);
 
-    const auto step = [&](int elapsed, std::initializer_list<MatrixEvent> events) {
+    const auto step = [&](int elapsed, std::initializer_list<Event> events) {
         const int status = matrix_session_step(session, elapsed, 0, events.begin(), int(events.size()), &error);
         if (status == MatrixFailure) throw std::runtime_error(error.message);
         return status;
     };
     const auto press = [&](Key code) {
-        return step(0, {{MatrixKeyDown, code, 0, 0, 0, 0}, {MatrixKeyUp, code, 0, 0, 0, 0}});
+        return step(0, {{Event::KeyDown, code}, {Event::KeyUp, code}});
     };
     const auto draw = [&] {
         target.generation = Device::host.generation;
@@ -162,16 +163,16 @@ void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, in
         Device::commit();
     };
 
-    CHECK(step(10, {{MatrixMotion, 0, 512, 384, 0, 0}}) == MatrixRunning);
+    CHECK(step(10, {{Event::Motion, 0, 512, 384}}) == MatrixRunning);
     draw();
-    CHECK(step(10, {{MatrixFocus, 0, 0, 0, 0, 0}}) == MatrixRunning);
+    CHECK(step(10, {{Event::Focus, 0}}) == MatrixRunning);
     const int paused = g_MatrixMap->GetTime();
     CHECK(step(5000, {}) == MatrixRunning);
     CHECK(g_MatrixMap->GetTime() == paused);
-    CHECK(step(5000, {{MatrixFocus, 1, 0, 0, 0, 0}}) == MatrixRunning);
+    CHECK(step(5000, {{Event::Focus, 1}}) == MatrixRunning);
     CHECK(press(Key::F9) == MatrixRunning && observed.screenshots == 1);
     CHECK(press(Key::Enter) == MatrixRunning);
-    CHECK(step(16, {{MatrixWheel, 0, 512, 384, 0, 1}}) == MatrixRunning);
+    CHECK(step(16, {{Event::Wheel, 0, 512, 384, 0, 1}}) == MatrixRunning);
     if (expectedResult == 4) {
         // Custom maps can have unmatched lightning endpoints. A matched
         // pair must also survive one endpoint expiring before its partner.
@@ -196,15 +197,15 @@ void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, in
         CHECK(base && base->IsBuilding());
         auto& queue = base->AsBuilding()->m_BS;
         const auto click = [&](int x, int y) {
-            CHECK(step(20, {{MatrixButtonDown, Key::MouseLeft, x, y, 0, 0},
-                            {MatrixButtonUp, Key::MouseLeft, x, y, 0, 0}}) == MatrixRunning);
+            CHECK(step(20, {{Event::ButtonDown, Key::MouseLeft, x, y},
+                            {Event::ButtonUp, Key::MouseLeft, x, y}}) == MatrixRunning);
             draw();
         };
         unsigned time = 0;
         const auto tap = [&](int x, int y) {
             time += 400;
-            CHECK(step(16, {{MatrixFingerDown, 0, x, y, time, 1.f},
-                            {MatrixFingerUp, 0, x, y, time + 35, 1.f}}) == MatrixRunning);
+            CHECK(step(16, {{Event::FingerDown, 0, x, y, time, 1.f},
+                            {Event::FingerUp, 0, x, y, time + 35, 1.f}}) == MatrixRunning);
             draw();
         };
         draw();
@@ -318,23 +319,23 @@ void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, in
         // when SDL delivered every sample during one stalled frame.
         auto& camera = g_MatrixMap->m_Camera;
         const auto start = camera.GetXYStrategy();
-        CHECK(step(0, {{MatrixFingerDown, 0, 420, 325, 1000, 1},
-                       {MatrixFingerMove, 0, 470, 380, 1030, 1},
-                       {MatrixFingerUp, 0, 470, 380, 1080, 1}}) == MatrixRunning);
+        CHECK(step(0, {{Event::FingerDown, 0, 420, 325, 1000, 1},
+                       {Event::FingerMove, 0, 470, 380, 1030, 1},
+                       {Event::FingerUp, 0, 470, 380, 1080, 1}}) == MatrixRunning);
         const auto delta = camera.GetXYStrategy() - start;
         CHECK(D3DXVec2Length(&delta) > 1 && !CMultiSelection::m_GameSelection);
-        CHECK(step(0, {{MatrixFingerDown, 0, 420, 325, 2000, 1},
-                       {MatrixFingerMove, 0, 470, 380, 2230, 1}}) == MatrixRunning);
+        CHECK(step(0, {{Event::FingerDown, 0, 420, 325, 2000, 1},
+                       {Event::FingerMove, 0, 470, 380, 2230, 1}}) == MatrixRunning);
         CHECK(CMultiSelection::m_GameSelection);
-        CHECK(step(0, {{MatrixCancel}}) == MatrixRunning);
+        CHECK(step(0, {{Event::Cancel}}) == MatrixRunning);
         CHECK(!CMultiSelection::m_GameSelection);
     }
     if (expectedResult) {
-        CHECK(step(10, {{MatrixButtonDown, Key::MouseLeft, 420, 325, 0, 0},
-                        {MatrixMotion, 0, 520, 425, 0, 0},
-                        {MatrixButtonUp, Key::MouseLeft, 520, 425, 0, 0}}) == MatrixRunning);
-        CHECK(step(10, {{MatrixButtonDown, Key::MouseMiddle, 420, 325, 0, 0},
-                        {MatrixFocus, 0, 0, 0, 0, 0}, {MatrixFocus, 1, 0, 0, 0, 0}}) == MatrixRunning);
+        CHECK(step(10, {{Event::ButtonDown, Key::MouseLeft, 420, 325},
+                        {Event::Motion, 0, 520, 425},
+                        {Event::ButtonUp, Key::MouseLeft, 520, 425}}) == MatrixRunning);
+        CHECK(step(10, {{Event::ButtonDown, Key::MouseMiddle, 420, 325},
+                        {Event::Focus, 0}, {Event::Focus, 1}}) == MatrixRunning);
     }
     if (pilot) {
         auto& player = *g_MatrixMap->GetPlayerSide();
@@ -350,9 +351,9 @@ void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, in
         CHECK(press(Key::Enter) == MatrixRunning);
         CHECK(player.IsRobotMode());
         draw();
-        CHECK(step(20, {{MatrixFingerDown, 0, 240, 480, 100, 1, 7, 1},
-                        {MatrixFingerMove, 0, 263, 445, 140, 1, 7, 1},
-                        {MatrixFingerDown, 0, 650, 275, 160, 1, 7, 2}}) == MatrixRunning);
+        CHECK(step(20, {{Event::FingerDown, 0, 240, 480, 100, 1, 7, 1},
+                        {Event::FingerMove, 0, 263, 445, 140, 1, 7, 1},
+                        {Event::FingerDown, 0, 650, 275, 160, 1, 7, 2}}) == MatrixRunning);
         CHECK(Input::actionStrength(KA_UNIT_FORWARD) > 0 && Input::actionStrength(KA_UNIT_FORWARD) < 1);
         CHECK(Input::actionStrength(KA_UNIT_RIGHT) > 0 && Input::actionStrength(KA_UNIT_RIGHT) < 1);
         CHECK(Input::isKeyPressed(KA_FIRE));
@@ -363,12 +364,12 @@ void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, in
         }
         const auto travel = robot->GetGeoCenter() - before;
         CHECK(D3DXVec3Length(&travel) > 0 && robot->AsRobot()->FindOrderLikeThat(ROT_FIRE));
-        CHECK(step(20, {{MatrixFingerMove, 0, 240, 526, 410, 1, 7, 1},
-                        {MatrixFingerUp, 0, 667, 260, 440, 1, 7, 2}}) == MatrixRunning);
+        CHECK(step(20, {{Event::FingerMove, 0, 240, 526, 410, 1, 7, 1},
+                        {Event::FingerUp, 0, 667, 260, 440, 1, 7, 2}}) == MatrixRunning);
         CHECK(Input::actionStrength(KA_UNIT_BACKWARD) == 1 && !Input::isKeyPressed(KA_FIRE));
-        CHECK(step(0, {{MatrixKeyDown, Key::W}, {MatrixFingerUp, 0, 240, 526, 480, 1, 7, 1}}) == MatrixRunning);
+        CHECK(step(0, {{Event::KeyDown, Key::W}, {Event::FingerUp, 0, 240, 526, 480, 1, 7, 1}}) == MatrixRunning);
         CHECK(Input::isVKeyPressed(Key::W) && !Input::isKeyPressed(KA_UNIT_BACKWARD));
-        CHECK(step(0, {{MatrixFingerDown, 0, 650, 275, 500, 1}, {MatrixFocus, 0}, {MatrixFocus, 1}}) == MatrixRunning);
+        CHECK(step(0, {{Event::FingerDown, 0, 650, 275, 500, 1}, {Event::Focus, 0}, {Event::Focus, 1}}) == MatrixRunning);
         CHECK(!Input::isVKeyPressed(Key::W) && !Input::isKeyPressed(KA_FIRE));
         CHECK(press(Key::Escape) == MatrixRunning && !player.IsArcadeMode());
     }
@@ -401,7 +402,7 @@ void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, in
         key(Key::Enter); // confirmation opens the statistics dialog
         CHECK(press(Key::Enter) == expectedResult);
     } else if (status == MatrixRunning) {
-        CHECK(step(0, {{MatrixClose, 0, 0, 0, 0, 0}}) == 0);
+        CHECK(step(0, {{Event::Close, 0, 0, 0, 0, 0}}) == 0);
     }
     SRobotGameState stats{};
     if (matrix_session_end(owner.release(), &stats, &error) == MatrixFailure)
@@ -443,7 +444,7 @@ int main(int argc, char** argv) {
         MatrixLaunch launch{MatrixSessionVersion, sizeof(MatrixLaunch), sizeof(settings), 721,
             argv[1], path.c_str(), invalid.c_str(), language.c_str(), briefing.c_str(), victory.c_str(),
             defeat.c_str(), planet.c_str(), &settings, &callbacks};
-        MatrixOutput sinks{&target, nullptr, screenshot, nullptr};
+        MatrixDisplay sinks{&target, nullptr, screenshot, nullptr};
         if (argc > 2) {
             CHECK(argc != 5 || std::string(argv[4]) == "pilot");
             battle(launch, sinks, argv[2], argc >= 4 ? std::stoi(argv[3]) : 50, 0, argc == 5);
