@@ -56,6 +56,7 @@ public:
     float m_Param1;
     float m_Param2;
     int m_iParam;
+    CMatrixBuilding *m_StackOwner = nullptr;  // Non-owning, only for production queue icons.
     int m_nId;
     int m_nGroup;
 

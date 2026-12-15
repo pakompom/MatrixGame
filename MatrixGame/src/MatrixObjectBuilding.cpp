@@ -1892,7 +1892,7 @@ void CBuildStack::ClearStack() {
             if (ifs->m_strName == IF_MAIN) {
                 CIFaceElement *els = ifs->m_FirstElement;
                 while (els) {
-                    if (IS_STACK_ICON(els->m_nId) && els->m_iParam == uintptr_t(m_ParentBase)) {
+                    if (els->m_StackOwner == m_ParentBase) {
                         els = ifs->DelElement(els);
                         continue;
                     }

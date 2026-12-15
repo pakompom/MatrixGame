@@ -1170,12 +1170,9 @@ bool CInterface::OnMouseLBDown() {
                         }
                         return TRUE;
                     }
-                    else if (IS_STACK_ICON(pObjectsList->m_nId)) {
-                        CIFaceElement *ne = pObjectsList->m_NextElement;
-                        CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
-                        ((CMatrixBuilding *)ps->m_ActiveObject)
-                                ->m_BS.DeleteItem((pObjectsList->m_nId - STACK_ICON) + 1);
-                        pObjectsList = ne;
+                    else if (auto *base = pObjectsList->m_StackOwner) {
+                        if (base == g_MatrixMap->GetPlayerSide()->m_ActiveObject)
+                            base->m_BS.DeleteItem(pObjectsList->m_nId - STACK_ICON + 1);
                         return TRUE;
                     }
                     else if (pObjectsList->m_strName == IF_MAP_PANEL) {
@@ -1759,7 +1756,7 @@ void CInterface::Init(void) {
                     }
                     else if (bld->m_BS.GetItemsCnt() &&
                              (pElement->m_strName == IF_STACK_ICON || pElement->m_strName == IF_STACK_OTHER ||
-                              (IS_STACK_ICON(pElement->m_nId) && pElement->m_iParam == uintptr_t(bld)))) {
+                              pElement->m_StackOwner == bld)) {
                         pElement->SetVisibility(true);
                     }
                     else if (pElement->m_strName == IF_BASE_LINE) {
@@ -4716,7 +4713,7 @@ void CIFaceList::CreateStackIcon(int num, CMatrixBuilding *base, CMatrixMapStati
                 }
             }
             if (s) {
-                s->m_iParam = uintptr_t(base);
+                s->m_StackOwner = base;
                 s->SetVisibility(false);
             }
 
@@ -4741,7 +4738,7 @@ void CIFaceList::DeleteStackIcon(int num, CMatrixBuilding *base) {
         if (ifs->m_strName == IF_MAIN) {
             CIFaceElement *els = ifs->m_FirstElement;
             while (els) {
-                if (IS_STACK_ICON(els->m_nId) && els->m_iParam == (uintptr_t)base) {
+                if (els->m_StackOwner == base) {
                     if (num == 1 && els->m_nId == STACK_ICON + 1) {
                         els = ifs->DelElement(els);
                         continue;

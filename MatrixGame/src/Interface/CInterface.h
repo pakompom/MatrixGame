@@ -82,7 +82,6 @@ class CMatrixHint;
 #define IS_ORDER_GLOW(x)      (((x - ORDERS_GLOW_ID) >= 0) && ((x - ORDERS_GLOW_ID) < 6))
 #define IS_GROUP_ICON(x)      (((x - GROUP_ICONS_ID) >= 0) && ((x - GROUP_ICONS_ID) < 9))
 #define IS_SELECTION(x)       (((x - GROUP_SELECTION_ID) >= 0) && ((x - GROUP_SELECTION_ID) < 9))
-#define IS_STACK_ICON(x)      (((x - STACK_ICON) >= 0) && ((x - STACK_ICON) < 9))
 #define IS_PREORDERING_NOSELECT                                                                            \
     (FLAG(g_IFaceList->m_IfListFlags, PREORDER_FIRE | PREORDER_MOVE | PREORDER_PATROL | PREORDER_CAPTURE | \
                                               PREORDER_TRACKUP | PREORDER_TRACKDOWN | PREORDER_BOMB |      \

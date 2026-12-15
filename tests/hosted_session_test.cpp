@@ -3,6 +3,7 @@
 #include "Session.hpp"
 #include "MatrixMap.hpp"
 #include "MatrixLogic.hpp"
+#include "MatrixObjectBuilding.hpp"
 #include "MatrixRobot.hpp"
 #include "input.hpp"
 #include "Target.h"
@@ -174,6 +175,29 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
         CHECK(lightningCount() == 1);
         for (int i = 0; i < 15; ++i) CHECK(step(20, {}) == MatrixRunning);
         CHECK(lightningCount() == 0);
+
+        // The Training base starts selected. Only visible queue portraits
+        // accept clicks, including the small slots and the promoted robot.
+        auto* base = g_MatrixMap->GetPlayerSide()->m_ActiveObject;
+        CHECK(base && base->IsBuilding());
+        const auto& queue = base->AsBuilding()->m_BS;
+        const auto click = [&](int x, int y) {
+            CHECK(step(20, {{MatrixButtonDown, Key::MouseLeft, x, y, 0, 0},
+                            {MatrixButtonUp, Key::MouseLeft, x, y, 0, 0}}) == MatrixRunning);
+            draw();
+        };
+        draw();
+        click(938, 633); // constructor
+        click(778, 549); // increase quantity to three
+        click(778, 549);
+        click(837, 564); // build
+        CHECK(queue.GetItemsCnt() == 3);
+        click(685, 682); // cancel the second robot
+        CHECK(queue.GetItemsCnt() == 2);
+        click(700, 640);
+        CHECK(queue.GetItemsCnt() == 1);
+        click(700, 640);
+        CHECK(queue.GetItemsCnt() == 0);
     }
     if (expectedResult) {
         CHECK(step(10, {{MatrixButtonDown, Key::MouseLeft, 420, 325, 0, 0},
