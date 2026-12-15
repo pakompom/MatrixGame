@@ -57,13 +57,14 @@ void drawToTexture(Texture& destination, const std::function<void()>& draw) {
     flush();
     struct Restore {
         Frame& f;
-        std::shared_ptr<Image> color;
+        std::shared_ptr<Image> color, depth;
         DrawState state;
         ~Restore() {
             f.color = std::move(color);
+            f.depth = std::move(depth);
             f.state = std::move(state);
         }
-    } restore{f, f.color, f.state};
+    } restore{f, f.color, f.depth, f.state};
     f.color = target;
     f.state.viewport = {0, 0, target->pixels.width, target->pixels.height, 0, 1};
     try {

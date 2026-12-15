@@ -335,6 +335,16 @@ void render() {
     CHECK(offscreen->GetSurfaceLevel(0, &surface) == S_OK);
     CHECK(device.ColorFill(surface, nullptr, 0x7f000000) == S_OK);
     maskPass(device, offscreen, surface);
+    const auto hostDepth = frame().depth;
+    Surface* depth;
+    CHECK(device.CreateDepthStencilSurface(8, 8, D3DFMT_D24S8, D3DMULTISAMPLE_NONE, 0,
+                                          TRUE, &depth, nullptr) == S_OK);
+    drawToTexture(*offscreen, [&] {
+        CHECK(device.SetDepthStencilSurface(depth) == S_OK);
+        CHECK(frame().depth == depth->image());
+    });
+    CHECK(frame().depth == hostDepth);
+    depth->Release();
     surface->Release();
     offscreen->Release();
     CHECK(device.CreateTexture(8, 8, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
