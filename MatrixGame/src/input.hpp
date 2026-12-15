@@ -13,6 +13,14 @@ void onKeyUp(int vk);
 
 bool isVKeyPressed(int vk);
 bool isKeyPressed(EKeyAction ka);
+float actionStrength(EKeyAction action);
+#ifdef MATRIX_HOSTED
+float touchStrength(EKeyAction action) noexcept;
+bool usingTouch() noexcept;
+float touchScale() noexcept;
+bool edgeScroll() noexcept;
+void drawTouchControls();
+#endif
 void clear();
 
 } // namespace Input

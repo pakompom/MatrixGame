@@ -8,7 +8,6 @@ file(GLOB sources CONFIGURE_DEPENDS
     "${game}/Audio/*.cpp"
     "${game}/Input/*.cpp"
     "${game}/Resources/*.cpp"
-    "${game}/Runtime/*.cpp"
     "${game}/src/*.cpp"
     "${game}/src/Effects/*.cpp"
     "${game}/src/Interface/*.cpp"
@@ -42,7 +41,6 @@ endif()
 target_include_directories(MatrixHosted PUBLIC "${game}/Hosted" "${lib}/Platform/include" PRIVATE
     "${game}" "${game}/src" "${game}/src/Interface" "${game}/src/Text"
     "${game}/Runtime" "${game}/Resources" "${game}/Input" "${game}/Audio"
-    "${lib}/Window/include"
     "${lib}/Base" "${lib}/Bitmap" "${lib}/3G" "${lib}/Render"
     "${root}/ThirdParty/sokol")
 if(EMSCRIPTEN)
@@ -58,4 +56,13 @@ else()
 endif()
 if(WIN32)
     target_link_libraries(MatrixHosted PRIVATE shell32 ole32 uuid gdi32 user32)
+endif()
+
+# SDL is optional for frame-driven hosts and tests. The SDL2 adapter borrows
+# the embedding application's event pump and never creates a second window.
+if(TARGET SDL2::SDL2)
+    target_sources(MatrixHosted PRIVATE SDL2/Input.cpp SDL2/Runtime.cpp "${lib}/Window/src/Keys.cpp")
+    target_include_directories(MatrixHosted PRIVATE "${lib}/Window/src")
+    target_compile_definitions(MatrixHosted PRIVATE MATRIX_SDL2)
+    target_link_libraries(MatrixHosted PRIVATE SDL2::SDL2)
 endif()

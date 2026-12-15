@@ -2386,6 +2386,10 @@ void CMatrixMap::Draw(void) {
 
     //_________________________________________________________________________________________________
 
+#ifdef MATRIX_HOSTED
+    if (Input::usingTouch()) Input::drawTouchControls();
+    else
+#endif
     m_Cursor.Draw();
 }
 

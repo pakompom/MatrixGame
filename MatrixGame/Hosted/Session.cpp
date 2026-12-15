@@ -6,10 +6,8 @@
 #include "MatrixGame.h"
 #include "MatrixFormGame.hpp"
 #include "MatrixMap.hpp"
-#include "MatrixMultiSelection.hpp"
-#include "Interface/CInterface.h"
+#include "BattleInput.hpp"
 #include "MatrixLogic.hpp"
-#include "FormEvents.hpp"
 #include "CFile.hpp"
 #include "CReminder.hpp"
 #include "input.hpp"
@@ -20,12 +18,11 @@
 
 #include <algorithm>
 #include <atomic>
-#include <cmath>
 #include <cstdio>
 #include <optional>
 #include <stdexcept>
 
-SMGDRangersInterface* g_RangersInterface = nullptr;
+MatrixBattleServices* g_RangersInterface = nullptr;
 int g_ExitState = 0;
 
 namespace {
@@ -53,8 +50,8 @@ std::wstring nativeText(const RobotChar* text) {
 }
 
 void validate(const MatrixLaunch* launch) {
-    if (!launch || launch->version != MatrixSessionVersion || launch->size < offsetof(MatrixLaunch, cursor)
-        || launch->settingsSize != sizeof(SRobotsSettings))
+    if (!launch || launch->version != MatrixSessionVersion || launch->size != sizeof(MatrixLaunch)
+        || launch->settingsSize != sizeof(MatrixBattleSettings))
         throw std::invalid_argument("Incompatible MatrixGame host interface");
     if (!launch->dataRoot || !launch->writeRoot || !launch->map || !*launch->map
         || !launch->settings || !launch->callbacks)
@@ -66,7 +63,7 @@ void validate(const MatrixLaunch* launch) {
     const auto& cb = *launch->callbacks;
     if (!cb.m_SoundCreate || !cb.m_SoundDestroy || !cb.m_SoundPlay || !cb.m_SoundIsPlay ||
         !cb.m_SoundVolume || !cb.m_SoundPan || !cb.m_RangersText || !cb.m_RangersTextClear ||
-        !cb.m_ProgressBar || !cb.m_Takt || !cb.m_Begin || !cb.m_MusicVolumeGet || !cb.m_MusicVolumeSet)
+        !cb.m_ProgressBar || !cb.m_MusicVolumeGet || !cb.m_MusicVolumeSet)
         throw std::invalid_argument("Missing planetary battle callback");
 }
 
@@ -78,44 +75,19 @@ struct Call {
     ~Call() { if (acquired) busy.clear(std::memory_order_release); }
 };
 
-void panCamera(float dx, float dy) {
-    auto& camera = g_MatrixMap->m_Camera;
-    // Use the same view-relative directions and map boundary as keyboard
-    // scrolling. A drag spans the visible ground width at the current zoom.
-    const auto& plane = camera.GetFrustPlaneB().norm;
-    D3DXVECTOR2 forward(plane.x, plane.y);
-    D3DXVec2Normalize(&forward, &forward);
-    const D3DXVECTOR2 right(-forward.y, forward.x);
-    const D3DXVECTOR3 offset = camera.GetLinkPoint() - camera.GetFrustumCenter();
-    const float scale = 2.f * D3DXVec3Length(&offset) * std::tan(CAM_HFOV / 2.f) / g_ScreenX;
-    auto position = camera.GetXYStrategy() + (right * dx - forward * dy) * scale;
-    const D3DXVECTOR2 center(g_MatrixMap->m_Size.x * GLOBAL_SCALE * .5f,
-                             g_MatrixMap->m_Size.y * GLOBAL_SCALE * .5f);
-    const auto difference = center - position;
-    const float radius = D3DXVec2Length(&difference);
-    const float limit = 3.f * std::max(center.x, center.y);
-    if (radius > limit) position += difference * ((radius - limit) / radius);
-    camera.SetXYStrategy(position);
-}
 }
 
 struct MatrixSession {
-    SMGDRangersInterface callbacks;
-    decltype(MatrixLaunch::warp) warp;
-    decltype(MatrixLaunch::screenshot) screenshot;
-    decltype(MatrixLaunch::copyScreen) copyScreen;
-    decltype(MatrixLaunch::cursor) cursor;
+    MatrixBattleServices callbacks;
+    MatrixOutput output;
     Base::FileEnvironment files;
     std::optional<CFormMatrixGame> form;
-    Matrix::Runtime::FormEvents events;
+    Input::BattleInput input;
     fps_counter<240> fps;
-    bool started = false, edgeScroll = false, failed = false;
-    bool pointerMoved = true, drawn = false;
-    D3DXVECTOR2 drive{0, 0};
+    bool started = false, failed = false;
 
-    explicit MatrixSession(const MatrixLaunch& request)
-        : callbacks(*request.callbacks), warp(request.warp), screenshot(request.screenshot),
-          copyScreen(request.copyScreen), cursor(request.size >= sizeof(MatrixLaunch) ? request.cursor : nullptr),
+    MatrixSession(const MatrixLaunch& request, const MatrixOutput& sinks)
+        : callbacks(*request.callbacks), output(sinks),
           files(Matrix::IO::pathFromUtf8(request.dataRoot), Matrix::IO::pathFromUtf8(request.writeRoot),
                 std::array<std::filesystem::path, 1>{"DATA/robots.pkg"}) {}
 
@@ -129,16 +101,18 @@ struct MatrixSession {
         g_ExitState = 0;
         g_RangersInterface = &callbacks;
         started = true;
-        CGame::Init(request.target, map.c_str(), request.seed, request.settings,
+        CGame::Init(output.target, map.c_str(), request.seed, request.settings,
                     language.empty() ? nullptr : language.c_str(), briefing.c_str(),
                     victory.c_str(), defeat.c_str(), planet.c_str());
         form.emplace();
+        input.attach(*form);
         FormChange(&*form);
         SETFLAG(g_Flags, GFLAG_APPACTIVE);
         RESETFLAG(g_Flags, GFLAG_EXITLOOP);
     }
 
     bool close() noexcept {
+        input.detach();
         const bool ok = !started || CGame::SafeFree();
         form.reset();
         g_RangersInterface = nullptr;
@@ -146,106 +120,16 @@ struct MatrixSession {
         return ok;
     }
 
-    void pan(float dx, float dy) {
-        if (FLAG(g_MatrixMap->m_Flags, MMFLAG_DIALOG_MODE)) return;
-        auto& side = *g_MatrixMap->GetPlayerSide();
-        if (!side.IsArcadeMode()) return panCamera(dx, dy);
-        if (!side.IsRobotMode()) return;
-
-        // GameTouch reports the inverse drag for camera panning. In direct
-        // control follow the fingers, with up meaning forward. Clamp travel
-        // so reversing direction never requires dragging back across the view.
-        const float scale = 10.f / std::min(g_ScreenX, g_ScreenY);
-        const bool forward = Matrix::Host::pilotAction(KA_UNIT_FORWARD);
-        const bool backward = Matrix::Host::pilotAction(KA_UNIT_BACKWARD);
-        drive.x = std::clamp(drive.x - dx * scale, -1.f, 1.f);
-        drive.y = std::clamp(drive.y + dy * scale, -1.f, 1.f);
-        if (!forward && Matrix::Host::pilotAction(KA_UNIT_FORWARD)) side.OnForward(true);
-        if (!backward && Matrix::Host::pilotAction(KA_UNIT_BACKWARD)) side.OnBackward(true);
-    }
-
-    void dispatch(const MatrixEvent& e) {
-        using namespace Matrix::Windowing;
-        using Key = Matrix::Input::Key;
-        const Metrics size{g_ScreenX, g_ScreenY, g_ScreenX, g_ScreenY};
-        const auto send = [&](const Event& event) { events.dispatch(*form, event, size); };
-        const float x = float(e.x), y = float(e.y);
-        if (e.kind == MatrixClose) {
-            SETFLAG(g_Flags, GFLAG_APPCLOSE);
-            return;
-        }
-        if (e.kind == MatrixFocus) {
-            if (e.code) SETFLAG(g_Flags, GFLAG_APPACTIVE);
-            else {
-                RESETFLAG(g_Flags, GFLAG_APPACTIVE);
-                drive = {0, 0};
-                g_MatrixMap->MouseCam(false);
-                RESETFLAG(g_IFaceList->m_IfListFlags, MINIMAP_BUTTON_DOWN | MINIMAP_ENABLE_DRAG);
-                if (CMultiSelection::m_GameSelection) {
-                    CMultiSelection::m_GameSelection->End(false);
-                    CMultiSelection::m_GameSelection = nullptr;
-                }
-                pointerMoved = true;
-            }
-            send(FocusEvent{e.code != 0});
-            return;
-        }
-        if (!FLAG(g_Flags, GFLAG_APPACTIVE)) return;
-        const bool atCursor = e.x == g_MatrixMap->m_Cursor.GetPosX() && e.y == g_MatrixMap->m_Cursor.GetPosY();
-        switch (e.kind) {
-        case MatrixKeyDown:
-        case MatrixKeyUp:
-            if (e.code > 0 && e.code <= 255)
-                send(KeyEvent{Key(e.code), e.kind == MatrixKeyDown, false});
-            break;
-        case MatrixMotion:
-            pointerMoved |= !atCursor;
-            send(MotionEvent{x, y, 0, 0});
-            break;
-        case MatrixButtonDown:
-        case MatrixButtonUp:
-        case MatrixButtonDouble:
-            if (e.code <= 0 || e.code > 6) break;
-            // A tap can move, press and release between two rendered frames.
-            // Recompute only the changed hit tests before routing the click.
-            if (!atCursor) send(MotionEvent{x, y, 0, 0});
-            if (pointerMoved || !atCursor) {
-                g_IFaceList->UpdatePointerFocus();
-                if (drawn && g_IFaceList->m_InFocus == UNKNOWN) g_MatrixMap->UpdatePointerTrace();
-                pointerMoved = false;
-            }
-            send(ButtonEvent{Key(e.code), e.kind != MatrixButtonUp, e.kind == MatrixButtonDouble ? 2u : 1u, x, y});
-            break;
-        case MatrixWheel:
-            send(WheelEvent{0, std::clamp(e.dy, -16.f, 16.f), x, y});
-            break;
-        case MatrixPan:
-            if (std::isfinite(e.dx) && std::isfinite(e.dy)) pan(e.dx, e.dy);
-            break;
-        case MatrixPanEnd:
-            drive = {0, 0};
-            break;
-        default: throw std::invalid_argument("Invalid battle input event");
-        }
-    }
-
-    int step(int elapsedMs, int allowEdgeScroll, const MatrixEvent* input, int count) {
-        if (elapsedMs < 0 || count < 0 || (count && !input))
+    int step(int elapsedMs, int allowEdgeScroll, const MatrixEvent* events, int count) {
+        if (elapsedMs < 0 || count < 0 || (count && !events))
             throw std::invalid_argument("Invalid battle step");
-        edgeScroll = allowEdgeScroll != 0;
-        for (int i = 0; i < count && !FLAG(g_Flags, GFLAG_EXITLOOP | GFLAG_APPCLOSE); ++i) {
-            if (input[i].kind == MatrixFocus) elapsedMs = 0;
-            dispatch(input[i]);
-        }
+        input.process(events, count, elapsedMs, allowEdgeScroll != 0);
         if (FLAG(g_Flags, GFLAG_APPACTIVE) && !FLAG(g_Flags, GFLAG_EXITLOOP | GFLAG_APPCLOSE)) {
             const int rate = FLAG(g_Flags, GFLAG_4SPEED) ? 4 : 1;
             const int delta = std::min(elapsedMs, 100 / rate) * rate;
             lgr.add_ticks(delta);
             Base::SRemindCore::Takt(delta);
             form->Takt(delta);
-            if ((drive.x || drive.y) && (!g_MatrixMap->GetPlayerSide()->IsRobotMode() ||
-                                         FLAG(g_MatrixMap->m_Flags, MMFLAG_DIALOG_MODE)))
-                drive = {0, 0};
         }
         if (FLAG(g_Flags, GFLAG_APPCLOSE)) return 0;
         return FLAG(g_Flags, GFLAG_EXITLOOP) ? g_ExitState : MatrixRunning;
@@ -262,8 +146,7 @@ struct MatrixSession {
             throw;
         }
         Matrix::Render::endFrame();
-        pointerMoved = false;
-        drawn = true;
+        input.frameDrawn();
         fps++;
         g_DrawFPS = int(fps.count());
     }
@@ -280,34 +163,16 @@ bool valid(MatrixSession* session, const Call& call, MatrixError* error) noexcep
 }
 
 namespace Matrix::Host {
-bool edgeScroll() noexcept { return active && active->edgeScroll; }
-bool pilotAction(EKeyAction action) noexcept {
-    if (!active) return false;
-    constexpr float deadZone = .3f;
-    switch (action) {
-    case KA_UNIT_FORWARD: return active->drive.y > deadZone;
-    case KA_UNIT_BACKWARD: return active->drive.y < -deadZone;
-    case KA_UNIT_LEFT: return active->drive.x < -deadZone;
-    case KA_UNIT_RIGHT: return active->drive.x > deadZone;
-    default: return false;
-    }
-}
-bool supportsCursor() noexcept { return active && active->cursor; }
+bool supportsCursor() noexcept { return active && active->output.cursor; }
 bool setCursor(const MatrixCursorSheet* sheet, int frame) noexcept {
-    return supportsCursor() && active->cursor(sheet, frame);
-}
-void warpPointer(int x, int y) noexcept {
-    if (active && active->warp) active->warp(x, y);
+    return supportsCursor() && active->output.cursor(active->output.context, sheet, frame);
 }
 void screenshot() noexcept {
-    if (active && active->screenshot) active->screenshot();
-}
-bool copyScreenPixels(void* rgba, int width, int height, int pitch) noexcept {
-    return active && active->copyScreen && active->copyScreen(rgba, width, height, pitch);
+    if (active && active->output.screenshot) active->output.screenshot(active->output.context);
 }
 }
 
-MatrixSession* MATRIX_ENTRY matrix_session_begin(const MatrixLaunch* launch, MatrixError* error) noexcept {
+MatrixSession* MATRIX_ENTRY matrix_session_begin(const MatrixLaunch* launch, const MatrixOutput* output, MatrixError* error) noexcept {
     Call call;
     if (!call.acquired || active) {
         report(error, "A planetary battle is already active");
@@ -315,7 +180,8 @@ MatrixSession* MATRIX_ENTRY matrix_session_begin(const MatrixLaunch* launch, Mat
     }
     try {
         validate(launch);
-        active.emplace(*launch);
+        if (!output) throw std::invalid_argument("Missing battle output");
+        active.emplace(*launch, *output);
         active->start(*launch);
         return &*active;
     } catch (...) {

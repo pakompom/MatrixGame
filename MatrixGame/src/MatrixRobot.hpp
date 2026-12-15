@@ -463,7 +463,7 @@ public:
     bool Seek(const D3DXVECTOR3 &dest, bool &rotate, bool end_path,
               bool back = false);                   // поиск вектора смещения робота
     void RotateHull(const D3DXVECTOR3 &direction);  // поворот башни
-    bool RotateRobot(const D3DXVECTOR3 &dest, float *rotateangle = NULL);  // поворот робота
+    bool RotateRobot(const D3DXVECTOR3 &dest, float *rotateangle = NULL, float strength = 1.f);  // поворот робота
     void Decelerate();                                                     // замедление
     void RobotWeaponInit();                                                // инициализация оружия
     void HitTo(CMatrixMapStatic *hit, const D3DXVECTOR3 &pos);

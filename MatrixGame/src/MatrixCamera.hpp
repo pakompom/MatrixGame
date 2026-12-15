@@ -194,6 +194,8 @@ class CMatrixCamera : public CMain {
     }
 
     void CalcLinkPoint(D3DXVECTOR3 &lp, float &angz);
+    void ClampStrategyPosition();
+    void ZoomBy(float step);
 
     friend struct SAutoFlyData;
 
@@ -249,23 +251,10 @@ public:
     void RotUp(void) { SETFLAG(m_Flags, CAM_ACTION_ROT_UP); }
     void RotDown(void) { SETFLAG(m_Flags, CAM_ACTION_ROT_DOWN); }
 
-    void ZoomOutStep(void) {
-        m_DistParam[m_ModeIndex] += g_Config.m_CamParams[m_ModeIndex].m_CamMouseWheelStep * 4.5f;  // 1.5f;
-        if (m_DistParam[m_ModeIndex] > 4.0f)
-            m_DistParam[m_ModeIndex] = 4.0f;
-        if (m_DistParam[m_ModeIndex] < 0.25f)
-            m_DistParam[m_ModeIndex] = 0.25f;
-        // if (m_DistParam[m_ModeIndex] < 0.0f)  m_DistParam[m_ModeIndex] = 0.0f;
-    }
-
-    void ZoomInStep(void) {
-        m_DistParam[m_ModeIndex] -= g_Config.m_CamParams[m_ModeIndex].m_CamMouseWheelStep * 4.5f;  // 1.5f;
-        if (m_DistParam[m_ModeIndex] > 4.0f)
-            m_DistParam[m_ModeIndex] = 4.0f;
-        if (m_DistParam[m_ModeIndex] < 0.25f)
-            m_DistParam[m_ModeIndex] = 0.25f;
-        // if (m_DistParam[m_ModeIndex] < 0.0f)  m_DistParam[m_ModeIndex] = 0.0f;
-    }
+    void ZoomOutStep() { ZoomBy(g_Config.m_CamParams[m_ModeIndex].m_CamMouseWheelStep * 4.5f); }
+    void ZoomInStep() { ZoomBy(-g_Config.m_CamParams[m_ModeIndex].m_CamMouseWheelStep * 4.5f); }
+    void TransformView(float zoom, float yaw, float pitch);
+    void DragGround(CPoint from, CPoint to, float groundZ);
 
     void RotUpStep(void) {
         m_AngleParam[m_ModeIndex] += g_Config.m_CamParams[m_ModeIndex].m_CamMouseWheelStep;

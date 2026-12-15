@@ -9,6 +9,7 @@
 #include "Interface/CIFaceMenu.h"
 #include "Interface/CIFaceStatic.h"
 #include "MatrixRobot.hpp"
+#include "MatrixMultiSelection.hpp"
 #include "Image.hpp"
 #include "input.hpp"
 #include "Target.h"
@@ -29,9 +30,11 @@ using Matrix::Input::Key;
 struct Output {
     fs::path directory;
     Output() {
-        directory = fs::temp_directory_path() /
-            ("matrix-battle-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
-        CHECK(fs::create_directory(directory));
+        const auto id = std::to_string(std::chrono::steady_clock::now().time_since_epoch().count());
+        int suffix = 0;
+        do {
+            directory = fs::temp_directory_path() / ("matrix-battle-" + id + "-" + std::to_string(suffix++));
+        } while (!fs::create_directory(directory));
     }
     ~Output() {
         std::error_code ec;
@@ -270,6 +273,21 @@ void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, in
         CHECK(base->AsBuilding()->GetPlacesForTurrets(pads) == available - 1);
         queue.DeleteItem(1);
         CHECK(base->AsBuilding()->GetPlacesForTurrets(pads) == available);
+
+        // The same movement pans or selects based on contact time, even
+        // when SDL delivered every sample during one stalled frame.
+        auto& camera = g_MatrixMap->m_Camera;
+        const auto start = camera.GetXYStrategy();
+        CHECK(step(0, {{MatrixFingerDown, 0, 420, 325, 1000, 1},
+                       {MatrixFingerMove, 0, 470, 380, 1030, 1},
+                       {MatrixFingerUp, 0, 470, 380, 1080, 1}}) == MatrixRunning);
+        const auto delta = camera.GetXYStrategy() - start;
+        CHECK(D3DXVec2Length(&delta) > 1 && !CMultiSelection::m_GameSelection);
+        CHECK(step(0, {{MatrixFingerDown, 0, 420, 325, 2000, 1},
+                       {MatrixFingerMove, 0, 470, 380, 2230, 1}}) == MatrixRunning);
+        CHECK(CMultiSelection::m_GameSelection);
+        CHECK(step(0, {{MatrixCancel}}) == MatrixRunning);
+        CHECK(!CMultiSelection::m_GameSelection);
     }
     if (expectedResult) {
         CHECK(step(10, {{MatrixButtonDown, Key::MouseLeft, 420, 325, 0, 0},
@@ -291,6 +309,27 @@ void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, in
         player.Select(ROBOT, nullptr);
         CHECK(press(Key::Enter) == MatrixRunning);
         CHECK(player.IsRobotMode());
+        draw();
+        CHECK(step(20, {{MatrixFingerDown, 0, 240, 480, 100, 1, 7, 1},
+                        {MatrixFingerMove, 0, 263, 445, 140, 1, 7, 1},
+                        {MatrixFingerDown, 0, 650, 275, 160, 1, 7, 2}}) == MatrixRunning);
+        CHECK(Input::actionStrength(KA_UNIT_FORWARD) > 0 && Input::actionStrength(KA_UNIT_FORWARD) < 1);
+        CHECK(Input::actionStrength(KA_UNIT_RIGHT) > 0 && Input::actionStrength(KA_UNIT_RIGHT) < 1);
+        CHECK(Input::isKeyPressed(KA_FIRE));
+        const auto before = robot->GetGeoCenter();
+        for (int i = 0; i < 10; ++i) {
+            CHECK(step(20, {}) == MatrixRunning);
+            draw();
+        }
+        const auto travel = robot->GetGeoCenter() - before;
+        CHECK(D3DXVec3Length(&travel) > 0 && robot->AsRobot()->FindOrderLikeThat(ROT_FIRE));
+        CHECK(step(20, {{MatrixFingerMove, 0, 240, 526, 410, 1, 7, 1},
+                        {MatrixFingerUp, 0, 667, 260, 440, 1, 7, 2}}) == MatrixRunning);
+        CHECK(Input::actionStrength(KA_UNIT_BACKWARD) == 1 && !Input::isKeyPressed(KA_FIRE));
+        CHECK(step(0, {{MatrixKeyDown, Key::W}, {MatrixFingerUp, 0, 240, 526, 480, 1, 7, 1}}) == MatrixRunning);
+        CHECK(Input::isVKeyPressed(Key::W) && !Input::isKeyPressed(KA_UNIT_BACKWARD));
+        CHECK(step(0, {{MatrixFingerDown, 0, 650, 275, 500, 1}, {MatrixFocus, 0}, {MatrixFocus, 1}}) == MatrixRunning);
+        CHECK(!Input::isVKeyPressed(Key::W) && !Input::isKeyPressed(KA_FIRE));
         CHECK(press(Key::Escape) == MatrixRunning && !player.IsArcadeMode());
     }
     int status = MatrixRunning;

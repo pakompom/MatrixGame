@@ -632,6 +632,47 @@ CMatrixCamera::CMatrixCamera(void) {
     m_AFD = NULL;
 }
 
+void CMatrixCamera::ClampStrategyPosition() {
+    const D3DXVECTOR2 center(g_MatrixMap->m_Size.x * GLOBAL_SCALE / 2, g_MatrixMap->m_Size.y * GLOBAL_SCALE / 2);
+    const auto offset = m_XY_Strategy - center;
+    const float radius = D3DXVec2Length(&offset);
+    const float limit = 3 * std::max(center.x, center.y);
+    if (radius > limit) m_XY_Strategy = center + offset * (limit / radius);
+}
+
+void CMatrixCamera::ZoomBy(float step) {
+    auto& distance = m_DistParam[m_ModeIndex];
+    distance = std::clamp(distance + step, .25f, 4.f);
+}
+
+void CMatrixCamera::TransformView(float zoom, float yaw, float pitch) {
+    ZoomBy(m_DistParam[m_ModeIndex] * (zoom - 1.f));
+    if (m_ModeIndex == CAMERA_STRATEGY) {
+        m_Ang_Strategy = float(AngleNorm(m_Ang_Strategy + yaw));
+        auto& angle = m_AngleParam[CAMERA_STRATEGY];
+        angle = std::clamp(angle + pitch, 0.f, 1.f);
+    }
+}
+
+void CMatrixCamera::DragGround(CPoint from, CPoint to, float groundZ) {
+    if (m_ModeIndex != CAMERA_STRATEGY) return;
+    // Intersect both rays with the plane grabbed on touch-down. The actual
+    // projection accounts for aspect ratio, pitch and zoom. At the horizon
+    // use the same drag at screen centre to avoid unbounded intersections.
+    D3DXVECTOR3 a, b;
+    CalcPickVector(from, a);
+    CalcPickVector(to, b);
+    if (std::max(a.z, b.z) > -.18f) {
+        const CPoint centre(g_ScreenX / 2, g_ScreenY / 2);
+        CalcPickVector(centre, a);
+        CalcPickVector({centre.x + to.x - from.x, centre.y + to.y - from.y}, b);
+    }
+    const float height = std::max(1.f, m_FrustumCenter.z - groundZ);
+    const auto shift = a * (height / std::max(-a.z, .18f)) - b * (height / std::max(-b.z, .18f));
+    SetXYStrategy(m_XY_Strategy + D3DXVECTOR2(shift.x, shift.y));
+    ClampStrategyPosition();
+}
+
 void CMatrixCamera::ResetAngles(void) {
     m_Ang_Strategy = g_Config.m_CamBaseAngleZ + g_MatrixMap->m_CameraAngle;
     for (int i = 0; i < CAMERA_PARAM_CNT; ++i) {
@@ -1011,13 +1052,7 @@ void CMatrixCamera::Takt(float ms) {
                 m_XY_Strategy += bDir;
             }
 
-            D3DXVECTOR2 ccc(g_MatrixMap->m_Size.x * GLOBAL_SCALE / 2, g_MatrixMap->m_Size.y * GLOBAL_SCALE / 2);
-            D3DXVECTOR2 bd(ccc - m_XY_Strategy);
-            float r = D3DXVec2Length(&bd);
-            float rlim = 3 * std::max(ccc.x, ccc.y);
-            if (r > rlim) {
-                m_XY_Strategy += bd * INVERT(r) * (r - rlim);
-            }
+            ClampStrategyPosition();
         }
         else {
             RESETFLAG(m_Flags,

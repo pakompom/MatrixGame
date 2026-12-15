@@ -923,14 +923,8 @@ void CMatrixRobotAI::LogicTakt(int ms) {
 
     if (this == (CMatrixRobotAI *)g_MatrixMap->GetPlayerSide()
                         ->GetArcadedObject() /* && !Input::is_down(Input::Key::MouseRight)*/) {
-        if (isKeyPressed(KA_UNIT_LEFT) || isKeyPressed(KA_UNIT_LEFT_ALT))
-        {
-            RotateRobotLeft();
-        }
-        if (isKeyPressed(KA_UNIT_RIGHT) || isKeyPressed(KA_UNIT_RIGHT_ALT))
-        {
-            RotateRobotRight();
-        }
+        if (isKeyPressed(KA_UNIT_LEFT) || isKeyPressed(KA_UNIT_LEFT_ALT)) RotateRobotLeft();
+        if (isKeyPressed(KA_UNIT_RIGHT) || isKeyPressed(KA_UNIT_RIGHT_ALT)) RotateRobotRight();
         if (isKeyPressed(KA_FIRE))
         {
             if (!FindOrderLikeThat(ROT_FIRE) && g_IFaceList->m_InFocus != INTERFACE) {
@@ -963,7 +957,11 @@ void CMatrixRobotAI::LogicTakt(int ms) {
         dest.x += m_PosX;
         dest.y += m_PosY;
 
-        RotateRobot(dest);
+        const bool left = FLAG(m_ObjectState, ROBOT_FLAG_ROT_LEFT);
+        const float turn = this == g_MatrixMap->GetPlayerSide()->GetArcadedObject()
+            ? std::max(Input::actionStrength(left ? KA_UNIT_LEFT : KA_UNIT_RIGHT),
+                       Input::actionStrength(left ? KA_UNIT_LEFT_ALT : KA_UNIT_RIGHT_ALT)) : 0;
+        RotateRobot(dest, nullptr, turn > 0 ? turn : 1.f);
         RESETFLAG(m_ObjectState, ROBOT_FLAG_ROT_LEFT | ROBOT_FLAG_ROT_RIGHT);
     }
     DCP();
@@ -986,21 +984,14 @@ void CMatrixRobotAI::LogicTakt(int ms) {
             case ROT_MOVE_TO_BACK: {
                 DCP();
                 if (this == (CMatrixRobotAI *)g_MatrixMap->GetPlayerSide()->GetArcadedObject()) {
-                    if (isKeyPressed(KA_UNIT_FORWARD) || isKeyPressed(KA_UNIT_FORWARD_ALT))
-                    {
-                        D3DXVECTOR3 dest(m_PosX, m_PosY, 0);
-                        dest += m_Forward * m_maxSpeed;
-                        LowLevelMove(ms, dest, true, true, false);
+                    const float forward = std::max(Input::actionStrength(KA_UNIT_FORWARD), Input::actionStrength(KA_UNIT_FORWARD_ALT));
+                    const float reverse = std::max(Input::actionStrength(KA_UNIT_BACKWARD), Input::actionStrength(KA_UNIT_BACKWARD_ALT));
+                    const float throttle = forward > 0 ? forward : -reverse;
+                    if (throttle != 0) {
+                        const D3DXVECTOR3 dest = D3DXVECTOR3(m_PosX, m_PosY, 0) + m_Forward * (m_maxSpeed * throttle);
+                        LowLevelMove(ms, dest, true, true, false, throttle < 0);
                     }
-                    else if (isKeyPressed(KA_UNIT_BACKWARD) || isKeyPressed(KA_UNIT_BACKWARD_ALT))
-                    {
-                        D3DXVECTOR3 dest(m_PosX, m_PosY, 0);
-                        dest -= m_Forward * m_maxSpeed;
-                        LowLevelMove(ms, dest, true, true, false, true);
-                    }
-                    else {
-                        StopMoving();
-                    }
+                    else StopMoving();
                     MapPosCalc();
                     break;
                 }
@@ -2296,7 +2287,7 @@ void CMatrixRobotAI::RotateHull(const D3DXVECTOR3 &dest) {
     RChange(MR_Matrix | MR_ShadowProjTex | MR_ShadowStencil);
 }
 
-bool CMatrixRobotAI::RotateRobot(const D3DXVECTOR3 &dest, float *rotateangle) {
+bool CMatrixRobotAI::RotateRobot(const D3DXVECTOR3 &dest, float *rotateangle, float strength) {
     RChange(MR_Matrix | MR_ShadowProjTex | MR_ShadowStencil);
 
     // SwitchAnimation(ANIMATION_ROTATE);
@@ -2304,7 +2295,7 @@ bool CMatrixRobotAI::RotateRobot(const D3DXVECTOR3 &dest, float *rotateangle) {
 
     D3DXVECTOR3 destDirN(0, 0, 0), destDir(0, 0, 0), forward(0, 0, 0);
 
-    float rot_speed = m_maxRotationSpeed * m_SyncMul;
+    float rot_speed = m_maxRotationSpeed * m_SyncMul * strength;
 
     destDir = dest - D3DXVECTOR3(m_PosX, m_PosY, 0);
     destDir.z = 0;

@@ -8,6 +8,7 @@
 #include "CFile.hpp"
 #ifdef MATRIX_HOSTED
 #include "HostServices.hpp"
+#include "Session.hpp"
 #endif
 
 #define CURSOR_Z 0.0f

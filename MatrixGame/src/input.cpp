@@ -1,18 +1,16 @@
-#include <input.hpp>
-#include <MatrixConfig.hpp>
-#ifdef MATRIX_HOSTED
-#include "HostServices.hpp"
-#endif
+#include "input.hpp"
+#include "MatrixConfig.hpp"
 
 extern CMatrixConfig g_Config;
 namespace Input {
-bool isKeyPressed(EKeyAction action) {
+float actionStrength(EKeyAction action) {
+    if (action < 0 || action >= KA_LAST) return 0;
+    if (isVKeyPressed(g_Config.m_KeyActions[action])) return 1;
 #ifdef MATRIX_HOSTED
-    // Manual driving gestures add to the configured keys. Releasing a touch
-    // must not release a physical key held at the same time.
-    if (action >= KA_UNIT_FORWARD && action <= KA_UNIT_RIGHT && Matrix::Host::pilotAction(action))
-        return true;
+    if (action >= KA_UNIT_FORWARD && action <= KA_FIRE) return touchStrength(action);
 #endif
-    return action >= 0 && action < KA_LAST && isVKeyPressed(g_Config.m_KeyActions[action]);
+    return 0;
 }
+
+bool isKeyPressed(EKeyAction action) { return actionStrength(action) > 0; }
 }

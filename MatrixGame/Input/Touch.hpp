@@ -1,0 +1,46 @@
+// MatrixGame - SR2 Planetary battles engine
+// Licensed under GPLv2 or any later version; see LICENSE.
+#pragma once
+#include "Session.hpp"
+#include "BaseDef.hpp"
+
+class CFormMatrixGame;
+class CMatrixMapStatic;
+enum EKeyAction : int;
+
+namespace Input {
+class TouchControls {
+    using Point = Base::CPoint;
+    enum Role { Free, Consumed, Hud, Minimap, World, Pan, Marquee, Place, Camera, Drive, Aim };
+    struct Finger {
+        Role role = Free;
+        std::int64_t device = 0, id = 0;
+        Point start{0, 0}, pos{0, 0};
+        std::uint32_t down = 0, age = 0;
+        bool moved = false;
+    } fingers[2];
+    float dp = 1, groundZ = 0, turn = 0, throttle = 0;
+    float zoom = 1, yaw = 0, pitch = 0;
+    bool pilot = false, doubleTap = false;
+    Point lastTap{0, 0};
+    std::uint32_t lastTime = 0;
+    CMatrixMapStatic* lock = nullptr; // identity only, matched against the visible list each tick
+
+    void begin(Finger& finger, Finger& other);
+    void transform();
+    void steer(Finger& finger);
+    void aim(const Finger& finger);
+    void tap(Point p, std::uint32_t time);
+    void release(CFormMatrixGame& form, Finger& finger, Finger& other, std::uint32_t time);
+
+public:
+    bool active = false;
+    float scale() const noexcept { return dp; }
+    void contact(CFormMatrixGame& form, const MatrixEvent& event);
+    void update(int elapsedMs);
+    void reset();
+    bool back();
+    float strength(EKeyAction action) const noexcept;
+    void draw() const;
+};
+}

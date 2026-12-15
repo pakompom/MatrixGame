@@ -1,0 +1,359 @@
+// MatrixGame - SR2 Planetary battles engine
+// Licensed under GPLv2 or any later version; see LICENSE.
+#include "Touch.hpp"
+#include "MatrixFormGame.hpp"
+#include "MatrixMap.hpp"
+#include "MatrixRobot.hpp"
+#include "MatrixMultiSelection.hpp"
+#include "Interface/CInterface.h"
+#include "Interface/CIFaceMenu.h"
+#include "input.hpp"
+#include <algorithm>
+#include <cmath>
+
+namespace Input {
+namespace {
+using Point = Base::CPoint;
+constexpr unsigned MarqueeDelay = 220, OrderDelay = 350;
+constexpr float StickRadius = 46.f;
+
+bool dialog() { return FLAG(g_MatrixMap->m_Flags, MMFLAG_DIALOG_MODE); }
+bool popup() { return FLAG(g_IFaceList->m_IfListFlags, POPUP_MENU_ACTIVE) && g_PopupMenu; }
+bool constructor() {
+    auto* panel = g_MatrixMap->GetPlayerSide()->m_ConstructPanel;
+    return panel && panel->IsActive();
+}
+bool focus(Point point) {
+    g_MatrixMap->m_Cursor.SetPos(point);
+    g_IFaceList->UpdatePointerFocus();
+    return g_IFaceList->m_InFocus == INTERFACE;
+}
+float distance(Point a, Point b) { return std::hypot(float(a.x - b.x), float(a.y - b.y)); }
+
+Point screen(CMatrixMapStatic& object) {
+    const auto p = g_MatrixMap->m_Camera.ProjectNorm(object.GetGeoCenter());
+    if (p.z <= 0 || !(std::abs(p.x) <= 1 && std::abs(p.y) <= 1)) return {-1, -1};
+    return {int((p.x + 1) * g_ScreenX * .5f), int((1 - p.y) * g_ScreenY * .5f)};
+}
+
+// Only consider objects in the rendered view. Never dereference a remembered
+// target until it is matched against the current list of living units.
+CMatrixMapStatic* nearPoint(Point p, float radius, bool enemies, CMatrixMapStatic* previous = nullptr) {
+    CMatrixMapStatic* best = nullptr;
+    float closest = radius;
+    for (int i = 0; i < CMatrixMapStatic::GetVisObjCnt(); ++i) {
+        auto* obj = CMatrixMapStatic::GetVisObj(i);
+        if (!obj->IsVisible() || !obj->IsLive() || (enemies && obj->GetSide() <= PLAYER_SIDE)) continue;
+        const auto centre = screen(*obj);
+        if (centre.x < 0) continue;
+        const float d = distance(p, centre);
+        if (obj == previous && d < 2 * radius) return obj;
+        if (d < closest) {
+            closest = d;
+            best = obj;
+        }
+    }
+    return best;
+}
+
+void cancelOrder() {
+    auto& side = *g_MatrixMap->GetPlayerSide();
+    if (side.m_CurrentAction == BUILDING_TURRET) {
+        side.m_CannonForBuild.Delete();
+        side.m_CurrentAction = NOTHING_SPECIAL;
+    }
+    g_IFaceList->ResetOrderingMode();
+}
+}
+
+void TouchControls::reset() {
+    if (active && CMultiSelection::m_GameSelection) {
+        CMultiSelection::m_GameSelection->End(false);
+        CMultiSelection::m_GameSelection = nullptr;
+    }
+    fingers[0] = fingers[1] = {};
+    turn = throttle = 0;
+    lock = nullptr;
+    doubleTap = false;
+}
+
+bool TouchControls::back() {
+    if (!active || dialog()) return false;
+    reset();
+    if (popup()) g_PopupMenu->ResetMenu(true);
+    else if (constructor()) g_MatrixMap->GetPlayerSide()->m_ConstructPanel->ResetGroupNClose();
+    else if (IS_PREORDERING || g_MatrixMap->GetPlayerSide()->m_CurrentAction == BUILDING_TURRET) cancelOrder();
+    else return false; // the regular Escape binding exits the pilot or opens the menu
+    return true;
+}
+
+void TouchControls::begin(Finger& f, Finger& other) {
+    auto& map = *g_MatrixMap;
+    auto& side = *map.GetPlayerSide();
+    const bool hit = focus(f.pos);
+    if (dialog() || popup() || constructor() || hit) {
+        if (other.role != Free && other.role != Drive) return;
+        D3DXVECTOR2 point;
+        const bool minimap = hit && !dialog() && !constructor() && g_IFaceList->m_FocusedInterface->m_strName == IF_MINI_MAP
+                             && map.m_Minimap.CalcMinimap2World(point);
+        f.role = minimap ? Minimap : Hud;
+        return;
+    }
+    if (other.role == Hud || other.role == Minimap || other.role == Consumed || other.role == Marquee) return;
+    if (pilot) {
+        if (other.role != Drive && f.pos.x < g_ScreenX * .43f && f.pos.y > g_ScreenY * .43f) {
+            f.role = Drive;
+            return;
+        }
+        if (other.role != Aim) {
+            f.role = Aim;
+            return;
+        }
+    }
+    if (other.role != Free) {
+        f.role = other.role = Camera;
+        other.start = other.pos;
+        zoom = 1;
+        pitch = yaw = 0;
+        lock = nullptr;
+        return;
+    }
+    map.UpdatePointerTrace();
+    f.role = side.m_CurrentAction == BUILDING_TURRET ? Place : World;
+    groundZ = map.m_TraceStopObj == TRACE_STOP_NONE ? map.m_Camera.GetLinkPoint().z : map.m_TraceStopPos.z;
+}
+
+void TouchControls::transform() {
+    const auto& a = fingers[0];
+    const auto& b = fingers[1];
+    if (!a.moved && !b.moved) return;
+    const auto angle = [](Point p, Point q) { return std::atan2(float(q.y - p.y), float(q.x - p.x)); };
+    const float start = distance(a.start, b.start), span = distance(a.pos, b.pos);
+    if (std::min(start, span) < 12 * dp) return;
+    const auto beyond = [](float delta, float threshold) {
+        return std::copysign(std::max(0.f, std::abs(delta) - threshold), delta);
+    };
+    // Measure against the starting pair rather than accumulating jitter as
+    // individual SDL motion samples arrive for alternating fingers.
+    const float scale = start / (start + beyond(span - start, 5 * dp));
+    const float twist = beyond(std::remainder(angle(a.pos, b.pos) - angle(a.start, b.start), 2.f * pi_f), .18f);
+    const int dy1 = a.pos.y - a.start.y, dy2 = b.pos.y - b.start.y;
+    const float slide = (dy1 > 0) == (dy2 > 0) ? std::copysign(float(std::min(std::abs(dy1), std::abs(dy2))), float(dy1)) : 0;
+    const float tilt = -2.f * beyond(slide, 8 * dp) / g_ScreenY;
+    g_MatrixMap->m_Camera.TransformView(scale / zoom, yaw - twist, tilt - pitch);
+    zoom = scale;
+    yaw = twist;
+    pitch = tilt;
+}
+
+void TouchControls::steer(Finger& f) {
+    const float radius = StickRadius * dp;
+    const auto axis = [radius](int delta) {
+        const float value = delta / radius;
+        return std::copysign(std::clamp((std::abs(value) - .16f) / .84f, 0.f, 1.f), value);
+    };
+    // Move the anchor with overtravel so reversing never requires crossing
+    // the whole screen. Independent axes preserve full throttle in turns.
+    const auto limit = int(std::round(radius));
+    f.start.x = std::clamp(f.start.x, f.pos.x - limit, f.pos.x + limit);
+    f.start.y = std::clamp(f.start.y, f.pos.y - limit, f.pos.y + limit);
+    turn = axis(f.pos.x - f.start.x);
+    const float last = throttle;
+    throttle = axis(f.start.y - f.pos.y);
+    auto& side = *g_MatrixMap->GetPlayerSide();
+    if (last <= 0 && throttle > 0) side.OnForward(true);
+    if (last >= 0 && throttle < 0) side.OnBackward(true);
+}
+
+float TouchControls::strength(EKeyAction action) const noexcept {
+    switch (action) {
+    case KA_UNIT_FORWARD: return std::max(throttle, 0.f);
+    case KA_UNIT_BACKWARD: return std::max(-throttle, 0.f);
+    case KA_UNIT_LEFT: return std::max(-turn, 0.f);
+    case KA_UNIT_RIGHT: return std::max(turn, 0.f);
+    case KA_FIRE: return fingers[0].role == Aim || fingers[1].role == Aim;
+    default: return 0;
+    }
+}
+
+void TouchControls::aim(const Finger& f) {
+    auto& map = *g_MatrixMap;
+    lock = nearPoint(f.pos, 26 * dp, true, lock);
+    const auto pos = lock ? screen(*lock) : Point{f.pos.x, std::max(0, f.pos.y - int(22 * dp))};
+    map.m_Cursor.SetPos(pos);
+    map.UpdatePointerTrace();
+    if (lock && map.m_TraceStopObj == lock) map.m_TraceStopPos = lock->GetGeoCenter();
+}
+
+void TouchControls::tap(Point p, std::uint32_t time) {
+    auto& map = *g_MatrixMap;
+    auto& side = *map.GetPlayerSide();
+    if (focus(p) || map.IsPaused()) return;
+    map.UpdatePointerTrace();
+    auto*& target = map.m_TraceStopObj;
+    if ((!IS_TRACE_STOP_OBJECT(target) || !target->IsLive()) && !FLAG(g_IFaceList->m_IfListFlags, PREORDER_MOVE | PREORDER_PATROL)) {
+        if (auto* object = nearPoint(p, 21 * dp, false)) {
+            target = object;
+            map.m_TraceStopPos = object->GetGeoCenter();
+        }
+    }
+    const bool friendly = IS_TRACE_STOP_OBJECT(target) && target->GetSide() == side.m_Id;
+    const bool robot = friendly && target->IsLiveRobot();
+    const bool twice = doubleTap && time - lastTime < 320 && distance(lastTap, p) < 24 * dp;
+    doubleTap = robot && !twice && !IS_PREORDERING;
+    lastTime = time;
+    lastTap = p;
+    if (IS_PREORDERING_NOSELECT) {
+        if (side.GetCurGroup()) side.OnLButtonDown(p);
+        if (IS_PREORDERING_NOSELECT) cancelOrder();
+    }
+    else if (robot && twice) side.OnLButtonDouble(p);
+    else if (!side.SelectSingle(target) && side.GetCurGroup()) side.OnRButtonDown(p);
+}
+
+void TouchControls::release(CFormMatrixGame& form, Finger& f, Finger& other, std::uint32_t time) {
+    auto& map = *g_MatrixMap;
+    auto& side = *map.GetPlayerSide();
+    const auto p = f.pos;
+    switch (f.role) {
+    case Camera:
+        if (!pilot && !f.moved && !other.moved && time - f.down < 300 && time - other.down < 300)
+            map.m_Camera.ResetAngles();
+        other.role = Consumed;
+        break;
+    case Drive: turn = throttle = 0; break;
+    case Aim: lock = nullptr; break;
+    case Hud:
+        if (f.moved && !popup()) break;
+        if (focus(p)) {
+            g_IFaceList->OnMouseLBDown();
+            g_IFaceList->OnMouseLBUp();
+        } else if (popup()) g_PopupMenu->ResetMenu(true);
+        break;
+    case Minimap:
+        if (!focus(p) || g_IFaceList->m_FocusedInterface->m_strName != IF_MINI_MAP) break;
+        if (IS_PREORDERING_NOSELECT && side.GetCurGroup()) side.OnLButtonDown(p);
+        else if (!f.moved && time - f.down >= OrderDelay && side.GetCurGroup()) side.OnRButtonDown(p);
+        else map.m_Minimap.ButtonClick(nullptr);
+        break;
+    case Place:
+        if (!focus(p) && side.m_CurrentAction == BUILDING_TURRET) {
+            map.UpdatePointerTrace();
+            side.OnLButtonDown(p);
+            if (side.m_CurrentAction == BUILDING_TURRET) cancelOrder();
+        }
+        break;
+    case Marquee:
+        // The finger owns the selection even when released over a HUD panel.
+        g_IFaceList->m_InFocus = UNKNOWN;
+        form.MouseKey(B_UP, Key::MouseLeft, p.x, p.y);
+        break;
+    case World:
+        if (!f.moved && (time - f.down < MarqueeDelay || IS_PREORDERING)) tap(p, time);
+        break;
+    default: break;
+    }
+    f.role = Free;
+}
+
+void TouchControls::contact(CFormMatrixGame& form, const MatrixEvent& e) {
+    auto& side = *g_MatrixMap->GetPlayerSide();
+    active = true;
+    if (pilot != side.IsRobotMode()) {
+        reset();
+        pilot = side.IsRobotMode();
+    }
+    const bool down = e.kind == MatrixFingerDown;
+    const Point p{std::clamp(e.x, 0, g_ScreenX - 1), std::clamp(e.y, 0, g_ScreenY - 1)};
+    const auto matches = [&](const Finger& f) { return f.role != Free && f.id == e.finger && f.device == e.device; };
+    if (down && (matches(fingers[0]) || matches(fingers[1]))) return;
+    for (int i = 0; i != 2; ++i) {
+        auto& f = fingers[i];
+        auto& other = fingers[1 - i];
+        if (down) {
+            if (f.role != Free) continue;
+            dp = std::isfinite(e.value) ? std::clamp(e.value, .5f, 5.f) : 1.f;
+            f = {Consumed, e.device, e.finger, p, p, e.timestamp};
+            begin(f, other);
+            return;
+        }
+        if (!matches(f)) continue;
+        const auto previous = f.moved ? f.pos : f.start;
+        f.pos = p;
+        f.age = e.timestamp - f.down;
+        if (!f.moved && distance(p, f.start) >= 7 * dp) {
+            f.moved = true;
+            if (f.role == World) {
+                if (f.age >= MarqueeDelay && !IS_PREORDERING) {
+                    CMultiSelection::m_GameSelection = CMultiSelection::Begin(f.start);
+                    f.role = Marquee;
+                } else f.role = Pan;
+            }
+        }
+        switch (f.role) {
+        case Pan: g_MatrixMap->m_Camera.DragGround(previous, p, groundZ); break;
+        case Camera: transform(); break;
+        case Drive: steer(f); break;
+        case Place:
+        case Marquee: form.MouseMove(p.x, p.y); break;
+        case Minimap:
+            if (f.moved && !IS_PREORDERING) {
+                g_MatrixMap->m_Cursor.SetPos(p);
+                g_MatrixMap->m_Minimap.ButtonClick(nullptr);
+            }
+            break;
+        case Hud: if (popup()) focus(p); break;
+        default: break;
+        }
+        if (e.kind == MatrixFingerUp) release(form, f, other, e.timestamp);
+        return;
+    }
+}
+
+void TouchControls::update(int elapsedMs) {
+    if (pilot != g_MatrixMap->GetPlayerSide()->IsRobotMode()) {
+        reset();
+        pilot = !pilot;
+    }
+    for (auto& f : fingers) {
+        if (dialog() && f.role != Hud && f.role != Free) { reset(); return; }
+        if (f.role == Aim) aim(f);
+        if (f.role != Free) f.age += std::uint32_t(elapsedMs);
+    }
+}
+
+void TouchControls::draw() const {
+    if (dialog() || popup() || constructor()) return;
+    const auto ring = [this](Point p, float inner, float outer, DWORD color, float arc = 1.f) {
+        constexpr int segments = 40;
+        const int steps = int(std::ceil(segments * arc));
+        D3DXVECTOR4 vertices[2 * (segments + 1)];
+        for (int i = 0; i <= steps; ++i) {
+            const float a = 2 * pi_f * std::min(float(i) / segments, arc);
+            const float x = dp * std::sin(a), y = -dp * std::cos(a);
+            vertices[2*i] = {p.x + x * inner, p.y + y * inner, 0, 1};
+            vertices[2*i+1] = {p.x + x * outer, p.y + y * outer, 0, 1};
+        }
+        Matrix::Render::overlayStrip(vertices, 2 * (steps + 1), color);
+    };
+    const Finger* stick = nullptr;
+    for (const auto& f : fingers) {
+        if (f.role == Drive) stick = &f;
+        if (f.role == Aim) g_MatrixMap->m_Cursor.Draw();
+        if ((f.role == World || f.role == Minimap) && f.age >= 65 && !f.moved && !IS_PREORDERING) {
+            const auto delay = f.role == World ? MarqueeDelay : OrderDelay;
+            const float progress = std::min(float(f.age) / delay, 1.f);
+            ring(f.start, 22, 26, 0xaa051b24);
+            ring(f.start, 23, 25, progress < 1 ? 0xf083eafa : 0xffffce4d, progress);
+        }
+    }
+    if (!pilot) return;
+    const Point anchor = stick ? stick->start : Point{int(g_ScreenX * .23f), int(g_ScreenY * .69f)};
+    const float span = StickRadius * dp / std::max(1.f, std::hypot(turn, throttle));
+    const Point knob{anchor.x + int(turn * span), anchor.y - int(throttle * span)};
+    ring(anchor, 0, StickRadius, stick ? 0x6605222c : 0x3605222c);
+    ring(anchor, StickRadius - 2, StickRadius, stick ? 0xca71ddee : 0x8071ddee);
+    ring(knob, 0, 15, stick ? 0xb8308494 : 0x66308494);
+    ring(knob, 13, 15, stick ? 0xffc7fbff : 0x80c7fbff);
+}
+}
