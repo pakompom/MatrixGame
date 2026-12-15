@@ -85,7 +85,19 @@ __inline void SBigIBOne::PrepareIB(void) {
     if (IS_IB(ib))
         return;
     // CREATE_IBM16(ibsize, ib);
-    CREATE_IB16(ibsize, ib);
+    CREATE_IB16(ibsize / sizeof(WORD), ib);
+#ifdef MATRIX_HOSTED
+    // Match the vertex page upload. ibsize and each part size are bytes,
+    // while CREATE_IB16 and base use index counts.
+    WORD* dst;
+    LOCK_IB(ib, &dst);
+    for (int i = 0; i < count; ++i) {
+        const auto* src = parts[i].source;
+        memcpy(dst + src->base, src->inds, src->size);
+        RESETFLAG(parts[i].flags, BIB_DIRTY_PART);
+    }
+    UNLOCK_IB(ib);
+#endif
 }
 
 __inline int SBigIBSource::Select(CBigIB *bib) {
@@ -117,12 +129,13 @@ __inline bool SBigIBSource::Prepare(CBigIB *bib) {
         bibo->PrepareIB();
         if (bibo->ib == NULL)
             return true;
-        WORD *idx;
-        LOCKP_IB(bibo->ib, base * sizeof(WORD), size, &idx);
-        memcpy(idx, inds, size);
-        UNLOCK_IB(bibo->ib);
-
-        RESETFLAG(bibo->parts[part].flags, BIB_DIRTY_PART);
+        if (IsDirty(bib)) {
+            WORD *idx;
+            LOCKP_IB(bibo->ib, base * sizeof(WORD), size, &idx);
+            memcpy(idx, inds, size);
+            UNLOCK_IB(bibo->ib);
+            RESETFLAG(bibo->parts[part].flags, BIB_DIRTY_PART);
+        }
         RESETFLAG(bibo->parts[part].flags, BIB_NONEED_PART);
         --bibo->noneedcount;
         ASSERT(bibo->noneedcount >= 0);
@@ -292,6 +305,7 @@ __inline bool CBigIB::DelSource(SBigIBSource *src)  // return true if BigIB has 
 
     m_IB_array[src->one].noneedcount += nn - 1;
     --m_IB_array[src->one].count;
+    m_IB_array[src->one].ibsize -= src->size;
 
     if (m_IB_array[src->one].count == 0) {
         // lets destroy this vbone

@@ -119,6 +119,20 @@ inline void SBigVBOne<V>::PrepareVB(void) {
 
         break;
     }
+
+#ifdef MATRIX_HOSTED
+    // A shadow or a minimap pass can submit this page after any single
+    // part. Pack it once before its first draw so the next part doesn't
+    // need a new GPU copy of the entire page. Keep usage flags per part.
+    V* dst;
+    LOCK_VB(vb, &dst);
+    for (int i = 0; i < count; ++i) {
+        const auto* src = parts[i].source;
+        memcpy(dst + src->base, src->verts, src->size);
+        RESETFLAG(parts[i].flags, BVB_DIRTY_PART);
+    }
+    UNLOCK_VB(vb);
+#endif
 }
 
 template <class V>
@@ -193,12 +207,13 @@ inline bool SBigVBSource<V>::Prepare(CBigVB<V> *bvb) {
         bvbo->PrepareVB();
         if (bvbo->vb == NULL)
             return true;
-        V *v;
-        LOCKP_VB(bvbo->vb, base * sizeof(V), size, &v);
-        memcpy(v, verts, size);
-        UNLOCK_VB(bvbo->vb);
-
-        RESETFLAG(bvbo->parts[part].flags, BVB_DIRTY_PART);
+        if (IsDirty(bvb)) {
+            V *v;
+            LOCKP_VB(bvbo->vb, base * sizeof(V), size, &v);
+            memcpy(v, verts, size);
+            UNLOCK_VB(bvbo->vb);
+            RESETFLAG(bvbo->parts[part].flags, BVB_DIRTY_PART);
+        }
         RESETFLAG(bvbo->parts[part].flags, BVB_NONEED_PART);
         --bvbo->noneedcount;
         ASSERT(bvbo->noneedcount >= 0);
@@ -382,6 +397,7 @@ __inline bool CBigVB<V>::DelSource(SBigVBSource<V> *src)  // return true if BigV
 
     m_VB_array[src->one].noneedcount += nn - 1;
     --m_VB_array[src->one].count;
+    m_VB_array[src->one].vbsize -= src->size;
 
     if (m_VB_array[src->one].count == 0) {
         // lets destroy this vbone
