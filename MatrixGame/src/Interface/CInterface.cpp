@@ -4,7 +4,8 @@
 // Refer to the LICENSE file included
 
 #include <algorithm>
-#include <array> // for std::begin, std::end
+#include <array>
+#include <iterator>
 #include <stdexcept>
 
 #include "CIFaceButton.h"
@@ -4297,238 +4298,83 @@ void CIFaceList::DeleteProgressBars(CMatrixMapStatic *from) {
     }
 }
 
+static CInterface* mainHud(CInterface* first) {
+    for (auto* ui = first; ui; ui = ui->m_NextInterface)
+        if (ui->m_strName == IF_MAIN) return ui;
+    return nullptr;
+}
+
+// CreateStaticFromImage copies the geometry and borrows just the robot's
+// texture. The on-screen slot size is independent of the portrait resolution.
+static CIFaceStatic* portraitIcon(CInterface& hud, CTextureManaged* texture, float x, float y,
+                                 float width, float height, float z = 0) {
+    if (!texture) return nullptr;
+    CIFaceImage image;
+    image.m_Image = texture;
+    image.m_Width = width;
+    image.m_Height = height;
+    image.m_TexWidth = float(texture->GetSizeX());
+    image.m_TexHeight = float(texture->GetSizeY());
+    return hud.CreateStaticFromImage(x, y, z, image, true);
+}
+
 void CIFaceList::CreateGroupIcons() {
     DTRACE();
     DeleteGroupIcons();
-    CMatrixSideUnit *player_side = g_MatrixMap->GetPlayerSide();
-    if (!player_side->GetCurGroup()) {
-        return;
-    }
+    auto* group = g_MatrixMap->GetPlayerSide()->GetCurGroup();
+    auto* hud = mainHud(m_First);
+    if (!group || !hud) return;
 
-    int sel_objs = player_side->GetCurGroup()->GetRobotsCnt() + player_side->GetCurGroup()->GetFlyersCnt();
-    if (!sel_objs)
-        return;
-
-    CInterface *interfaces = m_First;
-    CMatrixGroupObject *so = player_side->GetCurGroup()->m_FirstObject;
-
-    CIFaceImage *image = HNew(g_MatrixHeap) CIFaceImage;
-
-    while (interfaces) {
-        if (interfaces->m_strName == IF_MAIN) {
-            float x = 225, y = 49, z = 0;
-            int pos = 0;
-            for (int i = 0; i < sel_objs; i++) {
-                if (i < 3) {
-                    y = 49;
-                }
-                else if (i < 6) {
-                    y = 49 * 2;
-                }
-                else if (i < 9) {
-                    y = 49 * 3;
-                }
-
-                x = (float)((225 + 48 * pos));
-                pos++;
-
-                if (x > (225 + 48 * 2)) {
-                    pos = 1;
-                    x = 225;
-                }
-
-                CTextureManaged *tex = NULL;
-                bool robot = false, flyer = false;
-                float xmed = 0, ymed = 0;
-
-                if (so) {
-                    if (so->GetObject()->IsLiveRobot()) {
-                        tex = so->GetObject()->AsRobot()->GetMedTexture();
-                        robot = true;
-                    }
-                }
-
-                if (tex) {
-                    image->m_Image = tex;
-                    image->m_Height = 36;
-                    image->m_Width = 47;
-                    image->m_NextImage = NULL;
-                    image->m_PrevImage = NULL;
-                    image->m_strName = L"";
-                    image->m_Type = IFACE_IMAGE;
-
-                    CIFaceStatic *s = NULL;
-                    if (robot) {
-                        image->m_TexHeight = 64;
-                        image->m_TexWidth = 64;
-                        image->m_xTexPos = 0;
-                        image->m_yTexPos = 0;
-                        s = interfaces->CreateStaticFromImage(x, y, z, *image, true);
-                    }
-
-                    if (s) {
-                        s->SetVisibility(true);
-                        s->m_nId = GROUP_ICONS_ID + i;
-                    }
-                }
-
-                so = so->m_NextObject;
-            }
-
-            interfaces->SortElementsByZ();
-            break;
+    // Keep group indices stable even when a member has no portrait.
+    int i = 0;
+    for (auto* member = group->m_FirstObject; member && i < 9; member = member->m_NextObject, ++i) {
+        auto* object = member->GetObject();
+        if (!object || !object->IsLiveRobot()) continue;
+        const float x = 225.f + 48.f * (i % 3), y = 49.f + 49.f * (i / 3);
+        if (auto* icon = portraitIcon(*hud, object->AsRobot()->GetMedTexture(), x, y, 47, 36)) {
+            icon->SetVisibility(true);
+            icon->m_nId = GROUP_ICONS_ID + i;
         }
-        interfaces = interfaces->m_NextInterface;
     }
-    if (image) {
-        HDelete(CIFaceImage, image, g_MatrixHeap);
-    }
+    hud->SortElementsByZ();
 }
 
 void CIFaceList::DeleteGroupIcons() {
     DTRACE();
-    CMatrixSideUnit *player_side = g_MatrixMap->GetPlayerSide();
-
-    CMatrixMapStatic *so = CMatrixMapStatic::GetFirstLogic();
-
-    CInterface *interfaces = m_First;
-    while (interfaces) {
-        if (interfaces->m_strName == IF_MAIN) {
-            CIFaceElement *elements = interfaces->m_FirstElement;
-            while (elements) {
-                if (elements->m_Type == IFACE_DYNAMIC_STATIC && IS_GROUP_ICON(elements->m_nId)) {
-                    elements = interfaces->DelElement(elements);
-                    continue;
-                }
-                elements = elements->m_NextElement;
-            }
-            interfaces->SortElementsByZ();
-            break;
-        }
-        interfaces = interfaces->m_NextInterface;
+    auto* hud = mainHud(m_First);
+    if (!hud) return;
+    auto* element = hud->m_FirstElement;
+    while (element) {
+        if (element->m_Type == IFACE_DYNAMIC_STATIC && IS_GROUP_ICON(element->m_nId))
+            element = hud->DelElement(element);
+        else
+            element = element->m_NextElement;
     }
 }
 
 void CIFaceList::CreatePersonal() {
     DTRACE();
-    CMatrixSideUnit *player_side = g_MatrixMap->GetPlayerSide();
-    if (!player_side->GetCurGroup()) {
-        return;
-    }
-
-    int selected = player_side->GetCurSelNum();
-
-    CMatrixGroup *group = player_side->GetCurGroup();
-
-    CMatrixGroupObject *go = group->m_FirstObject;
-    for (int i = 0; i < selected && go; i++) {
-        go = go->m_NextObject;
-    }
-
-    if (!go)
-        return;
-    CInterface *interfaces = g_IFaceList->m_First;
-    while (interfaces) {
-        if (interfaces->m_strName == IF_MAIN) {
-            CTextureManaged *tex = NULL;
-            float xbig = 0, ybig = 0;
-            bool flyer = false;
-            bool robot = false;
-
-            CIFaceImage *image = HNew(g_MatrixHeap) CIFaceImage;
-
-            if (go->GetObject()->GetObjectType() == OBJECT_TYPE_ROBOTAI) {
-                tex = ((CMatrixRobotAI *)go->GetObject())->GetBigTexture();
-                robot = true;
-            } /*else if(go->GetObject()->GetObjectType() == OBJECT_TYPE_FLYER){
-                 if(((CMatrixFlyer*)go->GetObject())->m_FlyerKind == FLYER_SPEED){
-                     tex = interfaces->FindImageByName(std::wstring(IF_FLYER_BIG1))->m_Image;
-
-                     xbig = interfaces->FindImageByName(std::wstring(IF_FLYER_BIG1))->m_xTexPos;
-                     ybig = interfaces->FindImageByName(std::wstring(IF_FLYER_BIG1))->m_yTexPos;
-                 }else if(((CMatrixFlyer*)go->GetObject())->m_FlyerKind == FLYER_TRANSPORT){
-                     tex = interfaces->FindImageByName(std::wstring(IF_FLYER_BIG2))->m_Image;
-
-                     xbig = interfaces->FindImageByName(std::wstring(IF_FLYER_BIG2))->m_xTexPos;
-                     ybig = interfaces->FindImageByName(std::wstring(IF_FLYER_BIG2))->m_yTexPos;
-                 }else if(((CMatrixFlyer*)go->GetObject())->m_FlyerKind == FLYER_BOMB){
-                     tex = interfaces->FindImageByName(std::wstring(IF_FLYER_BIG3))->m_Image;
-
-                     xbig = interfaces->FindImageByName(std::wstring(IF_FLYER_BIG3))->m_xTexPos;
-                     ybig = interfaces->FindImageByName(std::wstring(IF_FLYER_BIG3))->m_yTexPos;
-                 }else if(((CMatrixFlyer*)go->GetObject())->m_FlyerKind == FLYER_ATTACK){
-                     tex = interfaces->FindImageByName(std::wstring(IF_FLYER_BIG4))->m_Image;
-
-                     xbig = interfaces->FindImageByName(std::wstring(IF_FLYER_BIG4))->m_xTexPos;
-                     ybig = interfaces->FindImageByName(std::wstring(IF_FLYER_BIG4))->m_yTexPos;
-                 }
-                 flyer = true;
-             }*/
-
-            if (tex) {
-                image->m_Image = tex;
-                image->m_Height = 114;
-                image->m_Width = 114;
-                image->m_NextImage = NULL;
-                image->m_PrevImage = NULL;
-                image->m_strName = L"";
-                image->m_Type = IFACE_IMAGE;
-
-                CIFaceStatic *s = NULL;
-                /*if(flyer){
-                    image->m_TexHeight = 512;
-                    image->m_TexWidth = 512;
-                    image->m_xTexPos = xbig;
-                    image->m_yTexPos = ybig;
-                    s = interfaces->CreateStaticFromImage(81, 61, 0.0000001f, *image, false);
-                }else */
-                if (robot) {
-                    image->m_TexHeight = 256;
-                    image->m_TexWidth = 256;
-                    image->m_xTexPos = 0;
-                    image->m_yTexPos = 0;
-                    s = interfaces->CreateStaticFromImage(81, 61, 0.0000001f, *image, true);
-                }
-
-                if (s) {
-                    FSET(ON_PRESS, s, g_IFaceList, CIFaceList::JumpToRobot);
-                    s->SetVisibility(true);
-                    s->m_nId = PERSONAL_ICON_ID;
-                }
-            }
-
-            interfaces->SortElementsByZ();
-            if (image) {
-                HDelete(CIFaceImage, image, g_MatrixHeap);
-            }
-
-            break;
-        }
-        interfaces = interfaces->m_NextInterface;
+    auto* object = g_MatrixMap->GetPlayerSide()->GetCurSelObject();
+    auto* hud = mainHud(m_First);
+    if (!hud || !object || !object->IsRobot()) return;
+    if (auto* icon = portraitIcon(*hud, object->AsRobot()->GetBigTexture(), 81, 61, 114, 114, 0.0000001f)) {
+        FSET(ON_PRESS, icon, this, CIFaceList::JumpToRobot);
+        icon->SetVisibility(true);
+        icon->m_nId = PERSONAL_ICON_ID;
+        hud->SortElementsByZ();
     }
 }
 
 void CIFaceList::DeletePersonal() {
     DTRACE();
-    CMatrixSideUnit *player_side = g_MatrixMap->GetPlayerSide();
-
-    // icon
-
-    CInterface *interfaces = m_First;
-    while (interfaces) {
-        if (interfaces->m_strName == IF_MAIN) {
-            CIFaceElement *elements = interfaces->m_FirstElement;
-            while (elements) {
-                if (elements->m_Type == IFACE_DYNAMIC_STATIC && elements->m_nId == PERSONAL_ICON_ID) {
-                    elements = interfaces->DelElement(elements);
-                    continue;
-                }
-                elements = elements->m_NextElement;
-            }
-            interfaces->SortElementsByZ();
-            break;
+    if (auto* hud = mainHud(m_First)) {
+        auto* element = hud->m_FirstElement;
+        while (element) {
+            if (element->m_Type == IFACE_DYNAMIC_STATIC && element->m_nId == PERSONAL_ICON_ID)
+                element = hud->DelElement(element);
+            else
+                element = element->m_NextElement;
         }
-        interfaces = interfaces->m_NextInterface;
     }
 
     // progress bar
@@ -4588,183 +4434,39 @@ void CIFaceList::ResetOrderingMode() {
 
 void CIFaceList::CreateStackIcon(int num, CMatrixBuilding *base, CMatrixMapStatic *object) {
     DTRACE();
-    if (!object)
-        return;
-
-    CInterface *ifs = m_First;
-    while (ifs) {
-        if (ifs->m_strName == IF_MAIN) {
-            CIFaceStatic *s = NULL;
-            CTextureManaged *tex_med = NULL, *tex_small = NULL;
-            bool flyer = false;
-            bool robot = false;
-            bool turret = false;
-            float xmed = 0;
-            float ymed = 0;
-            float xsmall = 0;
-            float ysmall = 0;
-
-            if (object->IsRobot()) {
-                tex_med = ((CMatrixRobotAI *)object)->GetMedTexture();
+    auto* hud = mainHud(m_First);
+    if (!object || !base || !hud) return;
+    const bool first = num == 1;
+    const float x = first ? 232.f : 225.f + (num - 2) * 31.f;
+    const float y = first ? 55.f : 105.f;
+    const float size = first ? 42.f : 25.f;
+    CIFaceStatic* icon = nullptr;
+    if (object->IsRobot()) {
+        auto* texture = object->AsRobot()->GetMedTexture();
 #ifdef USE_SMALL_TEXTURE_IN_ROBOT_ICON
-                tex_small = ((CMatrixRobotAI *)object)->GetSmallTexture();
-#else
-                tex_small = ((CMatrixRobotAI *)object)->GetMedTexture();
+        if (!first) texture = object->AsRobot()->GetSmallTexture();
 #endif
-                robot = true;
-            } /*else if(object->GetObjectType() == OBJECT_TYPE_FLYER){
-                 if(((CMatrixFlyer*)object)->m_FlyerKind == FLYER_SPEED){
-                     tex_med = ifs->FindImageByName(std::wstring(IF_FLYER_MED1))->m_Image;
-                     tex_small = ifs->FindImageByName(std::wstring(IF_FLYER_SMALL1))->m_Image;
-
-                     xmed = ifs->FindImageByName(std::wstring(IF_FLYER_MED1))->m_xTexPos;
-                     ymed = ifs->FindImageByName(std::wstring(IF_FLYER_MED1))->m_yTexPos;
-                     xsmall = ifs->FindImageByName(std::wstring(IF_FLYER_SMALL1))->m_xTexPos;
-                     ysmall = ifs->FindImageByName(std::wstring(IF_FLYER_SMALL1))->m_yTexPos;
-                 }else if(((CMatrixFlyer*)object)->m_FlyerKind == FLYER_TRANSPORT){
-                     tex_med = ifs->FindImageByName(std::wstring(IF_FLYER_MED2))->m_Image;
-                     tex_small = ifs->FindImageByName(std::wstring(IF_FLYER_SMALL2))->m_Image;
-
-                     xmed = ifs->FindImageByName(std::wstring(IF_FLYER_MED2))->m_xTexPos;
-                     ymed = ifs->FindImageByName(std::wstring(IF_FLYER_MED2))->m_yTexPos;
-                     xsmall = ifs->FindImageByName(std::wstring(IF_FLYER_SMALL2))->m_xTexPos;
-                     ysmall = ifs->FindImageByName(std::wstring(IF_FLYER_SMALL2))->m_yTexPos;
-                 }else if(((CMatrixFlyer*)object)->m_FlyerKind == FLYER_BOMB){
-                     tex_med = ifs->FindImageByName(std::wstring(IF_FLYER_MED3))->m_Image;
-                     tex_small = ifs->FindImageByName(std::wstring(IF_FLYER_SMALL3))->m_Image;
-
-                     xmed = ifs->FindImageByName(std::wstring(IF_FLYER_MED3))->m_xTexPos;
-                     ymed = ifs->FindImageByName(std::wstring(IF_FLYER_MED3))->m_yTexPos;
-                     xsmall = ifs->FindImageByName(std::wstring(IF_FLYER_SMALL3))->m_xTexPos;
-                     ysmall = ifs->FindImageByName(std::wstring(IF_FLYER_SMALL3))->m_yTexPos;
-                 }else if(((CMatrixFlyer*)object)->m_FlyerKind == FLYER_ATTACK){
-                     tex_med = ifs->FindImageByName(std::wstring(IF_FLYER_MED4))->m_Image;
-                     tex_small = ifs->FindImageByName(std::wstring(IF_FLYER_SMALL4))->m_Image;
-
-                     xmed = ifs->FindImageByName(std::wstring(IF_FLYER_MED4))->m_xTexPos;
-                     ymed = ifs->FindImageByName(std::wstring(IF_FLYER_MED4))->m_yTexPos;
-                     xsmall = ifs->FindImageByName(std::wstring(IF_FLYER_SMALL4))->m_xTexPos;
-                     ysmall = ifs->FindImageByName(std::wstring(IF_FLYER_SMALL4))->m_yTexPos;
-                 }
-                 flyer = true;
-             }*/
-            else if (object->IsCannon()) {
-                if (((CMatrixCannon *)object)->m_Num == 1) {
-                    tex_med = ifs->FindImageByName(std::wstring(IF_TURRET_MED1))->m_Image;
-                    tex_small = ifs->FindImageByName(std::wstring(IF_TURRET_SMALL1))->m_Image;
-
-                    xmed = ifs->FindImageByName(std::wstring(IF_TURRET_MED1))->m_xTexPos;
-                    ymed = ifs->FindImageByName(std::wstring(IF_TURRET_MED1))->m_yTexPos;
-                    xsmall = ifs->FindImageByName(std::wstring(IF_TURRET_SMALL1))->m_xTexPos;
-                    ysmall = ifs->FindImageByName(std::wstring(IF_TURRET_SMALL1))->m_yTexPos;
-                }
-                else if (((CMatrixCannon *)object)->m_Num == 2) {
-                    tex_med = ifs->FindImageByName(std::wstring(IF_TURRET_MED2))->m_Image;
-                    tex_small = ifs->FindImageByName(std::wstring(IF_TURRET_SMALL2))->m_Image;
-
-                    xmed = ifs->FindImageByName(std::wstring(IF_TURRET_MED2))->m_xTexPos;
-                    ymed = ifs->FindImageByName(std::wstring(IF_TURRET_MED2))->m_yTexPos;
-                    xsmall = ifs->FindImageByName(std::wstring(IF_TURRET_SMALL2))->m_xTexPos;
-                    ysmall = ifs->FindImageByName(std::wstring(IF_TURRET_SMALL2))->m_yTexPos;
-                }
-                else if (((CMatrixCannon *)object)->m_Num == 3) {
-                    tex_med = ifs->FindImageByName(std::wstring(IF_TURRET_MED3))->m_Image;
-                    tex_small = ifs->FindImageByName(std::wstring(IF_TURRET_SMALL3))->m_Image;
-
-                    xmed = ifs->FindImageByName(std::wstring(IF_TURRET_MED3))->m_xTexPos;
-                    ymed = ifs->FindImageByName(std::wstring(IF_TURRET_MED3))->m_yTexPos;
-                    xsmall = ifs->FindImageByName(std::wstring(IF_TURRET_SMALL3))->m_xTexPos;
-                    ysmall = ifs->FindImageByName(std::wstring(IF_TURRET_SMALL3))->m_yTexPos;
-                }
-                else if (((CMatrixCannon *)object)->m_Num == 4) {
-                    tex_med = ifs->FindImageByName(std::wstring(IF_TURRET_MED4))->m_Image;
-                    tex_small = ifs->FindImageByName(std::wstring(IF_TURRET_SMALL4))->m_Image;
-
-                    xmed = ifs->FindImageByName(std::wstring(IF_TURRET_MED4))->m_xTexPos;
-                    ymed = ifs->FindImageByName(std::wstring(IF_TURRET_MED4))->m_yTexPos;
-                    xsmall = ifs->FindImageByName(std::wstring(IF_TURRET_SMALL4))->m_xTexPos;
-                    ysmall = ifs->FindImageByName(std::wstring(IF_TURRET_SMALL4))->m_yTexPos;
-                }
-                turret = true;
-            }
-
-            CIFaceImage *image = NULL;
-            if (num == 1) {
-                if (tex_med) {
-                    image = HNew(g_MatrixHeap) CIFaceImage;
-                    image->m_Image = tex_med;
-                    image->m_Height = 42;
-                    image->m_Width = 42;
-                    image->m_NextImage = NULL;
-                    image->m_PrevImage = NULL;
-                    image->m_strName = L"";
-                    image->m_Type = IFACE_IMAGE;
-
-                    if (flyer || turret) {
-                        image->m_TexHeight = 512;
-                        image->m_TexWidth = 512;
-                        image->m_xTexPos = xmed;
-                        image->m_yTexPos = ymed;
-                        s = ifs->CreateStaticFromImage(232, 55, 0, *image, false);
-                    }
-                    else if (robot) {
-                        image->m_xTexPos = 0;
-                        image->m_yTexPos = 0;
-                        image->m_TexHeight = 64;
-                        image->m_TexWidth = 64;
-                        s = ifs->CreateStaticFromImage(232, 55, 0, *image, true);
-                    } /*else if(turret){
-                     }*/
-
-                    if (s) {
-                        s->m_nId = STACK_ICON + (num - 1);
-                    }
-                }
-            }
-            else {
-                if (tex_small) {
-                    image = HNew(g_MatrixHeap) CIFaceImage;
-                    image->m_Image = tex_small;
-                    image->m_Height = 25;
-                    image->m_Width = 25;
-                    image->m_NextImage = NULL;
-                    image->m_PrevImage = NULL;
-                    image->m_strName = L"";
-                    image->m_Type = IFACE_IMAGE;
-
-                    if (flyer || turret) {
-                        image->m_TexHeight = 512;
-                        image->m_TexWidth = 512;
-                        image->m_xTexPos = xsmall;
-                        image->m_yTexPos = ysmall;
-                        s = ifs->CreateStaticFromImage(225 + (((float)num - 2) * 31), 105, 0, *image, false);
-                    }
-                    else if (robot) {
-                        image->m_TexHeight = 32;
-                        image->m_TexWidth = 32;
-                        image->m_xTexPos = 0;
-                        image->m_yTexPos = 0;
-                        s = ifs->CreateStaticFromImage(225 + (((float)num - 2) * 31), 105, 0, *image, true);
-                    } /*else if(turret){
-                     }*/
-
-                    if (s) {
-                        s->m_nId = STACK_ICON + (num - 1);
-                    }
-                }
-            }
-            if (s) {
-                s->m_StackOwner = base;
-                s->SetVisibility(false);
-            }
-
-            if (image) {
-                HDelete(CIFaceImage, image, g_MatrixHeap);
-            }
-
-            return;
-        }
-        ifs = ifs->m_NextInterface;
+        icon = portraitIcon(*hud, texture, x, y, size, size);
+    } else if (object->IsCannon()) {
+        static constexpr const wchar_t* mediumIcons[] = {IF_TURRET_MED1, IF_TURRET_MED2, IF_TURRET_MED3, IF_TURRET_MED4};
+        static constexpr const wchar_t* smallIcons[] = {IF_TURRET_SMALL1, IF_TURRET_SMALL2, IF_TURRET_SMALL3, IF_TURRET_SMALL4};
+        const int index = object->AsCannon()->m_Num - 1;
+        if (index < 0 || index >= int(std::size(mediumIcons))) return;
+        auto* sprite = hud->FindImageByName(first ? mediumIcons[index] : smallIcons[index]);
+        if (!sprite || !sprite->m_Image) return;
+        CIFaceImage image;
+        image.m_Image = sprite->m_Image;
+        image.m_Width = image.m_Height = size;
+        image.m_TexWidth = sprite->m_TexWidth;
+        image.m_TexHeight = sprite->m_TexHeight;
+        image.m_xTexPos = sprite->m_xTexPos;
+        image.m_yTexPos = sprite->m_yTexPos;
+        icon = hud->CreateStaticFromImage(x, y, 0, image);
+    }
+    if (icon) {
+        icon->m_nId = STACK_ICON + num - 1;
+        icon->m_StackOwner = base;
+        icon->SetVisibility(false);
     }
 }
 
@@ -5214,12 +4916,10 @@ void MATRIX_CALL CIFaceList::JumpToBuilding(void*)
 
 void MATRIX_CALL CIFaceList::JumpToRobot(void*)
 {
-    CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
+    auto* selected = g_MatrixMap->GetPlayerSide()->GetCurSelObject();
+    if (!selected) return;
 
-    if (!ps->GetCurGroup())
-        return;
-
-    D3DXVECTOR3 vec = ps->GetCurGroup()->GetObjectByN(ps->GetCurSelNum())->GetGeoCenter();
+    D3DXVECTOR3 vec = selected->GetGeoCenter();
     g_MatrixMap->m_Camera.SetXYStrategy(D3DXVECTOR2(vec.x, vec.y));
 }
 
