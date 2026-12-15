@@ -39,7 +39,7 @@ void SWeaponRepairData::Draw(bool now) {
     if (!FLAG(m_Flags, CAN_BE_DRAWN))
         return;
 
-    BYTE a = g_MatrixMap->IsPaused() ? 240 : (BYTE(FRND(128) + 128));
+    const BYTE a = g_MatrixMap->IsPaused() ? 240 : static_cast<BYTE>(static_cast<int>(FRND(128) + 128));
 
     m_bl.SetAlpha(a);
     m_b0.SetAlpha(a);

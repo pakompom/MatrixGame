@@ -793,7 +793,7 @@ CLaser::CLaser(const D3DXVECTOR3 &pos0, const D3DXVECTOR3 &pos1)
 
 void CLaser::BeforeDraw()
 {
-    BYTE a = g_MatrixMap->IsPaused() ? 240 : (BYTE(FRND(128) + 128));
+    const BYTE a = g_MatrixMap->IsPaused() ? 240 : static_cast<BYTE>(static_cast<int>(FRND(128) + 128));
     m_bl.SetAlpha(a);
     m_end.SetAlpha(a);
 }
