@@ -103,6 +103,8 @@ struct D3DPRESENT_PARAMETERS { BOOL Windowed = TRUE; DWORD MultiSampleType = D3D
 struct D3DDISPLAYMODE { D3DFORMAT Format = D3DFMT_X8R8G8B8; };
 
 namespace Matrix::Render {
+// Ordered like surface_fs in Battle.glsl. Stage edits cancel the shortcut.
+enum class SurfaceMode { None, Mask, Water, Shore, Reflection, TintedReflection };
 class Device;
 class Texture;
 class Surface;
@@ -173,6 +175,7 @@ public:
     HRESULT SetRenderState(D3DRENDERSTATETYPE state, DWORD value);
     HRESULT SetSamplerState(DWORD stage, D3DSAMPLERSTATETYPE state, DWORD value);
     HRESULT SetTextureStageState(DWORD stage, D3DTEXTURESTAGESTATETYPE state, DWORD value);
+    void SetSurfaceMode(SurfaceMode mode);
     HRESULT SetTexture(DWORD stage, Texture* texture);
     HRESULT SetTransform(D3DTRANSFORMSTATETYPE type, const D3DMATRIX* matrix);
     HRESULT GetTransform(D3DTRANSFORMSTATETYPE type, D3DMATRIX* matrix);
@@ -205,6 +208,8 @@ public:
     HRESULT DrawPrimitive(D3DPRIMITIVETYPE type, UINT start, UINT primitives);
     HRESULT DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT base, UINT first, UINT count, UINT start, UINT primitives);
     HRESULT DrawPrimitiveUP(D3DPRIMITIVETYPE type, UINT primitives, const void* vertices, UINT stride);
+    // Transient vertices with the index buffer already bound by SetIndices.
+    HRESULT DrawIndexedTransient(D3DPRIMITIVETYPE type, UINT count, UINT primitives, const void* vertices, UINT stride);
     HRESULT DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE type, UINT first, UINT count, UINT primitives,
                                    const void* indices, D3DFORMAT format, const void* vertices, UINT stride);
     HRESULT GetDisplayMode(UINT index, D3DDISPLAYMODE* mode);

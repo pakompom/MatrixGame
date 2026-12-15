@@ -179,8 +179,14 @@ HRESULT Device::SetSamplerState(DWORD stage, D3DSAMPLERSTATETYPE state, DWORD va
     return S_OK;
 }
 HRESULT Device::SetTextureStageState(DWORD stage, D3DTEXTURESTAGESTATETYPE state, DWORD value) {
-    frame().state.stages.at(stage).at(state) = value;
+    auto& draw = frame().state;
+    auto& previous = draw.stages.at(stage).at(state);
+    if (state <= D3DTSS_RESULTARG && previous != value) draw.surface = SurfaceMode::None;
+    previous = value;
     return S_OK;
+}
+void Device::SetSurfaceMode(SurfaceMode mode) {
+    frame().state.surface = mode;
 }
 HRESULT Device::SetTexture(DWORD stage, Texture* texture) {
     frame().state.textures.at(stage) = texture ? texture->image() : nullptr;
@@ -351,18 +357,17 @@ HRESULT Device::DrawPrimitiveUP(D3DPRIMITIVETYPE type, UINT primitives, const vo
     if (!vertices || !stride) return E_FAIL;
     return submit(frame().state, {type,0,countFor(type, primitives),0,stride,vertices,nullptr,D3DFMT_UNKNOWN});
 }
+HRESULT Device::DrawIndexedTransient(D3DPRIMITIVETYPE type, UINT count, UINT primitives,
+                                     const void* vertices, UINT stride) {
+    const auto& s = frame().state;
+    if (!s.indices || !vertices || !count || !stride || count > INT_MAX / stride) return E_FAIL;
+    return submit(s, {type,0,countFor(type, primitives),0,stride,vertices,nullptr,
+                      s.indices->wide ? D3DFMT_INDEX32 : D3DFMT_INDEX16,count});
+}
 HRESULT Device::DrawIndexedPrimitiveUP(D3DPRIMITIVETYPE type, UINT first, UINT count, UINT primitives,
                                        const void* indices, D3DFORMAT format, const void* vertices, UINT stride) {
     if (!vertices || !indices || !count || first || !stride || count > INT_MAX / stride ||
         (format != D3DFMT_INDEX16 && format != D3DFMT_INDEX32)) return E_FAIL;
-    auto s = frame().state;
-    auto geometry = std::make_shared<Geometry>();
-    geometry->written = size_t(stride) * count;
-    geometry->bytes.resize(geometry->written);
-    geometry->dynamic = true;
-    std::memcpy(geometry->bytes.data(), vertices, geometry->written);
-    s.vertexOffset = 0;
-    s.vertices = std::move(geometry);
-    return submit(s, {type,0,countFor(type, primitives),0,stride,nullptr,indices,format});
+    return submit(frame().state, {type,0,countFor(type, primitives),0,stride,vertices,indices,format,count});
 }
 } // namespace Matrix::Render

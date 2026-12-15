@@ -92,6 +92,61 @@
 //
 //;
 
+// Keep the fixed-function operations available for D3D9 and for passes
+// that extend a material after setup. The hosted renderer can use a direct
+// shader until a caller changes a color, alpha or result operation.
+void CRenderPipeline::SetMaskStages() {
+    SetAlphaOpSelect(0, D3DTA_TEXTURE);
+    SetColorOpSelect(0, D3DTA_CURRENT);
+    SetAlphaOpSelect(1, D3DTA_CURRENT);
+    SetColorOpSelect(1, D3DTA_TEXTURE);
+    SetColorOpDisable(2);
+#ifdef MATRIX_HOSTED
+    g_D3DD->SetSurfaceMode(Matrix::Render::SurfaceMode::Mask);
+#endif
+}
+
+void CRenderPipeline::SetWaterStages(bool shore) {
+    const int base = shore ? 1 : 0;
+    if (shore) {
+        SetColorOpSelect(0, D3DTA_CURRENT);
+        SetAlphaOpSelect(0, D3DTA_TEXTURE);
+        SetAlphaOpSelect(1, D3DTA_CURRENT);
+    } else {
+        SetAlphaOpDisable(0);
+    }
+    SetColorOpAnyOrder(base, D3DTOP_MODULATE2X, D3DTA_TEXTURE, D3DTA_DIFFUSE);
+    SetColorOp(base + 1, D3DTOP_BLENDTEXTUREALPHA, D3DTA_TEXTURE, D3DTA_CURRENT);
+    SetAlphaOpSelect(base + 1, D3DTA_CURRENT);
+    SetColorOpDisable(base + 2);
+#ifdef MATRIX_HOSTED
+    using Matrix::Render::SurfaceMode;
+    g_D3DD->SetSurfaceMode(shore ? SurfaceMode::Shore : SurfaceMode::Water);
+#endif
+}
+
+void CRenderPipeline::SetReflectionStages(bool tinted) {
+    SetAlphaOpSelect(0, D3DTA_CURRENT);
+    SetColorOpSelect(0, D3DTA_TEXTURE);
+    SetAlphaOpSelect(1, D3DTA_CURRENT);
+    SetColorOpAnyOrder(1, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_CURRENT);
+    ASSERT_DX(g_D3DD->SetTextureStageState(1, D3DTSS_RESULTARG, D3DTA_TEMP));
+    SetColorOpAnyOrder(2, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
+    SetAlphaOpSelect(2, D3DTA_TEXTURE);
+    if (tinted) {
+        SetColorOpAnyOrder(3, D3DTOP_MODULATE, D3DTA_TFACTOR, D3DTA_CURRENT);
+        SetAlphaOpSelect(3, D3DTA_CURRENT);
+    }
+    const int sum = tinted ? 4 : 3;
+    SetColorOpAnyOrder(sum, D3DTOP_ADD, D3DTA_TEMP, D3DTA_CURRENT);
+    SetAlphaOpSelect(sum, D3DTA_CURRENT);
+    SetColorOpDisable(sum + 1);
+#ifdef MATRIX_HOSTED
+    using Matrix::Render::SurfaceMode;
+    g_D3DD->SetSurfaceMode(tinted ? SurfaceMode::TintedReflection : SurfaceMode::Reflection);
+#endif
+}
+
 //////////////////////water
 void WaterAlpha_t3(CTextureManaged *tex, CTextureManaged *refl, int) {
     DTRACE();
@@ -120,16 +175,7 @@ void WaterAlpha_t3(CTextureManaged *tex, CTextureManaged *refl, int) {
     ASSERT_DX(g_D3DD->SetTextureStageState(2, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2));
     ASSERT_DX(g_D3DD->SetTextureStageState(2, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACENORMAL));
 
-    SetColorOpSelect(0, D3DTA_CURRENT);
-    SetAlphaOpSelect(0, D3DTA_TEXTURE);
-
-    SetColorOpAnyOrder(1, D3DTOP_MODULATE2X, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-    SetAlphaOpSelect(1, D3DTA_CURRENT);
-
-    SetColorOp(2, D3DTOP_BLENDTEXTUREALPHA, D3DTA_TEXTURE, D3DTA_CURRENT);
-    SetAlphaOpSelect(2, D3DTA_CURRENT);
-
-    SetColorOpDisable(3);
+    CRenderPipeline::SetWaterStages(true);
 
     // g_D3DD->SetTransform(D3DTS_TEXTURE2, &g_MatrixMap->GetIdentityMatrix());
 
@@ -363,10 +409,7 @@ void WaterSolid_t2(CTextureManaged *tex, CTextureManaged *refl, int) {
     ASSERT_DX(g_D3DD->SetTextureStageState(1, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2));
     ASSERT_DX(g_D3DD->SetTextureStageState(1, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACENORMAL));
 
-    SetColorOpAnyOrder(0, D3DTOP_MODULATE2X, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-    SetColorOp(1, D3DTOP_BLENDTEXTUREALPHA, D3DTA_TEXTURE, D3DTA_CURRENT);
-    SetColorOpDisable(2);
-    SetAlphaOpDisable(0);
+    CRenderPipeline::SetWaterStages(false);
 
     ASSERT_DX(g_D3DD->SetStreamSource(0, GET_VB(g_MatrixMap->m_Water->m_VB), 0, sizeof(SMatrixMapWaterVertex)));
     ASSERT_DX(g_D3DD->SetIndices(GET_IB(g_MatrixMap->m_Water->m_IB)));
@@ -1250,18 +1293,7 @@ static void TerSurfGlossW([[maybe_unused]] int pass, bool wrapy) {
 
     ASSERT_DX(g_D3DD->SetTextureStageState(2, D3DTSS_TEXCOORDINDEX, 0));
 
-    SetAlphaOpSelect(0, D3DTA_CURRENT);
-    SetAlphaOpSelect(1, D3DTA_CURRENT);
-
-    SetColorOpSelect(0, D3DTA_TEXTURE);
-    SetColorOpAnyOrder(1, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_CURRENT);
-    g_D3DD->SetTextureStageState(1, D3DTSS_RESULTARG, D3DTA_TEMP);
-
-    SetColorOpAnyOrder(2, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-    SetAlphaOpSelect(2, D3DTA_TEXTURE);
-    SetColorOpAnyOrder(3, D3DTOP_ADD, D3DTA_TEMP, D3DTA_CURRENT);
-    SetAlphaOpSelect(3, D3DTA_CURRENT);
-    SetColorOpDisable(4);
+    CRenderPipeline::SetReflectionStages(false);
 
     g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
     g_D3DD->SetSamplerState(2, D3DSAMP_ADDRESSU, D3DTADDRESS_CLAMP);
@@ -1940,23 +1972,7 @@ bool obj_ordinal_gloss_t4(uintptr_t user_param, int) {
 
         ASSERT_DX(g_D3DD->SetTextureStageState(2, D3DTSS_TEXCOORDINDEX, 0));
 
-        SetAlphaOpSelect(0, D3DTA_CURRENT);
-        SetColorOpSelect(0, D3DTA_TEXTURE);
-        SetColorOpAnyOrder(1, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_CURRENT);
-
-        ASSERT_DX(g_D3DD->SetTextureStageState(1, D3DTSS_RESULTARG, D3DTA_TEMP));
-        SetAlphaOpSelect(1, D3DTA_CURRENT);
-
-        SetColorOpAnyOrder(2, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-        SetAlphaOpSelect(2, D3DTA_TEXTURE);
-
-        SetColorOpAnyOrder(3, D3DTOP_MODULATE, D3DTA_TFACTOR, D3DTA_CURRENT);
-        SetAlphaOpSelect(3, D3DTA_CURRENT);
-
-        SetColorOpAnyOrder(4, D3DTOP_ADD, D3DTA_TEMP, D3DTA_CURRENT);
-        SetAlphaOpSelect(4, D3DTA_CURRENT);
-
-        SetColorOpDisable(5);
+        CRenderPipeline::SetReflectionStages(true);
     }
     else {
         CMatrixMapObject *o = (CMatrixMapObject *)user_param;
@@ -1985,21 +2001,7 @@ bool obj_ordinal_gloss_t4(uintptr_t user_param, int) {
         ASSERT_DX(g_D3DD->SetTextureStageState(2, D3DTSS_TEXCOORDINDEX, 0));
         ASSERT_DX(g_D3DD->SetTextureStageState(5, D3DTSS_TEXCOORDINDEX, 0));
 
-        SetAlphaOpSelect(0, D3DTA_CURRENT);
-        SetColorOpSelect(0, D3DTA_TEXTURE);
-        SetColorOpAnyOrder(1, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_CURRENT);
-        ASSERT_DX(g_D3DD->SetTextureStageState(1, D3DTSS_RESULTARG, D3DTA_TEMP));
-
-        SetAlphaOpSelect(1, D3DTA_CURRENT);
-
-        SetColorOpAnyOrder(2, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-        SetAlphaOpSelect(2, D3DTA_TEXTURE);
-
-        SetColorOpAnyOrder(3, D3DTOP_MODULATE, D3DTA_TFACTOR, D3DTA_CURRENT);
-        SetAlphaOpSelect(3, D3DTA_CURRENT);
-
-        SetColorOpAnyOrder(4, D3DTOP_ADD, D3DTA_TEMP, D3DTA_CURRENT);
-        SetAlphaOpSelect(4, D3DTA_CURRENT);
+        CRenderPipeline::SetReflectionStages(true);
 
         SetColorOp(5, D3DTOP_BLENDFACTORALPHA, D3DTA_TEXTURE, D3DTA_CURRENT);
         SetAlphaOp(5, D3DTOP_BLENDFACTORALPHA, D3DTA_TEXTURE, D3DTA_CURRENT);

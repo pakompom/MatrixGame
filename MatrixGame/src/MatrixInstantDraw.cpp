@@ -4,7 +4,10 @@
 // Refer to the LICENSE file included
 
 #include "MatrixInstantDraw.hpp"
-#include "D3DControl.hpp"
+#include <algorithm>
+
+// Stay below the fixed 16-bit primitive restart index used by WebGL.
+static constexpr int MaxQuadVertices = (1 << 16) - 4;
 
 SFVF_VB CInstDraw::m_FVFs[IDFVF_CNT];
 E_FVF CInstDraw::m_Current;
@@ -55,90 +58,44 @@ void CInstDraw::BeginDraw(E_FVF fvf) {
     m_Current = fvf;
 }
 
-void CInstDraw::AddVerts(void *v, CBaseTexture *tex) {
+void CInstDraw::AddVerts(const void *v, CBaseTexture *tex, std::optional<DWORD> tf) {
 #ifdef _DEBUG
     if (m_Current == IDFVF_CNT)
         ERROR_S(L"Error #2 in instant draw");
 #endif
-
-    SFVF_VB *cvb = m_FVFs + m_Current;
-
+    auto &batch = m_FVFs[m_Current];
     int i = 0;
-    for (; i < cvb->sets_cnt; ++i) {
-        if (cvb->sets[i].tex == tex)
+    for (; i < batch.sets_cnt; ++i) {
+        const auto &set = batch.sets[i];
+        if (set.tex == tex && (!tf || (set.tf_used && set.tf == *tf)))
             break;
     }
 
-    if (i >= cvb->sets_cnt) {
-        if (cvb->sets_cnt >= cvb->sets_alloc) {
-            ++cvb->sets_alloc;
-            cvb->sets = (SOneSet *)HAllocEx(m_FVFs[m_Current].sets, sizeof(SOneSet) * (cvb->sets_alloc), g_MatrixHeap);
-            cvb->sets[i].accum = NULL;
-            cvb->sets[i].accumcntalloc = 0;
+    if (i == batch.sets_cnt) {
+        if (i == batch.sets_alloc) {
+            const int capacity = std::max(1, batch.sets_alloc * 2);
+            batch.sets = static_cast<SOneSet *>(HAllocEx(batch.sets, sizeof(SOneSet) * capacity, g_MatrixHeap));
+            std::fill(batch.sets + i, batch.sets + capacity, SOneSet{});
+            batch.sets_alloc = capacity;
         }
-        cvb->sets[i].accumcnt = 0;
-        cvb->sets[i].tex = tex;
-        cvb->sets[i].tf_used = 0;
-
-        ++cvb->sets_cnt;
+        auto &set = batch.sets[i];
+        set.accumcnt = 0;
+        set.tex = tex;
+        set.tf_used = tf.has_value();
+        set.tf = tf.value_or(0);
+        ++batch.sets_cnt;
     }
 
-    SOneSet *os = cvb->sets + i;
-
-    os->accumcnt += 4;
-    if (os->accumcnt > os->accumcntalloc) {
-        os->accum = HAllocEx(os->accum, cvb->stride * os->accumcnt, g_MatrixHeap);
-        os->accumcntalloc = os->accumcnt;
+    auto &set = batch.sets[i];
+    if (set.accumcnt + 4 > set.accumcntalloc) {
+        const int capacity = std::max(4, set.accumcntalloc * 2);
+        set.accum = HAllocEx(set.accum, size_t(batch.stride) * capacity, g_MatrixHeap);
+        set.accumcntalloc = capacity;
     }
-    memcpy((BYTE *)os->accum + (cvb->stride * (os->accumcnt - 4)), v, cvb->stride * 4);
-
-    cvb->statistic += 4;
-}
-
-void CInstDraw::AddVerts(void *v, CBaseTexture *tex, DWORD tf) {
-#ifdef _DEBUG
-    if (m_Current == IDFVF_CNT) {
-        ERROR_S(L"Error #3 in instant draw");
-    }
-#endif
-
-    SFVF_VB *cvb = m_FVFs + m_Current;
-
-    int i = 0;
-    for (; i < cvb->sets_cnt; ++i) {
-        if (cvb->sets[i].tex == tex) {
-            if (cvb->sets[i].tf_used) {
-                if (cvb->sets[i].tf == tf)
-                    break;
-            }
-        }
-    }
-
-    if (i >= cvb->sets_cnt) {
-        if (cvb->sets_cnt >= cvb->sets_alloc) {
-            ++cvb->sets_alloc;
-            cvb->sets = (SOneSet *)HAllocEx(m_FVFs[m_Current].sets, sizeof(SOneSet) * (cvb->sets_alloc), g_MatrixHeap);
-            cvb->sets[i].accum = NULL;
-            cvb->sets[i].accumcntalloc = 0;
-        }
-        cvb->sets[i].accumcnt = 0;
-        cvb->sets[i].tex = tex;
-        cvb->sets[i].tf_used = 1;
-        cvb->sets[i].tf = tf;
-
-        ++cvb->sets_cnt;
-    }
-
-    SOneSet *os = cvb->sets + i;
-
-    os->accumcnt += 4;
-    if (os->accumcnt > os->accumcntalloc) {
-        os->accum = HAllocEx(os->accum, cvb->stride * os->accumcnt, g_MatrixHeap);
-        os->accumcntalloc = os->accumcnt;
-    }
-    memcpy((BYTE *)os->accum + (cvb->stride * (os->accumcnt - 4)), v, cvb->stride * 4);
-
-    cvb->statistic += 4;
+    memcpy(static_cast<BYTE *>(set.accum) + size_t(batch.stride) * set.accumcnt, v, batch.stride * 4);
+    set.accumcnt += 4;
+    batch.statistic += 4;
+    batch.statistic_max_tex = std::max(batch.statistic_max_tex, std::min(MaxQuadVertices, set.accumcnt));
 }
 
 void CInstDraw::DrawFrameBegin(void) {
@@ -152,13 +109,12 @@ void CInstDraw::ActualDraw(void) {
     if (m_Current == IDFVF_CNT)
         ERROR_S(L"Error #0 in instant draw");
 #endif
-    int disp = 0;
-
     SFVF_VB *cvb = m_FVFs + m_Current;
 
     if (cvb->statistic == 0)
         goto final;
 
+#ifndef MATRIX_HOSTED
     if (!IS_VB(cvb->vb) || (cvb->statistic + cvb->disp) > cvb->cursize) {
         cvb->cursize = (cvb->statistic + cvb->disp);
 
@@ -180,47 +136,40 @@ void CInstDraw::ActualDraw(void) {
     }
 
     for (int i = 0; i < cvb->sets_cnt; ++i) {
-        if (cvb->sets[i].accumcnt > cvb->statistic_max_tex) {
-            cvb->statistic_max_tex = cvb->sets[i].accumcnt;
-        }
-
         int sz = cvb->sets[i].accumcnt * cvb->stride;
         memcpy(verts, cvb->sets[i].accum, sz);
         verts += sz;
     }
 
     UNLOCK_VB(cvb->vb);
+    g_D3DD->SetStreamSource(0, GET_VB(cvb->vb), 0, cvb->stride);
+#endif
 
-    if (!IS_IB(m_IB) || cvb->statistic_max_tex > m_IB_Count) {
-        m_IB_Count = cvb->statistic_max_tex;
-
+    // Every group starts with the same quad pattern. Reuse an immutable
+    // index buffer across passes and grow it only when a larger group arrives.
+    if (cvb->statistic_max_tex > m_IB_Count) {
+        m_IB_Count = std::min(MaxQuadVertices, std::max(cvb->statistic_max_tex, m_IB_Count * 2));
         if (IS_IB(m_IB))
-            DESTROY_VB(m_IB);
-        CREATE_IBD16(cvb->statistic_max_tex * sizeof(WORD) * 6 / 4, m_IB);
+            DESTROY_IB(m_IB);
+        CREATE_IB16(m_IB_Count / 4 * 6, m_IB);
         if (!IS_IB(m_IB)) {
             m_IB_Count = 0;
             goto final;
         }
 
         WORD *p;
-        LOCKD_IB(m_IB, &p);
-
-        int cc = cvb->statistic_max_tex / 4;
-        for (int i = 0; i < cc; ++i) {
-            DWORD vol = i * 4;
-            *(DWORD *)p = vol | ((vol + 1) << 16);
-            *(DWORD *)(p + 2) = (vol + 2) | ((vol + 1) << 16);
-            *(DWORD *)(p + 4) = (vol + 3) | ((vol + 2) << 16);
-
-            p += 6;
+        LOCK_IB(m_IB, &p);
+        for (int i = 0; i < m_IB_Count; i += 4) {
+            *p++ = WORD(i);
+            *p++ = WORD(i + 1);
+            *p++ = WORD(i + 2);
+            *p++ = WORD(i + 1);
+            *p++ = WORD(i + 3);
+            *p++ = WORD(i + 2);
         }
-
         UNLOCK_IB(m_IB);
     }
 
-    // draw!
-
-    g_D3DD->SetStreamSource(0, GET_VB(cvb->vb), 0, cvb->stride);
     ASSERT_DX(g_D3DD->SetIndices(GET_IB(m_IB)));
     g_D3DD->SetFVF(cvb->fvf);
 
@@ -240,13 +189,21 @@ void CInstDraw::ActualDraw(void) {
             }
         }
 
-        g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, cvb->disp + disp, 0, cvb->sets[i].accumcnt, 0,
-                                     cvb->sets[i].accumcnt / 2);
-
-        disp += cvb->sets[i].accumcnt;
+        const auto &set = cvb->sets[i];
+        for (int start = 0; start < set.accumcnt; start += m_IB_Count) {
+            int count = std::min(m_IB_Count, set.accumcnt - start);
+#ifdef MATRIX_HOSTED
+            // The renderer snapshots each group directly into its current
+            // pass. Appending to a frame-long D3D buffer would copy its prefix
+            // again on every unlock.
+            const auto *vertices = static_cast<const BYTE *>(set.accum) + size_t(start) * cvb->stride;
+            g_D3DD->DrawIndexedTransient(D3DPT_TRIANGLELIST, count, count / 2, vertices, cvb->stride);
+#else
+            g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, cvb->disp, 0, count, 0, count / 2);
+            cvb->disp += count;
+#endif
+        }
     }
-
-    cvb->disp += disp;
 
 final:
     cvb->statistic = 0;

@@ -25,13 +25,14 @@ struct Geometry {
     unsigned revision{};
     unsigned streamPass{};
     unsigned streamRevision{};
-    int streamOffset{};
+    int streamStart{}, streamOffset{};
 };
 
 struct DrawState {
     std::array<DWORD, RenderStateCount> render{};
     std::array<Sampler, MaxStages> samplers{};
     std::array<Stage, MaxStages> stages{};
+    SurfaceMode surface{};
     std::array<D3DMATRIX, TransformCount> matrix{};
     D3DMATERIAL9 material{};
     D3DLIGHT9 light{};
@@ -51,6 +52,7 @@ struct Batch {
     const void* vertices;
     const void* indices;
     D3DFORMAT indexFormat;
+    UINT vertexCount{}; // Explicit size of an indexed draw's transient vertex array.
 };
 
 struct Frame {

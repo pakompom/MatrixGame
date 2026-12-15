@@ -4,6 +4,7 @@
 // Refer to the LICENSE file included
 
 #include "MatrixSkinManager.hpp"
+#include "MatrixRenderPipeline.hpp"
 #include "MatrixMap.hpp"
 #include "MatrixObject.hpp"
 
@@ -557,13 +558,7 @@ static bool obj_side4(const SSkin *sk, [[maybe_unused]] uintptr_t user_param, in
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA));
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA));
 
-        SetAlphaOpSelect(0, D3DTA_TEXTURE);
-        SetColorOpSelect(0, D3DTA_CURRENT);
-
-        SetAlphaOpSelect(1, D3DTA_CURRENT);
-        SetColorOpSelect(1, D3DTA_TEXTURE);
-
-        SetColorOpDisable(2);
+        CRenderPipeline::SetMaskStages();
 
         ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP));
         ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP));
@@ -703,13 +698,7 @@ static bool obj_side4NA(const SSkin *sk, uintptr_t, int pass) {
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA));
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA));
 
-        SetAlphaOpSelect(0, D3DTA_TEXTURE);
-        SetColorOpSelect(0, D3DTA_CURRENT);
-
-        SetAlphaOpSelect(1, D3DTA_CURRENT);
-        SetColorOpSelect(1, D3DTA_TEXTURE);
-
-        SetColorOpDisable(2);
+        CRenderPipeline::SetMaskStages();
 
         ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP));
         ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP));
@@ -784,16 +773,7 @@ static bool obj_side3(const SSkin *sk, [[maybe_unused]] uintptr_t user_param, in
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ZWRITEENABLE, FALSE));
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE));
 
-        SetAlphaOpSelect(0, D3DTA_TEXTURE);
-        SetColorOpSelect(0, D3DTA_CURRENT);
-
-        SetAlphaOpSelect(1, D3DTA_CURRENT);
-        // SetAlphaOpDisable(1);
-        SetColorOpSelect(1, D3DTA_TEXTURE);
-
-        // SetColorOpSelect(1, D3DTA_DIFFUSE);
-
-        SetColorOpDisable(2);
+        CRenderPipeline::SetMaskStages();
 
         ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP));
         ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP));
@@ -866,16 +846,7 @@ static bool obj_side3NA(const SSkin *sk, uintptr_t, int pass) {
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ZWRITEENABLE, FALSE));
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE));
 
-        SetAlphaOpSelect(0, D3DTA_TEXTURE);
-        SetColorOpSelect(0, D3DTA_CURRENT);
-
-        SetAlphaOpSelect(1, D3DTA_CURRENT);
-        // SetAlphaOpDisable(1);
-        SetColorOpSelect(1, D3DTA_TEXTURE);
-
-        // SetColorOpSelect(1, D3DTA_DIFFUSE);
-
-        SetColorOpDisable(2);
+        CRenderPipeline::SetMaskStages();
 
         ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP));
         ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP));
@@ -1005,16 +976,7 @@ static bool obj_side2(const SSkin *sk, [[maybe_unused]] uintptr_t user_param, in
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ZWRITEENABLE, FALSE));
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE));
 
-        SetAlphaOpSelect(0, D3DTA_TEXTURE);
-        SetColorOpSelect(0, D3DTA_CURRENT);
-
-        SetAlphaOpSelect(1, D3DTA_CURRENT);
-        // SetAlphaOpDisable(1);
-        SetColorOpSelect(1, D3DTA_TEXTURE);
-
-        // SetColorOpSelect(1, D3DTA_DIFFUSE);
-
-        SetColorOpDisable(2);
+        CRenderPipeline::SetMaskStages();
 
         ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP));
         ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP));
@@ -1086,16 +1048,7 @@ static bool obj_side2NA(const SSkin *sk, uintptr_t, int pass) {
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ZWRITEENABLE, FALSE));
         ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE));
 
-        SetAlphaOpSelect(0, D3DTA_TEXTURE);
-        SetColorOpSelect(0, D3DTA_CURRENT);
-
-        SetAlphaOpSelect(1, D3DTA_CURRENT);
-        // SetAlphaOpDisable(1);
-        SetColorOpSelect(1, D3DTA_TEXTURE);
-
-        // SetColorOpSelect(1, D3DTA_DIFFUSE);
-
-        SetColorOpDisable(2);
+        CRenderPipeline::SetMaskStages();
 
         ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP));
         ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP));
@@ -1250,23 +1203,7 @@ static bool obj_ord4(const SSkin *sk, uintptr_t user_param, int pass) {
 
                 ASSERT_DX(g_D3DD->SetTextureStageState(2, D3DTSS_TEXCOORDINDEX, 0));
 
-                SetAlphaOpSelect(0, D3DTA_CURRENT);
-                SetColorOpSelect(0, D3DTA_TEXTURE);
-                SetColorOpAnyOrder(1, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_CURRENT);
-
-                ASSERT_DX(g_D3DD->SetTextureStageState(1, D3DTSS_RESULTARG, D3DTA_TEMP));
-                SetAlphaOpSelect(1, D3DTA_CURRENT);
-
-                SetColorOpAnyOrder(2, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
-                SetAlphaOpSelect(2, D3DTA_TEXTURE);
-
-                SetColorOpAnyOrder(3, D3DTOP_MODULATE, D3DTA_TFACTOR, D3DTA_CURRENT);
-                SetAlphaOpSelect(3, D3DTA_CURRENT);
-
-                SetColorOpAnyOrder(4, D3DTOP_ADD, D3DTA_TEMP, D3DTA_CURRENT);
-                SetAlphaOpSelect(4, D3DTA_CURRENT);
-
-                SetColorOpDisable(5);
+                CRenderPipeline::SetReflectionStages(true);
 
                 return ms->m_TexMask != NULL;
             }
@@ -1321,16 +1258,7 @@ static bool obj_ord4(const SSkin *sk, uintptr_t user_param, int pass) {
             ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ZWRITEENABLE, FALSE));
             ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE));
 
-            SetAlphaOpSelect(0, D3DTA_TEXTURE);
-            SetColorOpSelect(0, D3DTA_CURRENT);
-
-            SetAlphaOpSelect(1, D3DTA_CURRENT);
-            // SetAlphaOpDisable(1);
-            SetColorOpSelect(1, D3DTA_TEXTURE);
-
-            // SetColorOpSelect(1, D3DTA_DIFFUSE);
-
-            SetColorOpDisable(2);
+            CRenderPipeline::SetMaskStages();
 
             ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP));
             ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP));
@@ -1493,16 +1421,7 @@ static bool obj_ord2(const SSkin *sk, uintptr_t user_param, int pass) {
                 ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ZWRITEENABLE, FALSE));
                 ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE));
 
-                SetAlphaOpSelect(0, D3DTA_TEXTURE);
-                SetColorOpSelect(0, D3DTA_CURRENT);
-
-                SetAlphaOpSelect(1, D3DTA_CURRENT);
-                // SetAlphaOpDisable(1);
-                SetColorOpSelect(1, D3DTA_TEXTURE);
-
-                // SetColorOpSelect(1, D3DTA_DIFFUSE);
-
-                SetColorOpDisable(2);
+                CRenderPipeline::SetMaskStages();
 
                 ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSU, D3DTADDRESS_WRAP));
                 ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_WRAP));

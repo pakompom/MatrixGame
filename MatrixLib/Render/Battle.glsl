@@ -94,11 +94,21 @@ void main() {
 }
 @end
 
+// R8 is both filterable and renderable on all battle backends. Restore
+// the original A8 sample before applying any color or alpha operation.
+@block sample_channels
+vec4 readColor(vec4 sampleValue, int slot, float masks) {
+    return (int(masks) & (1 << slot)) != 0 ? vec4(1,1,1,sampleValue.r) : sampleValue;
+}
+@end
+
 @fs battle_fs
+@include_block sample_channels
 layout(binding=1) uniform material {
     vec4 factor;
     vec4 fogColor;
     vec4 controls;              // stage count, alpha cutoff, fog start, reciprocal fog range
+    vec4 channels;              // A8 sampler bitset, A8 target
     vec4 rgbOps[8];             // op, arg1, arg2, write to temporary
     vec4 alphaOps[8];           // op, arg1, arg2, mip bias
 };
@@ -163,7 +173,7 @@ void main() {
     vec4 current = diffuse;
     vec4 temp = vec4(0);
     for (int i=0; i<int(controls.x); ++i) {
-        vec4 tex = sampleStage(i, alphaOps[i].w);
+        vec4 tex = readColor(sampleStage(i, alphaOps[i].w), i, channels.x);
         vec4 rgb = combine(rgbOps[i], tex, current, temp);
         float a = combine(alphaOps[i], tex, current, temp).a;
         vec4 result = clamp(vec4(rgb.rgb, a), 0.0, 1.0);
@@ -173,6 +183,7 @@ void main() {
     if (current.a < controls.y) discard;
     float fog = clamp((eyeDepth-controls.z)*controls.w, 0.0, 1.0);
     fragColor = vec4(mix(current.rgb, fogColor.rgb, fog), current.a);
+    if (channels.y != 0.0) fragColor.r = current.a;
 }
 @end
 @program battle battle_vs battle_fs
@@ -180,12 +191,13 @@ void main() {
 // Single-texture draws with optional color and tint modulation. Keep the
 // multiply-only path free of loops and indirect sampling on mobile GPUs.
 @block compact_material
+@include_block sample_channels
 layout(binding=1) uniform compact {
     vec4 tint;
     vec4 fog;
     vec4 params;
     vec4 mask;
-    vec4 channels;             // .x reads A8 from red, .y writes A8 to red
+    vec4 channels;             // A8 sampler bitset, A8 target
 };
 layout(binding=0) uniform texture2D texture0;
 layout(binding=0) uniform sampler sampler0;
@@ -195,18 +207,15 @@ in vec2 tex0;
 in float eyeDepth;
 out vec4 fragColor;
 
-// R8 is both filterable and renderable on all battle backends. Only
-// projected shadows and shoreline masks use it, always in slot zero.
 vec4 sampleBase(float bias) {
-    vec4 t = texture(sampler2D(texture0,sampler0), tex0, bias);
-    return mix(t, vec4(1,1,1,t.r), channels.x);
+    return readColor(texture(sampler2D(texture0,sampler0), tex0, bias), 0, channels.x);
 }
 
 void outputColor(vec4 current) {
     if (current.a < params.y) discard;
     float amount = clamp((eyeDepth-params.z)*params.w, 0.0, 1.0);
     fragColor = vec4(mix(current.rgb, fog.rgb, amount), current.a);
-    fragColor.r = mix(fragColor.r, current.a, channels.y);
+    if (channels.y != 0.0) fragColor.r = current.a;
 }
 @end
 
@@ -239,14 +248,14 @@ vec3 water(vec3 base, vec4 reflection) {
 
 void main() {
     vec4 a = sampleBase(mask.x);
-    vec4 b = texture(sampler2D(texture1,sampler1), tex1, mask.y);
+    vec4 b = readColor(texture(sampler2D(texture1,sampler1), tex1, mask.y), 1, channels.x);
     int mode = int(params.x);
     if (mode == 1) {
         outputColor(vec4(b.rgb, a.a));
     } else if (mode == 2) {
         outputColor(vec4(water(a.rgb, b), diffuse.a));
     } else {
-        vec4 c = texture(sampler2D(texture2,sampler2), tex2, mask.z);
+        vec4 c = readColor(texture(sampler2D(texture2,sampler2), tex2, mask.z), 2, channels.x);
         if (mode == 3) {
             outputColor(vec4(water(b.rgb, c), a.a));
         } else {

@@ -7,6 +7,7 @@
 #define MATRIX_INSTANT_DRAW_INCLUDE
 
 #include "D3DControl.hpp"
+#include <optional>
 
 struct SVertBase {};
 
@@ -92,8 +93,7 @@ public:
 
     static void DrawFrameBegin(void);
     static void BeginDraw(E_FVF fvf);
-    static void AddVerts(void *v, CBaseTexture *tex);            // add 4 verts
-    static void AddVerts(void *v, CBaseTexture *tex, DWORD tf);  // add 4 verts
+    static void AddVerts(const void *v, CBaseTexture *tex, std::optional<DWORD> tf = {});  // add 4 verts
     static void ActualDraw(void);
 
     static void MarkAllBuffersNoNeed(void);

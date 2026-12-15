@@ -6,8 +6,6 @@
 
 namespace Matrix::Render {
 enum class Program { Combiner, Modulate, Surface, Count };
-// Kept in sync with surface_fs in Battle.glsl.
-enum class SurfaceMode { Mask = 1, Water, Shore, Reflection };
 enum Term { Invalid = -1, Diffuse = 1, TextureSample = 2, Factor = 4 };
 
 struct MaterialPlan {
@@ -26,5 +24,5 @@ struct MaterialPlan {
     }
 };
 
-MaterialPlan classify(const std::array<Stage, MaxStages>& stages, unsigned count);
+MaterialPlan classify(const DrawState& state, unsigned count);
 } // namespace Matrix::Render

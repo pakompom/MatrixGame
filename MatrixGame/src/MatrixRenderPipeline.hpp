@@ -35,6 +35,10 @@ public:
 
     void SetupTerrains(bool macro);
 
+    static void SetMaskStages();
+    static void SetWaterStages(bool shore);
+    static void SetReflectionStages(bool tinted);
+
     // water
     int m_WaterPassSolid;  // passes count
     int m_WaterPassAlpha;

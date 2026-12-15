@@ -1,6 +1,9 @@
 // MatrixGame - SR2 Planetary battles engine
 // Licensed under GPLv2 or any later version; see LICENSE.
 #include "Material.hpp"
+#include "Battle.glsl.h"
+#include "MatrixInstantDraw.hpp"
+#include "MatrixRenderPipeline.hpp"
 #include "Test.hpp"
 #include <cstring>
 #include <iostream>
@@ -120,45 +123,137 @@ void fileTexture(Device& device) {
 }
 
 void materials() {
-    std::array<Stage, MaxStages> stages{};
-    auto layer = [&](unsigned i, DWORD op, DWORD a, DWORD b, DWORD alpha) {
-        auto& s = stages[i];
-        s[D3DTSS_COLOROP] = op;
-        s[D3DTSS_COLORARG1] = a;
-        s[D3DTSS_COLORARG2] = b;
-        s[D3DTSS_ALPHAOP] = D3DTOP_SELECTARG1;
-        s[D3DTSS_ALPHAARG1] = alpha;
-        s[D3DTSS_RESULTARG] = D3DTA_CURRENT;
-    };
-
-    layer(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE, D3DTA_TEXTURE);
-    layer(1, D3DTOP_MODULATE, D3DTA_TFACTOR, D3DTA_CURRENT, D3DTA_CURRENT);
-    auto plan = classify(stages, 2);
+    const auto saved = frame().state;
+    const auto& state = frame().state;
+    SetColorOp(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
+    SetAlphaOpSelect(0, D3DTA_TEXTURE);
+    SetColorOp(1, D3DTOP_MODULATE, D3DTA_TFACTOR, D3DTA_CURRENT);
+    SetAlphaOpSelect(1, D3DTA_CURRENT);
+    auto plan = classify(state, 2);
     CHECK(plan.program == Program::Modulate && plan.rgb == (Factor | Diffuse | TextureSample));
     CHECK(plan.alpha == TextureSample && plan.slots() == 1);
     // Duplicate factors and complements must go through the full combiner.
-    stages[1][D3DTSS_COLORARG1] = D3DTA_DIFFUSE;
-    CHECK(classify(stages, 2).program == Program::Combiner);
-    stages[1][D3DTSS_COLORARG1] = D3DTA_TFACTOR | D3DTA_COMPLEMENT;
-    CHECK(classify(stages, 2).program == Program::Combiner);
+    SetColorOp(1, D3DTOP_MODULATE, D3DTA_DIFFUSE, D3DTA_CURRENT);
+    CHECK(classify(state, 2).program == Program::Combiner);
+    SetColorOp(1, D3DTOP_MODULATE, D3DTA_TFACTOR | D3DTA_COMPLEMENT, D3DTA_CURRENT);
+    CHECK(classify(state, 2).program == Program::Combiner);
 
-    layer(0, D3DTOP_SELECTARG1, D3DTA_CURRENT, D3DTA_CURRENT, D3DTA_TEXTURE);
-    layer(1, D3DTOP_MODULATE2X, D3DTA_TEXTURE, D3DTA_DIFFUSE, D3DTA_CURRENT);
-    layer(2, D3DTOP_BLENDTEXTUREALPHA, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTA_CURRENT);
-    plan = classify(stages, 3);
+    CRenderPipeline::SetMaskStages();
+    CHECK(classify(state, 2).surface == SurfaceMode::Mask);
+    CRenderPipeline::SetWaterStages(false);
+    CHECK(classify(state, 2).surface == SurfaceMode::Water);
+    CRenderPipeline::SetWaterStages(true);
+    g_D3DD->SetTextureStageState(2, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACENORMAL);
+    plan = classify(state, 3);
     CHECK(plan.program == Program::Surface && plan.surface == SurfaceMode::Shore && plan.samples(2, 3));
-    std::swap(stages[2][D3DTSS_COLORARG1], stages[2][D3DTSS_COLORARG2]);
-    CHECK(classify(stages, 3).program == Program::Combiner);
+    SetColorOp(2, D3DTOP_BLENDTEXTUREALPHA, D3DTA_CURRENT, D3DTA_TEXTURE);
+    CHECK(classify(state, 3).program == Program::Combiner);
 
-    layer(0, D3DTOP_SELECTARG1, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTA_CURRENT);
-    layer(1, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_CURRENT, D3DTA_CURRENT);
-    stages[1][D3DTSS_RESULTARG] = D3DTA_TEMP;
-    layer(2, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE, D3DTA_TEXTURE);
-    layer(3, D3DTOP_ADD, D3DTA_TEMP, D3DTA_CURRENT, D3DTA_CURRENT);
-    plan = classify(stages, 4);
+    CRenderPipeline::SetReflectionStages(false);
+    plan = classify(state, 4);
     CHECK(plan.program == Program::Surface && plan.surface == SurfaceMode::Reflection && plan.rgb == 0);
-    stages[1][D3DTSS_RESULTARG] = D3DTA_CURRENT;
-    CHECK(classify(stages, 4).program == Program::Combiner);
+    CRenderPipeline::SetReflectionStages(true);
+    CHECK(classify(state, 5).rgb == Factor);
+    g_D3DD->SetTextureStageState(1, D3DTSS_RESULTARG, D3DTA_CURRENT);
+    CHECK(classify(state, 5).program == Program::Combiner);
+    frame().state = saved;
+}
+
+void geometry(Device& device) {
+    const auto saved = frame().state;
+    size_t bytes = 0;
+    sg_trace_hooks hooks{};
+    hooks.user_data = &bytes;
+    hooks.write_buffer_transient = [](const sg_write_buffer_desc* desc, void* data) {
+        *static_cast<size_t*>(data) += desc->src.data.size;
+    };
+    auto previous = sg_install_trace_hooks(&hooks);
+    constexpr int groups = 32;
+    SVert_V4 quad[4]{};
+    CInstDraw::StaticInit();
+    CInstDraw::DrawFrameBegin();
+    for (int i = 0; i < groups; ++i) {
+        CInstDraw::BeginDraw(IDFVF_V4);
+        CInstDraw::AddVerts(quad, nullptr);
+        CInstDraw::ActualDraw();
+    }
+    CInstDraw::ClearAll();
+    flush();
+    CHECK(bytes == groups * sizeof(quad));
+
+    Buffer* buffer;
+    CHECK(device.CreateVertexBuffer(sizeof(quad) * groups, D3DUSAGE_DYNAMIC, D3DFVF_XYZRHW,
+                                    D3DPOOL_DEFAULT, &buffer, nullptr) == S_OK);
+    device.SetStreamSource(0, buffer, 0, sizeof(quad[0]));
+    bytes = 0;
+    for (int i = 0; i < groups; ++i) {
+        void* memory;
+        CHECK(buffer->Lock(i * sizeof(quad), sizeof(quad), &memory, i ? D3DLOCK_NOOVERWRITE : D3DLOCK_DISCARD) == S_OK);
+        std::memcpy(memory, quad, sizeof(quad));
+        buffer->Unlock();
+        CHECK(device.DrawPrimitive(D3DPT_TRIANGLESTRIP, 4 * i, 2) == S_OK);
+    }
+    buffer->Release();
+    flush();
+    CHECK(bytes == groups * sizeof(quad));
+
+    bytes = 0;
+    constexpr WORD indices[] = {0, 1, 2, 1, 3, 2};
+    CHECK(device.DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST, 0, 4, 2, indices, D3DFMT_INDEX16,
+                                        quad, sizeof(quad[0])) == S_OK);
+    flush();
+    CHECK(bytes == sizeof(quad) + sizeof(indices));
+    sg_install_trace_hooks(&previous);
+    frame().state = saved;
+}
+
+void maskPass(Device& device, Texture* mask, Surface* output) {
+    const auto saved = frame().state;
+    struct Capture {
+        std::array<int, 4> viewport, scissor;
+        float masks{}, writes{};
+    } capture{};
+    sg_trace_hooks hooks{};
+    hooks.user_data = &capture;
+    hooks.apply_viewport = [](int x, int y, int w, int h, bool, void* data) {
+        static_cast<Capture*>(data)->viewport = {x, y, w, h};
+    };
+    hooks.apply_scissor_rect = [](int x, int y, int w, int h, bool, void* data) {
+        static_cast<Capture*>(data)->scissor = {x, y, w, h};
+    };
+    hooks.apply_uniforms = [](int slot, const sg_range* data, void* ctx) {
+        if (slot != UB_material || data->size != sizeof(material_t)) return;
+        auto& sample = *static_cast<Capture*>(ctx);
+        const auto& material = *static_cast<const material_t*>(data->ptr);
+        sample.masks = material.channels[0];
+        sample.writes = material.channels[1];
+    };
+    auto previous = sg_install_trace_hooks(&hooks);
+    resize(48, 48); // Logical HUD over a 64 by 64 output.
+    D3DVIEWPORT9 rect{1, 2, 4, 5, 0, 1};
+    device.SetViewport(&rect);
+    device.SetFVF(D3DFVF_XYZRHW);
+    CRenderPipeline::SetWaterStages(true);
+    SetAlphaOp(2, D3DTOP_SUBTRACT, D3DTA_TEXTURE, D3DTA_CURRENT);
+    device.SetTexture(0, mask);
+    device.SetTexture(2, mask);
+    SVert_V4 quad[4]{};
+    CHECK(device.DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0])) == S_OK);
+    flush();
+    CHECK(capture.masks == 5 && capture.writes == 0);
+    CHECK((capture.viewport == std::array{1, 3, 6, 6}) && capture.scissor == capture.viewport);
+
+    Surface* host;
+    CHECK(device.GetRenderTarget(0, &host) == S_OK);
+    CHECK(device.SetRenderTarget(0, output) == S_OK);
+    CHECK(device.DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0])) == S_OK);
+    CHECK(device.SetRenderTarget(0, host) == S_OK);
+    host->Release();
+    CHECK(capture.masks == 0 && capture.writes == 1);
+    CHECK((capture.viewport == std::array{1, 2, 4, 5}) && capture.scissor == capture.viewport);
+    resize(64, 64);
+    sg_install_trace_hooks(&previous);
+    frame().state = saved;
 }
 
 unsigned errors;
@@ -191,6 +286,8 @@ void render() {
     target.generation = host.generation;
     initialize(64, 64, &target);
     Device device;
+    materials();
+    geometry(device);
     fileTexture(device);
     Texture* image;
     CHECK(device.CreateTexture(8, 8, 1, 0, D3DFMT_A8R8G8B8, D3DPOOL_MANAGED, &image, nullptr) == S_OK);
@@ -213,6 +310,7 @@ void render() {
     Surface* surface;
     CHECK(offscreen->GetSurfaceLevel(0, &surface) == S_OK);
     CHECK(device.ColorFill(surface, nullptr, 0x7f000000) == S_OK);
+    maskPass(device, offscreen, surface);
     surface->Release();
     offscreen->Release();
     CHECK(device.CreateTexture(8, 8, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
@@ -300,7 +398,6 @@ int main() {
     try {
         pixels();
         blockCompression();
-        materials();
         render();
         return 0;
     } catch (const std::exception& e) {

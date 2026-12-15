@@ -381,56 +381,54 @@ void modelUniforms(model_t& dst, const DrawState& state) {
 }
 
 void materialUniforms(Command& cmd, const DrawState& state, Renderer& renderer, const Image& target) {
-    auto& r = state.render;
-    auto& dst = cmd.material;
-    unpack(dst.factor, r[D3DRS_TEXTUREFACTOR]);
-    unpack(dst.fogColor, r[D3DRS_FOGCOLOR]);
+    unsigned count = 0;
+    while (count < MaxStages && state.stages[count][D3DTSS_COLOROP] != D3DTOP_DISABLE) ++count;
+    const auto plan = classify(state, count);
+    cmd.program = plan.program;
+
+    const auto& r = state.render;
+    const bool full = cmd.program == Program::Combiner;
+    auto* factor = full ? cmd.material.factor : cmd.compact.tint;
+    auto* controls = full ? cmd.material.controls : cmd.compact.params;
+    auto* channels = full ? cmd.material.channels : cmd.compact.channels;
+    unpack(factor, r[D3DRS_TEXTUREFACTOR]);
+    unpack(full ? cmd.material.fogColor : cmd.compact.fog, r[D3DRS_FOGCOLOR]);
     if (r[D3DRS_ALPHATESTENABLE] && r[D3DRS_ALPHAFUNC] == D3DCMP_GREATEREQUAL)
-        dst.controls[1] = (float(r[D3DRS_ALPHAREF]) - 0.5f) / 255.0f;
+        controls[1] = (float(r[D3DRS_ALPHAREF]) - 0.5f) / 255.0f;
     if (r[D3DRS_FOGENABLE]) {
         float start = std::bit_cast<float>(r[D3DRS_FOGSTART]);
         float end = std::bit_cast<float>(r[D3DRS_FOGEND]);
-        dst.controls[2] = start;
-        if (start != end) dst.controls[3] = 1.0f / (end - start);
+        controls[2] = start;
+        if (start != end) controls[3] = 1.0f / (end - start);
     }
-    unsigned count = 0;
-    for (; count < MaxStages; ++count) {
-        const auto& s = state.stages[count];
-        if (s[D3DTSS_COLOROP] == D3DTOP_DISABLE) break;
-        set(dst.rgbOps[count], s[D3DTSS_COLOROP], s[D3DTSS_COLORARG1], s[D3DTSS_COLORARG2],
-            s[D3DTSS_RESULTARG] == D3DTA_TEMP);
-        set(dst.alphaOps[count], s[D3DTSS_ALPHAOP], s[D3DTSS_ALPHAARG1], s[D3DTSS_ALPHAARG2],
-            std::bit_cast<float>(state.samplers[count][D3DSAMP_MIPMAPLODBIAS]));
-    }
-    dst.controls[0] = float(count);
-    const auto plan = classify(state.stages, count);
-    cmd.program = plan.program;
-    if (cmd.program != Program::Combiner) {
-        auto& compact = cmd.compact;
-        compact.channels[1] = target.mask();
-        for (int i = 0; i < 4; ++i) {
-            compact.tint[i] = ((i < 3 ? plan.rgb : plan.alpha) & Factor) ? dst.factor[i] : 1.0f;
-            compact.fog[i] = dst.fogColor[i];
-            compact.params[i] = dst.controls[i];
+    auto bias = [&](unsigned i) { return std::bit_cast<float>(state.samplers[i][D3DSAMP_MIPMAPLODBIAS]); };
+    if (full) {
+        controls[0] = float(count);
+        for (unsigned i = 0; i < count; ++i) {
+            const auto& s = state.stages[i];
+            set(cmd.material.rgbOps[i], s[D3DTSS_COLOROP], s[D3DTSS_COLORARG1], s[D3DTSS_COLORARG2],
+                s[D3DTSS_RESULTARG] == D3DTA_TEMP);
+            set(cmd.material.alphaOps[i], s[D3DTSS_ALPHAOP], s[D3DTSS_ALPHAARG1], s[D3DTSS_ALPHAARG2], bias(i));
         }
+    } else {
+        if (!(plan.rgb & Factor)) factor[0] = factor[1] = factor[2] = 1;
+        if (!(plan.alpha & Factor)) factor[3] = 1;
         if (cmd.program == Program::Modulate) {
-            compact.params[0] = dst.alphaOps[0][3];
-            set(compact.mask, !!(plan.rgb & TextureSample), !!(plan.alpha & TextureSample),
+            controls[0] = bias(0);
+            set(cmd.compact.mask, !!(plan.rgb & TextureSample), !!(plan.alpha & TextureSample),
                 !!(plan.rgb & Diffuse), !!(plan.alpha & Diffuse));
         } else {
-            compact.params[0] = float(plan.surface);
-            set(compact.mask, dst.alphaOps[0][3], dst.alphaOps[1][3], dst.alphaOps[2][3], 0);
+            controls[0] = float(plan.surface);
+            set(cmd.compact.mask, bias(0), bias(1), bias(2), 0);
         }
     }
+
+    unsigned masks = 0;
     const auto slots = plan.slots();
     for (unsigned i = 0; i < slots; ++i) {
         const auto& image = state.textures[i];
         if (plan.samples(i, count) && image && image.get() != &target && !image->host) {
-            if (image->mask()) {
-                if (i || cmd.program == Program::Combiner)
-                    throw std::logic_error("Unexpected shadow or shoreline mask stage");
-                cmd.compact.channels[0] = 1;
-            }
+            if (image->mask()) masks |= 1u << i;
             image->ensureResident();
             cmd.textures[i] = image->gpu;
             cmd.bindings.views[i] = image->gpu->texture;
@@ -452,17 +450,23 @@ void materialUniforms(Command& cmd, const DrawState& state, Renderer& renderer, 
             cmd.bindings.samplers[i] = renderer.sampler({});
         }
     }
+    channels[0] = float(masks);
+    channels[1] = target.mask();
 }
 
 void bindBuffer(Geometry& src, Stream& stream, std::shared_ptr<BufferStorage>& pinned,
                 sg_buffer& handle, int& offset) {
     if (src.dynamic) {
-        if (src.streamPass != passId || src.revision != src.streamRevision) {
-            src.streamOffset = stream.append(src.bytes.data(), src.written);
+        // A NOOVERWRITE lock appends to a CPU buffer. Only snapshot bytes
+        // addressable from this draw's base. A later draw may need an
+        // earlier base, but queued commands keep their own offsets.
+        if (src.streamPass != passId || src.revision != src.streamRevision || offset < src.streamStart) {
+            src.streamOffset = stream.append(src.bytes.data() + offset, src.written - offset);
+            src.streamStart = offset;
             src.streamPass = passId;
             src.streamRevision = src.revision;
         }
-        offset += src.streamOffset;
+        offset = src.streamOffset + (offset - src.streamStart);
     } else {
         if (!src.gpu || src.gpu->generation != generation()) {
             auto storage = std::make_shared<BufferStorage>();
@@ -517,7 +521,7 @@ void expand(Command& cmd, const Batch& draw, const DrawState& state, Stream& str
     cmd.count = int(result.size());
 }
 
-void bindGeometry(Command& cmd, const DrawState& state, const Batch& draw, Renderer& renderer) {
+void bindGeometry(Command& cmd, const DrawState& state, Batch draw, Renderer& renderer) {
     auto& b = cmd.bindings;
     auto& offset = b.vertex_buffer_offsets[0];
     auto format = draw.indexFormat == D3DFMT_INDEX16 ? SG_INDEXTYPE_UINT16 :
@@ -527,8 +531,9 @@ void bindGeometry(Command& cmd, const DrawState& state, const Batch& draw, Rende
     if (!draw.stride || draw.count > INT_MAX || draw.first > INT_MAX)
         throw std::runtime_error("Invalid Matrix draw range");
     if (draw.vertices) {
-        if (draw.count > INT_MAX / draw.stride) throw std::runtime_error("Invalid Matrix vertex count");
-        offset = renderer.vertices.append(draw.vertices, size_t(draw.stride) * draw.count);
+        const auto count = format == SG_INDEXTYPE_NONE ? draw.count : draw.vertexCount;
+        if (count > INT_MAX / draw.stride) throw std::runtime_error("Invalid Matrix vertex count");
+        offset = renderer.vertices.append(draw.vertices, size_t(draw.stride) * count);
     } else {
         if (!state.vertices) throw std::runtime_error("Matrix draw without a vertex buffer");
         int64_t start = int64_t(state.vertexOffset) + int64_t(draw.base) * draw.stride;
@@ -537,6 +542,11 @@ void bindGeometry(Command& cmd, const DrawState& state, const Batch& draw, Rende
             throw std::runtime_error("Matrix vertex offset out of range");
         if (format == SG_INDEXTYPE_NONE && uint64_t(draw.first) + draw.count > (size - start) / draw.stride)
             throw std::runtime_error("Matrix vertex range out of bounds");
+        if (format == SG_INDEXTYPE_NONE && state.vertices->dynamic) {
+            start += int64_t(draw.first) * draw.stride;
+            if (start > INT_MAX) throw std::runtime_error("Invalid Matrix vertex offset");
+            cmd.first = draw.first = 0;
+        }
         offset = int(start);
         bindBuffer(*state.vertices, renderer.vertices, cmd.vertices, b.vertex_buffers[0], offset);
     }
@@ -564,6 +574,24 @@ void bindGeometry(Command& cmd, const DrawState& state, const Batch& draw, Rende
     auto key = keyFor(state, draw.stride, primitive, format);
     key.program = cmd.program;
     cmd.pipeline = renderer.pipeline(key);
+}
+
+D3DVIEWPORT9 outputViewport(D3DVIEWPORT9 v) {
+    const auto& f = frame();
+    const auto& p = f.color->pixels;
+    if (!f.color->host || (p.width == unsigned(f.host.width) && p.height == unsigned(f.host.height))) return v;
+    // HUD coordinates and the shader's half-pixel correction stay logical.
+    // Round shared edges identically, even for fractional display scales.
+    auto edge = [](uint64_t value, unsigned logical, unsigned physical) {
+        return unsigned((value * physical + logical / 2) / logical);
+    };
+    auto x = edge(v.X, p.width, f.host.width);
+    auto y = edge(v.Y, p.height, f.host.height);
+    v.Width = edge(uint64_t(v.X) + v.Width, p.width, f.host.width) - x;
+    v.Height = edge(uint64_t(v.Y) + v.Height, p.height, f.host.height) - y;
+    v.X = x;
+    v.Y = y;
+    return v;
 }
 
 sg_pass makePass(Renderer& r) {
@@ -659,8 +687,9 @@ void flush() {
     for (auto& cmd : r.commands) {
         const auto& v = cmd.viewport;
         if (v.Width != viewport.Width || v.Height != viewport.Height || v.X != viewport.X || v.Y != viewport.Y) {
-            sg_apply_viewport(int(v.X), int(v.Y), int(v.Width), int(v.Height), true);
-            sg_apply_scissor_rect(int(v.X), int(v.Y), int(v.Width), int(v.Height), true);
+            const auto out = outputViewport(v);
+            sg_apply_viewport(int(out.X), int(out.Y), int(out.Width), int(out.Height), true);
+            sg_apply_scissor_rect(int(out.X), int(out.Y), int(out.Width), int(out.Height), true);
             viewport = v;
         }
         if (!previous || previous->pipeline.id != cmd.pipeline.id) {
