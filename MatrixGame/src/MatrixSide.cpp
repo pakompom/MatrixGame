@@ -577,9 +577,10 @@ void CMatrixSideUnit::UpdateTurretPreview(const CPoint& mouse, int ms) {
                                Float2Int(pos.y / GLOBAL_SCALE_MOVE)) : -1;
 #ifdef MATRIX_HOSTED
     if (Input::usingTouch()) {
-        // Keep the original ground hit area, extending it to a finger-sized
-        // radius in logical pixels. Prefer the nearest of overlapping pads.
-        float best = 30.0f * 30.0f;
+        // Keep the original ground hit area and use the same touch reach
+        // as world selection. Prefer the nearest of overlapping pads.
+        const float radius = 21.f * Input::touchScale();
+        float best = radius * radius;
         for (int i = 0; i < count; ++i) {
             float x = places[i].x * GLOBAL_SCALE_MOVE, y = places[i].y * GLOBAL_SCALE_MOVE;
             D3DXVECTOR3 pad(x, y, g_MatrixMap->GetZ(x, y));
