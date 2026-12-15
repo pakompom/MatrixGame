@@ -4671,30 +4671,19 @@ SOrder *CMatrixRobotAI::AllocPlaceForOrderOnTop(void) {
         SetBase(NULL);
     }
 
-    if (m_OrdersInPool > 0) {
-        MoveMemory(&m_OrdersList[1], &m_OrdersList[0], sizeof(SOrder) * m_OrdersInPool);
-    }
-    m_OrdersInPool++;
+    std::move_backward(m_OrdersList, m_OrdersList + m_OrdersInPool, m_OrdersList + m_OrdersInPool + 1);
+    m_OrdersList[0].Reset();
+    ++m_OrdersInPool;
     return m_OrdersList;
 }
-
-// void CMatrixRobotAI::AddOrderToEnd(const SOrder &order)
-//{
-//    if(m_OrdersInPool > 0){
-//        MoveMemory(&m_OrdersList[0], &m_OrdersList[1], sizeof(SOrder) * m_OrdersInPool-1);
-//    }
-//    m_OrdersList[m_OrdersInPool-1] = order;
-//    m_OrdersInPool++;
-//
-//}
 
 void CMatrixRobotAI::RemoveOrder(int pos) {
     if (pos < 0 || pos >= m_OrdersInPool)
         return;
     m_OrdersList[pos].Release();
 
-    --m_OrdersInPool;
-    memcpy(m_OrdersList + pos, m_OrdersList + pos + 1, sizeof(SOrder) * (m_OrdersInPool - pos));
+    std::move(m_OrdersList + pos + 1, m_OrdersList + m_OrdersInPool, m_OrdersList + pos);
+    m_OrdersList[--m_OrdersInPool].Reset();
 }
 
 void CMatrixRobotAI::RemoveOrder(OrderType order) {
@@ -4711,12 +4700,7 @@ void CMatrixRobotAI::ProcessOrdersList() {
     if (m_OrdersInPool <= 1)
         return;
 
-    SOrder tmp_order;
-    tmp_order = m_OrdersList[0];
-
-    MoveMemory(&m_OrdersList[0], &m_OrdersList[1], sizeof(SOrder) * m_OrdersInPool - 1);
-
-    m_OrdersList[m_OrdersInPool - 1] = tmp_order;
+    std::rotate(m_OrdersList, m_OrdersList + 1, m_OrdersList + m_OrdersInPool);
 }
 
 bool CMatrixRobotAI::HaveBomb(void) const {
