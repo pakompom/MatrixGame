@@ -2781,51 +2781,24 @@ void CMatrixMapLogic::Takt(int step) {
         g_RangersInterface->m_Takt();
 
         if (FLAG(m_Flags, MMFLAG_MUSIC_VOL_CHANGING)) {
-            float cv = g_RangersInterface->m_MusicVolumeGet();
-            if (fabs(cv - m_TargetMusicVolume) < 0.001f) {
+            // The original applies two 0.001/ms steps per tick. Keep that rate,
+            // but stop at the target even when the frame time is not a divisor.
+            const float current = g_RangersInterface->m_MusicVolumeGet();
+            const float difference = m_TargetMusicVolume - current;
+            const float amount = float(step) * 0.002f;
+            if (std::abs(difference) <= amount || std::abs(difference) < 0.001f) {
                 RESETFLAG(m_Flags, MMFLAG_MUSIC_VOL_CHANGING);
                 g_RangersInterface->m_MusicVolumeSet(m_TargetMusicVolume);
             }
             else {
-                float delta = 0;
-                if (cv < m_TargetMusicVolume)
-                    delta = 1;
-                else
-                    delta = -1;
-                g_RangersInterface->m_MusicVolumeSet(cv + delta * float(step) * 0.001f);
+                g_RangersInterface->m_MusicVolumeSet(current + std::copysign(amount, difference));
             }
         }
     }
 
-    if (FLAG(g_MatrixMap->m_Flags,
-             MMFLAG_STAT_DIALOG | MMFLAG_STAT_DIALOG_D | MMFLAG_MUSIC_VOL_CHANGING | MMFLAG_TRANSITION)) {
-        // some modes...
-
-        //_________________________________________________________________________________________________
-
-        if (FLAG(m_Flags, MMFLAG_TRANSITION)) {
+    if (FLAG(g_MatrixMap->m_Flags, MMFLAG_STAT_DIALOG | MMFLAG_STAT_DIALOG_D | MMFLAG_TRANSITION)) {
+        if (FLAG(m_Flags, MMFLAG_TRANSITION))
             m_Transition.Takt(step);
-        }
-
-        //_________________________________________________________________________________________________
-
-        if (FLAG(m_Flags, MMFLAG_MUSIC_VOL_CHANGING)) {
-            float cv = g_RangersInterface->m_MusicVolumeGet();
-            if (fabs(cv - m_TargetMusicVolume) < 0.001f) {
-                RESETFLAG(m_Flags, MMFLAG_MUSIC_VOL_CHANGING);
-                g_RangersInterface->m_MusicVolumeSet(m_TargetMusicVolume);
-            }
-            else {
-                float delta = 0;
-                if (cv < m_TargetMusicVolume)
-                    delta = 1;
-                else
-                    delta = -1;
-                g_RangersInterface->m_MusicVolumeSet(cv + delta * float(step) * 0.001f);
-            }
-        }
-
-        //_________________________________________________________________________________________________
 
         if (FLAG(g_MatrixMap->m_Flags, MMFLAG_STAT_DIALOG | MMFLAG_STAT_DIALOG_D)) {
             // stat
