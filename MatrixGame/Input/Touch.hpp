@@ -3,6 +3,7 @@
 #pragma once
 #include <MatrixPlatform/Input.hpp>
 #include "BaseDef.hpp"
+#include "MatrixMath.hpp"
 
 class CFormMatrixGame;
 class CMatrixMapStatic;
@@ -23,6 +24,8 @@ class TouchControls {
     } fingers[2];
     float dp = 1, groundZ = 0, turn = 0, throttle = 0;
     float zoom = 1, yaw = 0, pitch = 0;
+    D3DXVECTOR2 glide{};
+    std::uint32_t lastDrag = 0;
     bool pilot = false, doubleTap = false;
     Point lastTap{0, 0};
     std::uint32_t lastTime = 0;
@@ -31,6 +34,7 @@ class TouchControls {
     void begin(Finger& finger, Finger& other);
     void syncMode();
     void transform();
+    void pan(Point from, Point to, std::uint32_t time);
     void steer(Finger& finger);
     void aim(const Finger& finger);
     void tap(Point p, std::uint32_t time);

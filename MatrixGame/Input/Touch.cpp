@@ -92,6 +92,7 @@ void TouchControls::reset() {
         CMultiSelection::m_GameSelection = nullptr;
     }
     fingers[0] = fingers[1] = {};
+    glide = {};
     turn = throttle = 0;
     lock = nullptr;
     doubleTap = false;
@@ -110,6 +111,8 @@ bool TouchControls::back() {
 void TouchControls::begin(Finger& f, Finger& other) {
     auto& map = *g_MatrixMap;
     auto& side = *map.GetPlayerSide();
+    glide = {};
+    lastDrag = f.down;
     if (other.role == Hud || other.role == Minimap || other.role == Consumed || other.role == Marquee) return;
     const auto cursor = map.m_Cursor.GetPos();
     bool button = false;
@@ -144,6 +147,24 @@ void TouchControls::begin(Finger& f, Finger& other) {
     map.UpdatePointerTrace();
     f.role = side.m_CurrentAction == BUILDING_TURRET ? Place : World;
     groundZ = map.m_TraceStopObj == TRACE_STOP_NONE ? map.m_Camera.GetLinkPoint().z : map.m_TraceStopPos.z;
+}
+
+void TouchControls::pan(Point from, Point to, std::uint32_t time) {
+    auto& camera = g_MatrixMap->m_Camera;
+    const auto dt = time - lastDrag;
+    if (from == to) {
+        if (dt > 45) glide = {};
+        return;
+    }
+    const auto before = camera.GetXYStrategy();
+    camera.DragGround(from, to, groundZ);
+    // Extrapolate a fast flick for at most 50 dp. Slower positioning drags
+    // and a pause before lifting stop exactly where the finger stopped.
+    const float span = distance(from, to) / dp;
+    const float speed = span / std::max(8u, dt);
+    const float extra = std::clamp((speed - .3f) * 45, 0.f, 50.f);
+    glide = (camera.GetXYStrategy() - before) * (extra / span);
+    lastDrag = time;
 }
 
 void TouchControls::transform() {
@@ -315,7 +336,7 @@ void TouchControls::contact(CFormMatrixGame& form, const Event& e) {
             }
         }
         switch (f.role) {
-        case Pan: g_MatrixMap->m_Camera.DragGround(previous, p, groundZ); break;
+        case Pan: pan(previous, p, e.timestamp); break;
         case Camera: transform(); break;
         case Drive: steer(f); break;
         case Place:
@@ -339,6 +360,14 @@ void TouchControls::contact(CFormMatrixGame& form, const Event& e) {
 
 void TouchControls::update(int elapsedMs) {
     syncMode();
+    if (D3DXVec2LengthSq(&glide) > .0001f && fingers[0].role == Free && fingers[1].role == Free) {
+        if (dialog() || constructor() || popup()) glide = {};
+        else {
+            const float remaining = std::exp(-float(elapsedMs) / 50.f);
+            g_MatrixMap->m_Camera.PanBy(glide * (1 - remaining));
+            glide *= remaining;
+        }
+    }
     for (auto& f : fingers) {
         if (dialog() && f.role != Hud && f.role != Free) { reset(); return; }
         if (f.role == Aim) aim(f);

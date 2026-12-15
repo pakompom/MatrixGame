@@ -255,6 +255,7 @@ public:
     void ZoomInStep() { ZoomBy(-g_Config.m_CamParams[m_ModeIndex].m_CamMouseWheelStep * 4.5f); }
     void TransformView(float zoom, float yaw, float pitch);
     void DragGround(CPoint from, CPoint to, float groundZ);
+    void PanBy(const D3DXVECTOR2 &shift);
 
     void RotUpStep(void) {
         m_AngleParam[m_ModeIndex] += g_Config.m_CamParams[m_ModeIndex].m_CamMouseWheelStep;

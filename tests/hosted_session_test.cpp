@@ -334,6 +334,15 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
                        {Event::FingerUp, 0, 470, 380, 1080, 1}}) == MatrixRunning);
         const auto delta = camera.GetXYStrategy() - start;
         CHECK(D3DXVec2Length(&delta) > 1 && !CMultiSelection::m_GameSelection);
+        const auto settled = camera.GetXYStrategy();
+        CHECK(step(20, {}) == MatrixRunning && camera.GetXYStrategy() == settled);
+        CHECK(step(0, {{Event::FingerDown, 0, 470, 380, 1200, 1},
+                       {Event::FingerMove, 0, 420, 325, 1230, 1},
+                       {Event::FingerUp, 0, 420, 325, 1235, 1}}) == MatrixRunning);
+        const auto lift = camera.GetXYStrategy();
+        CHECK(step(20, {}) == MatrixRunning);
+        const auto glide = camera.GetXYStrategy() - lift;
+        CHECK(D3DXVec2Dot(&glide, &delta) < 0 && D3DXVec2Length(&glide) < D3DXVec2Length(&delta));
         CHECK(step(0, {{Event::FingerDown, 0, 420, 325, 2000, 1},
                        {Event::FingerMove, 0, 470, 380, 2230, 1}}) == MatrixRunning);
         CHECK(CMultiSelection::m_GameSelection);

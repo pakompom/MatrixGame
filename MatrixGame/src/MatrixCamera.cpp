@@ -669,7 +669,11 @@ void CMatrixCamera::DragGround(CPoint from, CPoint to, float groundZ) {
     }
     const float height = std::max(1.f, m_FrustumCenter.z - groundZ);
     const auto shift = a * (height / std::max(-a.z, .18f)) - b * (height / std::max(-b.z, .18f));
-    SetXYStrategy(m_XY_Strategy + D3DXVECTOR2(shift.x, shift.y));
+    PanBy({shift.x, shift.y});
+}
+
+void CMatrixCamera::PanBy(const D3DXVECTOR2 &shift) {
+    SetXYStrategy(m_XY_Strategy + shift);
     ClampStrategyPosition();
 }
 
