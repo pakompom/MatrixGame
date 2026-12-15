@@ -206,9 +206,11 @@ struct MatrixSession {
 
     void draw(const MatrixRenderTarget& target) {
         if (!FLAG(g_Flags, GFLAG_APPACTIVE) || FLAG(g_Flags, GFLAG_EXITLOOP | GFLAG_APPCLOSE)) return;
-        Matrix::Render::beginFrame(target);
-        try { form->Draw(); }
-        catch (...) {
+        const bool restored = Matrix::Render::beginFrame(target);
+        try {
+            if (restored) g_MatrixMap->RestoreGeneratedTextures();
+            form->Draw();
+        } catch (...) {
             try { Matrix::Render::endFrame(); } catch (...) {}
             throw;
         }
