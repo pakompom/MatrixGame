@@ -620,6 +620,46 @@ void CMatrixSideUnit::UpdateTurretPreview(const CPoint& mouse, int ms) {
     cannon->RChange(MR_Matrix);
 }
 
+namespace {
+// The minimap supplies its own destination, even when the ray through the
+// scene behind it hits nothing. Never use that ray for a minimap order.
+CMatrixMapStatic *OrderTarget(D3DXVECTOR2 &destination, bool mark) {
+    if (g_IFaceList->m_InFocus == INTERFACE && g_IFaceList->m_FocusedInterface->m_strName == IF_MINI_MAP) {
+        if (!g_MatrixMap->m_Minimap.CalcMinimap2World(destination))
+            return TRACE_STOP_NONE;
+        if (mark)
+            g_MatrixMap->m_Minimap.AddEvent(destination.x, destination.y, 0xffff0000, 0xffff0000);
+        return TRACE_STOP_LANDSCAPE;
+    }
+    if (g_MatrixMap->m_TraceStopObj == TRACE_STOP_NONE)
+        return TRACE_STOP_NONE;
+    const auto &hit = g_MatrixMap->m_TraceStopPos;
+    destination = D3DXVECTOR2(hit.x, hit.y);
+    return g_MatrixMap->m_TraceStopObj;
+}
+
+CPoint OrderCell(const D3DXVECTOR2 &destination) {
+    return CPoint(Float2Int(destination.x / GLOBAL_SCALE_MOVE) - ROBOT_MOVECELLS_PER_SIZE / 2,
+                  Float2Int(destination.y / GLOBAL_SCALE_MOVE) - ROBOT_MOVECELLS_PER_SIZE / 2);
+}
+}
+
+void CMatrixSideUnit::MoveSelectedGroup(const D3DXVECTOR2 &destination) {
+    PGOrderMoveTo(SelGroupToLogicGroup(), OrderCell(destination));
+    auto *group = GetCurGroup();
+    if (!group || !group->GetFlyersCnt())
+        return;
+    const float spread = std::min(group->GetFlyersCnt() - 1, 4) * GLOBAL_SCALE_MOVE;
+    for (auto *item = group->m_FirstObject; item; item = item->m_NextObject) {
+        auto *object = item->GetObject();
+        if (object && object->IsFlyer()) {
+            const float x = g_MatrixMap->RndFloat(destination.x - spread, destination.x + spread);
+            const float y = g_MatrixMap->RndFloat(destination.y - spread, destination.y + spread);
+            static_cast<CMatrixFlyer *>(object)->SetTarget(D3DXVECTOR2(x, y));
+        }
+    }
+}
+
 void CMatrixSideUnit::OnLButtonDown(const CPoint& mouse) {
     DTRACE();
     if (IsArcadeMode())
@@ -665,47 +705,15 @@ void CMatrixSideUnit::OnLButtonDown(const CPoint& mouse) {
         return;
     }
 
-    CMatrixMapStatic *pObject = GetObjectUnderCursor();
-    if (pObject == TRACE_STOP_NONE)
-        return;
+    if (IS_PREORDERING && GetCurGroup()) {
+        D3DXVECTOR2 destination;
+        auto *pObject = OrderTarget(destination, false);
+        if (pObject == TRACE_STOP_NONE)
+            return;
 
-    int mx = Float2Int(g_MatrixMap->m_TraceStopPos.x / GLOBAL_SCALE_MOVE);
-    int my = Float2Int(g_MatrixMap->m_TraceStopPos.y / GLOBAL_SCALE_MOVE);
-    D3DXVECTOR3 tpos = g_MatrixMap->m_TraceStopPos;
-
-    if (g_IFaceList->m_InFocus == INTERFACE && g_IFaceList->m_FocusedInterface->m_strName == IF_MINI_MAP) {
-        D3DXVECTOR2 tgt;
-        if (g_MatrixMap->m_Minimap.CalcMinimap2World(tgt)) {
-            pObject = TRACE_STOP_LANDSCAPE;
-            mx = Float2Int(tgt.x / GLOBAL_SCALE_MOVE);
-            my = Float2Int(tgt.y / GLOBAL_SCALE_MOVE);
-            tpos = D3DXVECTOR3(tgt.x, tgt.y, tpos.z);
-        }
-    }
-
-    if (IS_PREORDERING) {
         if (FLAG(g_IFaceList->m_IfListFlags, PREORDER_MOVE)) {
-            // Move
             RESETFLAG(g_IFaceList->m_IfListFlags, PREORDER_MOVE | ORDERING_MODE);
-
-            PGOrderMoveTo(SelGroupToLogicGroup(),
-                          CPoint(mx - ROBOT_MOVECELLS_PER_SIZE / 2, my - ROBOT_MOVECELLS_PER_SIZE / 2));
-
-            CMatrixGroup *group = GetCurGroup();
-            CMatrixGroupObject *objs = group->m_FirstObject;
-            while (objs) {
-                if (objs->GetObject() && objs->GetObject()->GetObjectType() == OBJECT_TYPE_FLYER) {
-                    int param = (group->GetObjectsCnt() - group->GetRobotsCnt()) - 1;
-                    if (param > 4)
-                        param = 4;
-                    float x = (float)g_MatrixMap->RndFloat(g_MatrixMap->m_TraceStopPos.x - param * GLOBAL_SCALE_MOVE,
-                                                           g_MatrixMap->m_TraceStopPos.x + param * GLOBAL_SCALE_MOVE);
-                    float y = (float)g_MatrixMap->RndFloat(g_MatrixMap->m_TraceStopPos.y - param * GLOBAL_SCALE_MOVE,
-                                                           g_MatrixMap->m_TraceStopPos.y + param * GLOBAL_SCALE_MOVE);
-                    ((CMatrixFlyer *)objs->GetObject())->SetTarget(D3DXVECTOR2(x, y));
-                }
-                objs = objs->m_NextObject;
-            }
+            MoveSelectedGroup(destination);
         }
         else if (FLAG(g_IFaceList->m_IfListFlags, PREORDER_FIRE)) {
             // Fire
@@ -717,8 +725,7 @@ void CMatrixSideUnit::OnLButtonDown(const CPoint& mouse) {
             else {
                 RESETFLAG(g_IFaceList->m_IfListFlags, PREORDER_FIRE | ORDERING_MODE);
 
-                PGOrderAttack(SelGroupToLogicGroup(),
-                              CPoint(mx - ROBOT_MOVECELLS_PER_SIZE / 2, my - ROBOT_MOVECELLS_PER_SIZE / 2), NULL);
+                PGOrderAttack(SelGroupToLogicGroup(), OrderCell(destination), NULL);
             }
         }
         else if (FLAG(g_IFaceList->m_IfListFlags, PREORDER_CAPTURE)) {
@@ -732,8 +739,7 @@ void CMatrixSideUnit::OnLButtonDown(const CPoint& mouse) {
         else if (FLAG(g_IFaceList->m_IfListFlags, PREORDER_PATROL)) {
             // Patrol
             RESETFLAG(g_IFaceList->m_IfListFlags, PREORDER_PATROL | ORDERING_MODE);
-            PGOrderPatrol(SelGroupToLogicGroup(),
-                          CPoint(mx - ROBOT_MOVECELLS_PER_SIZE / 2, my - ROBOT_MOVECELLS_PER_SIZE / 2));
+            PGOrderPatrol(SelGroupToLogicGroup(), OrderCell(destination));
         }
         else if (FLAG(g_IFaceList->m_IfListFlags, PREORDER_BOMB)) {
             // Nuclear BOMB!!! spasaisya kto mozhet!!! dab shas rvanet bombu!!!!
@@ -745,8 +751,7 @@ void CMatrixSideUnit::OnLButtonDown(const CPoint& mouse) {
             else {
                 RESETFLAG(g_IFaceList->m_IfListFlags, PREORDER_BOMB | ORDERING_MODE);
 
-                PGOrderBomb(SelGroupToLogicGroup(),
-                            CPoint(mx - ROBOT_MOVECELLS_PER_SIZE / 2, my - ROBOT_MOVECELLS_PER_SIZE / 2), NULL);
+                PGOrderBomb(SelGroupToLogicGroup(), OrderCell(destination), NULL);
             }
         }
         else if (FLAG(g_IFaceList->m_IfListFlags, PREORDER_REPAIR)) {
@@ -829,31 +834,10 @@ void CMatrixSideUnit::OnRButtonDown(const CPoint &) {
     }
     DCP();
 
-    CMatrixMapStatic *pObject = GetObjectUnderCursor();
-    DCP();
-
-    int mx = Float2Int(g_MatrixMap->m_TraceStopPos.x / GLOBAL_SCALE_MOVE);
-    int my = Float2Int(g_MatrixMap->m_TraceStopPos.y / GLOBAL_SCALE_MOVE);
-    D3DXVECTOR3 tpos = g_MatrixMap->m_TraceStopPos;
-
-    DCP();
-    if (!IS_PREORDERING && GetCurGroup() && g_IFaceList->m_InFocus == INTERFACE &&
-        g_IFaceList->m_FocusedInterface->m_strName == IF_MINI_MAP) {
-        D3DXVECTOR2 tgt;
-        if (g_MatrixMap->m_Minimap.CalcMinimap2World(tgt)) {
-            pObject = TRACE_STOP_LANDSCAPE;
-            mx = Float2Int(tgt.x / GLOBAL_SCALE_MOVE);
-            my = Float2Int(tgt.y / GLOBAL_SCALE_MOVE);
-            tpos = D3DXVECTOR3(tgt.x, tgt.y, tpos.z);
-            g_MatrixMap->m_Minimap.AddEvent(tpos.x, tpos.y, 0xffff0000, 0xffff0000);
-        }
-    }
-
-    if (pObject == TRACE_STOP_NONE)
-        return;
-
-    if (!IS_PREORDERING &&
+    if (!IS_PREORDERING && GetCurGroup() &&
         (m_CurrSel == GROUP_SELECTED || m_CurrSel == ROBOT_SELECTED || m_CurrSel == FLYER_SELECTED)) {
+        D3DXVECTOR2 destination;
+        auto *pObject = OrderTarget(destination, true);
         if (IS_TRACE_STOP_OBJECT(pObject) && pObject->IsLiveBuilding() && pObject->GetSide() != m_Id) {
             // Capture
             PGOrderCapture(SelGroupToLogicGroup(), (CMatrixBuilding *)pObject);
@@ -864,24 +848,7 @@ void CMatrixSideUnit::OnRButtonDown(const CPoint &) {
             PGOrderAttack(SelGroupToLogicGroup(), GetMapPos(pObject), pObject);
         }
         else if (pObject == TRACE_STOP_LANDSCAPE || pObject == TRACE_STOP_WATER || (IS_TRACE_STOP_OBJECT(pObject))) {
-            // MoveTo
-            PGOrderMoveTo(SelGroupToLogicGroup(),
-                          CPoint(mx - ROBOT_MOVECELLS_PER_SIZE / 2, my - ROBOT_MOVECELLS_PER_SIZE / 2));
-
-            CMatrixGroupObject *objs = GetCurGroup()->m_FirstObject;
-            while (objs) {
-                if (objs->GetObject() && objs->GetObject()->GetObjectType() == OBJECT_TYPE_FLYER) {
-                    int param = (GetCurGroup()->GetObjectsCnt() - GetCurGroup()->GetRobotsCnt()) - 1;
-                    if (param > 4)
-                        param = 4;
-                    float x = (float)g_MatrixMap->RndFloat(g_MatrixMap->m_TraceStopPos.x - param * GLOBAL_SCALE_MOVE,
-                                                           g_MatrixMap->m_TraceStopPos.x + param * GLOBAL_SCALE_MOVE);
-                    float y = (float)g_MatrixMap->RndFloat(g_MatrixMap->m_TraceStopPos.y - param * GLOBAL_SCALE_MOVE,
-                                                           g_MatrixMap->m_TraceStopPos.y + param * GLOBAL_SCALE_MOVE);
-                    ((CMatrixFlyer *)objs->GetObject())->SetTarget(D3DXVECTOR2(x, y));
-                }
-                objs = objs->m_NextObject;
-            }
+            MoveSelectedGroup(destination);
         }
     }
 }
@@ -966,6 +933,24 @@ void CMatrixSideUnit::OnRight(
     DTRACE();
     if (!IsRobotMode() || !m_Arcaded)
         return;
+}
+
+bool CMatrixSideUnit::SelectSingle(CMatrixMapStatic *object) {
+    if (!IS_TRACE_STOP_OBJECT(object) || object->GetSide() != m_Id)
+        return false;
+    if (object->IsLiveRobot() || object->IsFlyer()) {
+        CreateGroupFromCurrent(object);
+        Select(object->IsFlyer() ? FLYER : ROBOT, nullptr);
+    }
+    else if (object->IsLiveBuilding()) {
+        Select(BUILDING, object);
+        GroupsUnselectSoft();
+        GetCurSelGroup()->RemoveAll();
+        SetCurGroup(nullptr);
+        Reselect();
+    }
+    else return false;
+    return true;
 }
 
 void CMatrixSideUnit::Select(ESelType type, CMatrixMapStatic *pObject) {

@@ -499,6 +499,7 @@ public:
 
 private:
     CMatrixGroup *m_CurrentGroup;  // CMatrixGroup* m_CurGroup;
+    void MoveSelectedGroup(const D3DXVECTOR2 &destination);
 public:
     CMatrixGroup *GetCurGroup() { return m_CurrentGroup; }
     void SetCurGroup(CMatrixGroup *group);
@@ -535,6 +536,7 @@ public:
     void MATRIX_CALL PlayerAction(void *object);
 
     void RobotStop(void *pObject);
+    bool SelectSingle(CMatrixMapStatic *object);
     void Select(ESelType type, CMatrixMapStatic *object);
     void Reselect();
     void ShowOrderState(void);

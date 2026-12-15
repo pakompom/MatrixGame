@@ -361,7 +361,7 @@ void CFormMatrixGame::Takt(int step) {
 
     CPoint mp = g_MatrixMap->m_Cursor.GetPos();
 #ifdef MATRIX_HOSTED
-    const bool scroll = Matrix::Host::edgeScroll();
+    const bool scroll = Input::edgeScroll();
 #else
     const bool scroll = true;
 #endif
@@ -574,94 +574,31 @@ void CFormMatrixGame::MouseKey(ButtonStatus status, int key, int x, int y) {
         DCP();
         CMatrixSideUnit *ps = g_MatrixMap->GetPlayerSide();
         if (CMultiSelection::m_GameSelection) {
-            SCallback cbs;
-            cbs.mp = CPoint(-1, -1);
-            cbs.calls = 0;
-
             CMultiSelection::m_GameSelection->End();
-            DCP();
+            auto *selection = ps->GetCurSelGroup();
+            const int units = selection->GetRobotsCnt() + selection->GetFlyersCnt();
+            if (units > 0) selection->RemoveBuildings();
 
-            if (1 /*cbs.calls > 0*/) {
-                DCP();
-                if (ps->GetCurSelGroup()->GetFlyersCnt() > 1 ||
-                    ps->GetCurSelGroup()->GetRobotsCnt() > 1 ||
-                    (ps->GetCurSelGroup()->GetFlyersCnt() + ps->GetCurSelGroup()->GetRobotsCnt()) > 1)
-                {
-                    ps->GetCurSelGroup()->RemoveBuildings();
-                    if (isKeyPressed(KA_SHIFT) && ps->GetCurGroup())
-                    {
-                        CMatrixGroupObject *go = ps->GetCurSelGroup()->m_FirstObject;
-                        while (go) {
-                            if (ps->GetCurGroup()->FindObject(go->GetObject())) {
-                                CMatrixGroupObject *go_tmp = go->m_NextObject;
-                                ps->RemoveObjectFromSelectedGroup(go->GetObject());
-                                go = go_tmp;
-                                continue;
-                            }
-                            go = go->m_NextObject;
-                        }
-                        ps->AddToCurrentGroup();
+            const bool toggle = units > 0 && isKeyPressed(KA_SHIFT) && ps->GetCurGroup();
+            if (units > 1 || toggle) {
+                if (toggle) {
+                    // Removing an existing member also unlinks it from the selection.
+                    for (auto *item = selection->m_FirstObject; item;) {
+                        auto *next = item->m_NextObject;
+                        if (ps->GetCurGroup()->FindObject(item->GetObject()))
+                            ps->RemoveObjectFromSelectedGroup(item->GetObject());
+                        item = next;
                     }
-                    else {
-                        ps->SetCurGroup(ps->CreateGroupFromCurrent());
-                    }
-                    if (ps->GetCurGroup() && ps->GetCurGroup()->GetRobotsCnt() && ps->GetCurGroup()->GetFlyersCnt()) {
-                        ps->GetCurGroup()->SortFlyers();
-                    }
-                    ps->Select(GROUP, NULL);
+                    if (selection->m_FirstObject) ps->AddToCurrentGroup();
                 }
-                else if (ps->GetCurSelGroup()->GetFlyersCnt() == 1 && !ps->GetCurSelGroup()->GetRobotsCnt()) {
-                    DCP();
-                    ps->GetCurSelGroup()->RemoveBuildings();
-                    if (isKeyPressed(KA_SHIFT) && ps->GetCurGroup()) {
-                        if (ps->GetCurGroup()->FindObject(ps->GetCurSelGroup()->m_FirstObject->GetObject())) {
-                            ps->RemoveObjectFromSelectedGroup(ps->GetCurSelGroup()->m_FirstObject->GetObject());
-                        }
-                        else {
-                            ps->AddToCurrentGroup();
-                        }
-                        if (ps->GetCurGroup() && ps->GetCurGroup()->GetRobotsCnt() &&
-                            ps->GetCurGroup()->GetFlyersCnt()) {
-                            ps->GetCurGroup()->SortFlyers();
-                        }
-                        ps->Select(GROUP, NULL);
-                    }
-                    else {
-                        ps->SetCurGroup(ps->CreateGroupFromCurrent());
-                        ps->Select(FLYER, NULL);
-                    }
-                }
-                else if (ps->GetCurSelGroup()->GetRobotsCnt() == 1 && !ps->GetCurSelGroup()->GetFlyersCnt()) {
-                    DCP();
-                    ps->GetCurSelGroup()->RemoveBuildings();
-                    if (isKeyPressed(KA_SHIFT) && ps->GetCurGroup()) {
-                        if (ps->GetCurGroup()->FindObject(ps->GetCurSelGroup()->m_FirstObject->GetObject())) {
-                            ps->RemoveObjectFromSelectedGroup(ps->GetCurSelGroup()->m_FirstObject->GetObject());
-                        }
-                        else {
-                            ps->AddToCurrentGroup();
-                        }
-
-                        if (ps->GetCurGroup() && ps->GetCurGroup()->GetRobotsCnt() &&
-                            ps->GetCurGroup()->GetFlyersCnt()) {
-                            ps->GetCurGroup()->SortFlyers();
-                        }
-                        ps->Select(GROUP, NULL);
-                    }
-                    else {
-                        ps->SetCurGroup(ps->CreateGroupFromCurrent());
-                        ps->Select(ROBOT, NULL);
-                    }
-                }
-                else if (ps->GetCurSelGroup()->GetBuildingsCnt() && !ps->GetCurSelGroup()->GetRobotsCnt() &&
-                         !ps->GetCurSelGroup()->GetFlyersCnt()) {
-                    DCP();
-                    ps->Select(BUILDING, ps->GetCurSelGroup()->m_FirstObject->GetObject());
-                    ps->GroupsUnselectSoft();
-                    ps->GetCurSelGroup()->RemoveAll();
-                    ps->SetCurGroup(NULL);
-                    ps->Reselect();
-                }
+                else ps->CreateGroupFromCurrent();
+                auto *group = ps->GetCurGroup();
+                if (group && group->GetRobotsCnt() && group->GetFlyersCnt())
+                    group->SortFlyers();
+                ps->Select(GROUP, nullptr);
+            }
+            else if (units == 1 || selection->GetBuildingsCnt()) {
+                ps->SelectSingle(selection->m_FirstObject->GetObject());
             }
         }
         CMultiSelection::m_GameSelection = NULL;
