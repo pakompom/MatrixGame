@@ -4,9 +4,8 @@
 // Refer to the LICENSE file included
 
 #include "MatrixHint.hpp"
-#include "../MatrixGameDll.hpp"
 #include "../MatrixInstantDraw.hpp"
-#include "../MatrixSampleStateManager.hpp"
+#include "MatrixSampleStateManager.hpp"
 #include "../Text/Label.hpp"
 
 #include "MatrixSoundManager.hpp"

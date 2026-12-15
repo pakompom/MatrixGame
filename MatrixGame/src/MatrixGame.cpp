@@ -322,7 +322,7 @@ void CGame::Init(
     g_Config.ReadParams();
 
     g_Config.ApplySettings(&settings);
-    g_Sampler.ApplySettings(&settings);
+    g_Sampler.SetAnisotropy(settings.m_AFDegree);
     SetMaxCameraDistance(settings.m_MaxDistance);
 
 

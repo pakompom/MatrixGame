@@ -12,7 +12,7 @@
 #include "ShadowStencil.hpp"
 #include "CStorage.hpp"
 
-#include "../../MatrixGame/src/MatrixSampleStateManager.hpp" // TODO: wtf?
+#include "MatrixSampleStateManager.hpp"
 
 // Сделать: Оптимизировать если нет прозрачной текстуры (Так как не нужно устанавливать текстуру)
 // Сделать чтобы индексы не всегда устанавливались

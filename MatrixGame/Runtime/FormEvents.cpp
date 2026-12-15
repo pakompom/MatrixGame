@@ -1,5 +1,5 @@
 #include "FormEvents.hpp"
-#include "input.hpp"
+#include "KeyState.hpp"
 #include <cmath>
 #include <limits>
 #include <algorithm>

@@ -1,5 +1,5 @@
 #include "Test.hpp"
-#include "input.hpp"
+#include "KeyState.hpp"
 
 int main() {
     using namespace Input;

@@ -3,13 +3,10 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
-#include "../../MatrixGame/src/input.hpp"
-#include "../../MatrixGame/src/MatrixGameDll.hpp"
 #include "Texture.hpp"
 #include "3g.hpp"
 #include "Helper.hpp"
-#include "FrameClock.hpp"
-#include "../../MatrixGame/src/MatrixSampleStateManager.hpp"
+#include "MatrixSampleStateManager.hpp"
 
 #include "CBlockPar.hpp"
 #include "CException.hpp"
@@ -28,6 +25,10 @@
 #include <stdio.h>
 
 #ifndef MATRIX_HOSTED
+#include "FrameClock.hpp"
+#include "KeyState.hpp"
+extern int g_ExitState;
+
 #ifdef __GNUC__
     #include "dxerr9.h"
     #define DXGetErrorStringW DXGetErrorString9W

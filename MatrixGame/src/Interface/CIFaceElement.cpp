@@ -12,7 +12,7 @@
 #include "3g.hpp"
 #include "CAnimation.h"
 #include "MatrixHint.hpp"
-#include "../MatrixSampleStateManager.hpp"
+#include "MatrixSampleStateManager.hpp"
 #ifdef MATRIX_HOSTED
 #include <input.hpp>
 #include <algorithm>

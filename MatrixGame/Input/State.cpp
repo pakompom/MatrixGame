@@ -1,4 +1,4 @@
-#include "input.hpp"
+#include "KeyState.hpp"
 
 namespace Input {
 namespace { Matrix::Input::State keys; }

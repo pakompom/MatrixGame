@@ -3,22 +3,14 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
-#ifndef MATRIX_HOSTED
-#include <windows.h>
-#include "d3d9types.h"
-#else
-#include "Draw.hpp"
-#endif
 #include "MatrixSampleStateManager.hpp"
-#include "MatrixGameDll.hpp"
-#include "3g.hpp"
 
 CMatrixSampleStateManager::CMatrixSampleStateManager(void) {}
 
 CMatrixSampleStateManager::~CMatrixSampleStateManager(void) {}
 
-void CMatrixSampleStateManager::ApplySettings(SRobotsSettings *set) {
-    m_AFDegree = g_D3DDCaps.MaxAnisotropy < set->m_AFDegree ? g_D3DDCaps.MaxAnisotropy : set->m_AFDegree;
+void CMatrixSampleStateManager::SetAnisotropy(int degree) {
+    m_AFDegree = g_D3DDCaps.MaxAnisotropy < degree ? g_D3DDCaps.MaxAnisotropy : degree;
 }
 
 HRESULT CMatrixSampleStateManager::SetState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value) {

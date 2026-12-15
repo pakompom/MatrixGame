@@ -1,17 +1,11 @@
 #pragma once
 
 #include <cstdint>
-#include <MatrixPlatform/Input.hpp>
+#include "../Input/KeyState.hpp"
 
 enum EKeyAction : int; // predeclaration
 
 namespace Input {
-using Key = Matrix::Input::Key;
-
-void onKeyDown(int vk);
-void onKeyUp(int vk);
-
-bool isVKeyPressed(int vk);
 bool isKeyPressed(EKeyAction ka);
 float actionStrength(EKeyAction action);
 #ifdef MATRIX_HOSTED
@@ -21,8 +15,6 @@ float touchScale() noexcept;
 bool edgeScroll() noexcept;
 void drawTouchControls();
 #endif
-void clear();
-
 } // namespace Input
 
 #define KEY_ESC 1

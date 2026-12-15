@@ -1,6 +1,6 @@
 #include "Test.hpp"
 #include "FormEvents.hpp"
-#include "input.hpp"
+#include "KeyState.hpp"
 
 struct Form final : CForm {
     int x = 0, y = 0, wheel = 0, clicks = 0, lastKey = 0;

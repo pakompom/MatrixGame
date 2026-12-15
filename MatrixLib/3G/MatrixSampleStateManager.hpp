@@ -6,13 +6,13 @@
 #ifndef MATRIX_SAMPLER_INCLUDE
 #define MATRIX_SAMPLER_INCLUDE
 
-#include "MatrixGameDll.hpp"
+#include "3g.hpp"
 
 class CMatrixSampleStateManager {
 public:
     int m_AFDegree;
 
-    void ApplySettings(SRobotsSettings *set);
+    void SetAnisotropy(int degree);
     HRESULT SetState(DWORD sampler, D3DSAMPLERSTATETYPE type, DWORD value);
 
     CMatrixSampleStateManager(void);

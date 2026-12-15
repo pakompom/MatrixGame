@@ -7,6 +7,7 @@ set(3G_SOURCES
     3G/DeviceState.cpp
     3G/Helper.cpp
     3G/Math3D.cpp
+    3G/MatrixSampleStateManager.cpp
     3G/ShadowProj.cpp
     3G/ShadowStencil.cpp
     3G/Texture.cpp
@@ -23,6 +24,7 @@ set(3G_HEADERS
     3G/Form.hpp
     3G/Helper.hpp
     3G/Math3D.hpp
+    3G/MatrixSampleStateManager.hpp
     3G/ShadowProj.hpp
     3G/ShadowStencil.hpp
     3G/Texture.hpp
