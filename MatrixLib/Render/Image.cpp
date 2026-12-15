@@ -132,7 +132,6 @@ void Image::ensureResident() {
         desc.usage.depth_stencil_attachment = true;
     } else if (target()) {
         desc.usage.color_attachment = true;
-        desc.usage.copy_src = !mask();
     } else {
         restorePixels();
         const auto bc = pixels.blocks;
@@ -177,46 +176,22 @@ void Image::ensureResident() {
     if (target() && !pixels.bytes.empty()) uploadTarget(*this);
 }
 
-void Image::syncToCpu() {
-    if (depth() || (target() && mask())) throw std::logic_error("Cannot read a GPU-only attachment as color");
-    if (!target()) {
-        // A CPU lock (or a surface copy) may change any mip level. Keep
-        // these pixels authoritative from now on, including after a reset.
-        restorePixels();
-        Bytes{}.swap(encoded);
-        pixels.decompress();
-        return;
-    }
-    flush();
-    if (!modified && !pixels.bytes.empty()) return;
-    if (hardware() && sg_query_backend() != SG_BACKEND_DUMMY) {
-        ensureResident();
-        pixels.bytes.resize(pixels.offset(1));
-        const auto read = frame().host.read_rgba;
-        Bytes rgba(size_t(pixels.width) * pixels.height * 4);
-        if (!read || !gpu || !read(gpu->image, rgba.data(), int(pixels.width), int(pixels.height)))
-            throw std::runtime_error("Matrix offscreen texture readback failed");
-        auto* out = pixels.bytes.data();
-        for (size_t i = 0; i < rgba.size(); i += 4) {
-            *out++ = rgba[i + 2];
-            *out++ = rgba[i + 1];
-            *out++ = rgba[i];
-            *out++ = pixels.format == D3DFMT_X8R8G8B8 ? 255 : rgba[i + 3];
-        }
-    } else {
-        pixels.bytes.resize(pixels.offset(1));
-    }
-    modified = false;
+void Image::unpackPixels() {
+    // A CPU lock or surface copy may change any mip level. Keep the unpacked
+    // pixels authoritative from now on, including after a device reset.
+    restorePixels();
+    Bytes{}.swap(encoded);
+    pixels.decompress();
 }
 
 HRESULT Image::lock(UINT level, D3DLOCKED_RECT* lock, const RECT* area, DWORD flags) {
-    if (!lock || depth() || (target() && mask()) || level >= pixels.levels || host) return E_FAIL;
+    if (!lock || depth() || target() || level >= pixels.levels) return E_FAIL;
     const int w = int(pixels.levelWidth(level)), h = int(pixels.levelHeight(level));
     const RECT rect = area ? *area : RECT{0,0,w,h};
     if (rect.left < 0 || rect.top < 0 || rect.right > w || rect.bottom > h ||
         rect.left >= rect.right || rect.top >= rect.bottom)
         throw std::runtime_error("Invalid Matrix texture lock rectangle");
-    syncToCpu();
+    unpackPixels();
     lock->Pitch = w * int(pixels.pixelSize());
     lock->pBits = pixels.bytes.data() + pixels.offset(level) + rect.top * lock->Pitch + rect.left * pixels.pixelSize();
     lockedForWrite = !(flags & D3DLOCK_READONLY);
@@ -282,15 +257,13 @@ HRESULT Device::UpdateTexture(Texture* from, Texture* to) {
     const auto& dst = to->image();
     if (src->pixels.width != dst->pixels.width || src->pixels.height != dst->pixels.height ||
         src->pixels.format != dst->pixels.format || src->pixels.levels != dst->pixels.levels) return E_FAIL;
-    if (src->target() || dst->target()) src->syncToCpu();
+    if (src->target()) return E_FAIL;
+    if (dst->target()) src->unpackPixels();
     dst->pixels = src->pixels;
     dst->encoded = src->encoded;
     dst->gpu.reset();
     dst->modified = false;
     return S_OK;
-}
-HRESULT Device::GetRenderTargetData(Surface* from, Surface* to) {
-    return D3DXLoadSurfaceFromSurface(to, nullptr, nullptr, from, nullptr, nullptr, D3DX_FILTER_NONE, 0);
 }
 } // namespace Matrix::Render
 
@@ -299,8 +272,9 @@ HRESULT D3DXLoadSurfaceFromSurface(IDirect3DSurface9* to, void*, const RECT* dst
     if (!from || !to || dst || src) return E_FAIL;
     auto& in = *from->image();
     auto& out = *to->image();
-    in.syncToCpu();
-    if (!out.target()) out.syncToCpu();
+    if (in.target() || in.depth() || out.depth()) return E_FAIL;
+    in.unpackPixels();
+    if (!out.target()) out.unpackPixels();
     if (in.pixels.levelSize(from->level()) != out.pixels.levelSize(to->level())) return E_FAIL;
     out.pixels.bytes.resize(out.pixels.offset(out.pixels.levels));
     std::memmove(out.pixels.bytes.data() + out.pixels.offset(to->level()),

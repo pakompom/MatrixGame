@@ -350,6 +350,8 @@ void render() {
     CHECK(device.CreateTexture(8, 8, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
                                D3DPOOL_DEFAULT, &offscreen, nullptr) == S_OK);
     CHECK(device.UpdateTexture(image, offscreen) == S_OK);
+    CHECK(device.UpdateTexture(offscreen, image) == E_FAIL);
+    CHECK(offscreen->LockRect(0, &lock, nullptr, D3DLOCK_READONLY) == E_FAIL);
     offscreen->PreLoad();
     CHECK(offscreen->GetSurfaceLevel(0, &surface) == S_OK);
     CHECK(device.ColorFill(surface, nullptr, 0xff00ff00) == S_OK);

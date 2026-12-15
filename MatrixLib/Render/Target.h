@@ -2,7 +2,6 @@
 // Licensed under GPLv2 or any later version; see LICENSE.
 #pragma once
 
-#include <stdbool.h>
 #include <sokol_gfx.h>
 
 // This host-owned state outlives the session, including device resets during
@@ -24,7 +23,6 @@ typedef struct MatrixRenderTarget {
     int samples;
     int width;
     int height;
-    bool (*read_rgba)(sg_image color, void* dest, int width, int height);
     const MatrixRenderDevice* device;
     uint32_t generation;
 } MatrixRenderTarget;

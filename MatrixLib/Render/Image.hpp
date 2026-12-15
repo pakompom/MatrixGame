@@ -70,7 +70,7 @@ struct Image {
     sg_pixel_format colorFormat() const { return mask() ? SG_PIXELFORMAT_R8 : SG_PIXELFORMAT_RGBA8; }
     void restorePixels();
     void ensureResident();
-    void syncToCpu();
+    void unpackPixels();
     HRESULT lock(UINT level, D3DLOCKED_RECT* lock, const RECT* area, DWORD flags);
     HRESULT unlock(UINT level);
 };
