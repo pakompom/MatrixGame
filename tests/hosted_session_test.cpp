@@ -235,6 +235,19 @@ void battle(MatrixLaunch launch, MatrixOutput output, const std::string& map, in
         chooseChassis(original);
         click(778, 549); // increase quantity to three
         click(778, 549);
+        // Resource availability can change between selecting the quantity
+        // and confirming the build. Do not charge a partial order.
+        int price[MAX_RESOURCES];
+        player->m_Constructor->GetConstructionPrice(price);
+        const int titanium = player->GetResourcesAmount(TITAN);
+        CHECK(price[TITAN] > 0 && titanium >= 3 * price[TITAN]);
+        player->SetResourceAmount(TITAN, 2 * price[TITAN]);
+        player->m_Constructor->RemoteBuild(nullptr);
+        CHECK(!queue.GetItemsCnt() && player->m_ConstructPanel->IsActive());
+        CHECK(player->GetResourcesAmount(TITAN) == 2 * price[TITAN]);
+        player->SetResourceAmount(TITAN, titanium);
+        click(778, 549);
+        click(778, 549);
         click(837, 564); // build
         CHECK(queue.GetItemsCnt() == 3);
         auto* queued = queue.GetTopItem()->AsRobot();

@@ -201,31 +201,38 @@ void CConstructor::StackRobot([[maybe_unused]] void *pObject, int team) {
 
 void MATRIX_CALL CConstructor::RemoteBuild(void *pObj) {
     DTRACE();
-    if (m_Base->m_Side != PLAYER_SIDE) {
+    auto* player = g_MatrixMap->GetPlayerSide();
+    if (!m_Base || m_Base != player->m_ActiveObject || !m_Base->IsLiveBuilding() ||
+        m_Base->GetSide() != PLAYER_SIDE || !m_nUnitCnt)
+        return;
+
+    // The queue, robot limit or resources can change after choosing a
+    // quantity. Only charge and record an order that still fits in full.
+    auto* counter = g_IFaceList->m_RCountControl;
+    const int count = counter->GetCounter();
+    int total[MAX_RESOURCES];
+    GetConstructionPrice(total);
+    for (auto& cost : total) cost *= count;
+    if (count <= 0 || m_Base->m_BS.GetItemsCnt() + count > MAX_STACK_UNITS ||
+        player->GetRobotsCnt() + player->GetRobotsInStack() + count > player->GetMaxSideRobots() ||
+        !player->IsEnoughResources(total)) {
+        counter->Reset();
+        counter->CheckUp();
+        g_IFaceList->CreateSummPrice();
         return;
     }
-    CMatrixSideUnit *player_side = g_MatrixMap->GetPlayerSide();
 
-    int cfg_num = player_side->m_ConstructPanel->m_CurrentConfig;
-    g_ConfigHistory->AddConfig(&player_side->m_ConstructPanel->m_Configs[cfg_num]);
+    auto* panel = player->m_ConstructPanel;
+    g_ConfigHistory->AddConfig(&panel->m_Configs[panel->m_CurrentConfig]);
+    for (int i = 0; i < count; ++i) StackRobot(pObj);
+    for (int i = 0; i < MAX_RESOURCES; ++i)
+        player->AddResourceAmount(ERes(i), -total[i]);
 
-    for (int i = 0; i < g_IFaceList->m_RCountControl->GetCounter(); i++) {
-        StackRobot(pObj);
-    }
-
-    int res[MAX_RESOURCES];
-    GetConstructionPrice(res);
-    player_side->AddResourceAmount(TITAN, -res[TITAN] * g_IFaceList->m_RCountControl->GetCounter());
-    player_side->AddResourceAmount(ELECTRONICS, -res[ELECTRONICS] * g_IFaceList->m_RCountControl->GetCounter());
-    player_side->AddResourceAmount(ENERGY, -res[ENERGY] * g_IFaceList->m_RCountControl->GetCounter());
-    player_side->AddResourceAmount(PLASMA, -res[PLASMA] * g_IFaceList->m_RCountControl->GetCounter());
-
-    if (player_side && player_side->m_ConstructPanel) {
-        player_side->m_ConstructPanel->ResetGroupNClose();
-    }
-    g_IFaceList->m_RCountControl->Reset();
-    g_IFaceList->m_RCountControl->CheckUp();
+    panel->ResetGroupNClose();
+    counter->Reset();
+    counter->CheckUp();
 }
+
 void CConstructor::BeforeRender(void) {
     // static float za = 0;
     //   SinCos(za, &m_Robot->m_Forward.x, &m_Robot->m_Forward.y );

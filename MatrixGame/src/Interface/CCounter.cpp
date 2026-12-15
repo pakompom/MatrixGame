@@ -73,11 +73,8 @@ void CIFaceCounter::CheckUp() {
         res2[i] = resources[i] * (m_Counter);
     }
     if (!ps->IsEnoughResources(res2)) {
-        if (m_ButtonUp)
-            m_ButtonUp->SetState(IFACE_DISABLED);
-        if (m_ButtonDown)
-            m_ButtonUp->SetState(IFACE_DISABLED);
-        m_Counter = 0;
+        Disable();
+        return;
     }
     if (!ps->IsEnoughResources(res) ||
         (ps->GetSideRobots() + ps->GetRobotsInStack() + m_Counter >= ps->GetMaxSideRobots())) {
@@ -88,7 +85,7 @@ void CIFaceCounter::CheckUp() {
     if (ps->m_ActiveObject && ps->m_ActiveObject->IsBuilding() && ps->m_ActiveObject->IsBase()) {
         CMatrixBuilding *base = (CMatrixBuilding *)ps->m_ActiveObject;
         //
-        if ((base->m_BS.GetItemsCnt() + m_Counter + 1) > 6 /*max stack items*/) {
+        if (base->m_BS.GetItemsCnt() + m_Counter >= MAX_STACK_UNITS) {
             if (m_ButtonUp)
                 m_ButtonUp->SetState(IFACE_DISABLED);
         }
