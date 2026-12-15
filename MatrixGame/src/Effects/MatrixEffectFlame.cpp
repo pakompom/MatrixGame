@@ -224,9 +224,9 @@ void CFlamePuff::Takt(float step) {
             m_CurAlpha = BYTE(m_Alpha * k1 * k1);
             float kk = (1.0f - float(i) / FLAME_NUM_BILLS);
             BYTE rg = BYTE(kk * 128.0f);
-            int b = BYTE(kk * 512.0f);
-            if (b > 255)
-                b = 255;
+            // The original byte conversion kept the low eight bits. Truncate
+            // to a representable integer first for the bright half of the trail.
+            const BYTE b = static_cast<BYTE>(static_cast<int>(kk * 512.0f));
             m_Flames[i].m_Flame.SetColor(m_CurAlpha << 24 | (rg << 16) | (rg << 8) | b);
 
             D3DXVECTOR3 delta((m_Flames[i - 1].m_Flame.m_Pos - m_Flames[i].m_Flame.m_Pos));
