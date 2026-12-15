@@ -4323,7 +4323,7 @@ void CMatrixSideUnit::TaktHL() {
             if (k < 0)
                 continue;
 
-            u = m_Team[u].m_RobotCnt - m_Team[i].m_RobotCnt;
+            u = m_Team[k].m_RobotCnt - m_Team[i].m_RobotCnt;
             if (u < 2)
                 continue;
             u = u / 2;
