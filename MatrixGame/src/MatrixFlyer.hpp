@@ -230,10 +230,6 @@ class CMatrixFlyer : public CMatrixMapStatic {
         CMatrixEffectElevatorField *m_RobotElevatorField;
     } m_CarryData;
 
-    CTextureManaged *m_BigTexture;
-    CTextureManaged *m_MedTexture;
-    CTextureManaged *m_SmallTexture;
-
     void CalcMatrix(void);
     void CalcBodyMatrix(void);
     // void    LogicTaktArcade(SFlyerTaktData &td);
@@ -350,12 +346,6 @@ public:
     void DrawPropeller(void);
 
     void ReleaseMe();
-
-    void CreateTextures();
-
-    CTextureManaged *GetBigTexture() { return m_BigTexture; }
-    CTextureManaged *GetMedTexture() { return m_MedTexture; }
-    CTextureManaged *GetSmallTexture() { return m_SmallTexture; }
 
     void CreateProgressBarClone(float x, float y, float width, EPBCoord clone_type);
     void DeleteProgressBarClone(EPBCoord clone_type);

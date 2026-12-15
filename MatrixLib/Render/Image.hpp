@@ -3,11 +3,16 @@
 #pragma once
 
 #include "Draw.hpp"
+#include <functional>
 #include <span>
 #include <vector>
 
 namespace Matrix::Render {
 using Bytes = std::vector<std::uint8_t>;
+
+// Offscreen passes preserve the caller's viewport, bindings and draw state.
+void drawToTexture(Texture& destination, const std::function<void()>& draw);
+void downsample(Texture& source, Texture& destination);
 
 // A chain is tightly packed in order of decreasing mip size. Locks expose
 // the original little-endian layout (typically BGRA); Sokol always gets

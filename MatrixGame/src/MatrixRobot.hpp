@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <memory>
+
 #include "MatrixMap.hpp"
 #include "MatrixObject.hpp"
 #include "MatrixObjectRobot.hpp"
@@ -238,11 +240,15 @@ public:
  */
 class CMatrixRobotAI : public CMatrixRobot
 {
-    CTextureManaged *m_BigTexture;
-    CTextureManaged *m_MedTexture;
+    struct Portrait {
+        CTextureManaged large, medium;
 #ifdef USE_SMALL_TEXTURE_IN_ROBOT_ICON
-    CTextureManaged *m_SmallTexture;  // hm, may be its no needed //may be, who cares :)
+        CTextureManaged small;
 #endif
+    };
+    std::unique_ptr<Portrait> m_Portrait;
+    void DrawPortrait();
+    bool RenderPortrait(Portrait& portrait);
 
     SEffectHandler m_Ablaze;
 
@@ -329,10 +335,10 @@ public:
     float m_ColSpeed;    // скорость робота если впереди другой робот
 
     void CreateTextures();
-    CTextureManaged *GetBigTexture() { return m_BigTexture; }
-    CTextureManaged *GetMedTexture() { return m_MedTexture; }
+    CTextureManaged *GetBigTexture() { return m_Portrait ? &m_Portrait->large : nullptr; }
+    CTextureManaged *GetMedTexture() { return m_Portrait ? &m_Portrait->medium : nullptr; }
 #ifdef USE_SMALL_TEXTURE_IN_ROBOT_ICON
-    CTextureManaged *GetSmallTexture() { return m_SmallTexture; }
+    CTextureManaged *GetSmallTexture() { return m_Portrait ? &m_Portrait->small : nullptr; }
 #endif
 
     int GetCols() { return m_Cols; }

@@ -167,12 +167,6 @@ CMatrixRobotAI::CMatrixRobotAI()
     m_Selection = NULL;
     m_SyncMul = 0;
 
-    m_BigTexture = NULL;
-    m_MedTexture = NULL;
-#ifdef USE_SMALL_TEXTURE_IN_ROBOT_ICON
-    m_SmallTexture = NULL;
-#endif
-
     m_CtrlGroup = 0;
 
     m_SoundChassis = SOUND_ID_EMPTY;
@@ -5190,25 +5184,11 @@ void CMatrixRobotAI::ReleaseMe(void) {
     }
 
     m_Environment.Clear();
+    m_Portrait.reset();
 
     if (m_CurrState == ROBOT_CARRYING) {
         Carry(NULL);
     }
-
-    if (m_BigTexture) {
-        g_Cache->Destroy(m_BigTexture);
-        m_BigTexture = NULL;
-    }
-    if (m_MedTexture) {
-        g_Cache->Destroy(m_MedTexture);
-        m_MedTexture = NULL;
-    }
-#ifdef USE_SMALL_TEXTURE_IN_ROBOT_ICON
-    if (m_SmallTexture) {
-        g_Cache->Destroy(m_SmallTexture);
-        m_SmallTexture = NULL;
-    }
-#endif
 
     if (m_ZonePath) {
         HFree(m_ZonePath, g_MatrixHeap);
@@ -5385,36 +5365,24 @@ void CMatrixRobotAI::DeleteProgressBarClone(EPBCoord clone_type) {
 }
 
 void CMatrixRobotAI::CreateTextures() {
-#ifdef USE_SMALL_TEXTURE_IN_ROBOT_ICON
-    SRenderTexture rt[3];
-    rt[0].ts = TEXSIZE_256;
-    rt[1].ts = TEXSIZE_64;
-    rt[2].ts = TEXSIZE_32;
+    if (m_Side != PLAYER_SIDE || m_CurrState == ROBOT_DIP || IsMustDie())
+        return;
 
-    if (RenderToTexture(rt, 3)) {
-        m_BigTexture = rt[0].tex;
-        m_MedTexture = rt[1].tex;
-        m_SmallTexture = rt[2].tex;
-    }
-    else {
-        m_BigTexture = NULL;
-        m_MedTexture = NULL;
-        m_SmallTexture = NULL;
-    }
-#else
-    SRenderTexture rt[2];
-    rt[0].ts = TEXSIZE_256;
-    rt[1].ts = TEXSIZE_64;
-
-    if (RenderToTexture(rt, 2)) {
-        m_BigTexture = rt[0].tex;
-        m_MedTexture = rt[1].tex;
-    }
-    else {
-        m_BigTexture = NULL;
-        m_MedTexture = NULL;
-    }
+    if (m_Portrait) {
+#ifdef MATRIX_HOSTED
+        // The HUD borrows these objects. Repaint in place after device loss.
+        RenderPortrait(*m_Portrait);
 #endif
+        return;
+    }
+
+    RNeed(MR_Graph | MR_Matrix);
+    if (IsMustDie()) return;
+    m_Unit[0].m_Graph->SetAnimByName(ANIMATION_NAME_STAY);
+    m_Unit[0].m_Graph->FirstFrame();
+    auto portrait = std::make_unique<Portrait>();
+    if (RenderPortrait(*portrait))
+        m_Portrait = std::move(portrait);
 }
 
 void CMatrixRobotAI::PlayHullSound() {

@@ -3,6 +3,8 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <memory>
+
 #include "CConstructor.h"
 #include "CIFaceButton.h"
 #include "../MatrixObjectBuilding.hpp"
@@ -140,81 +142,60 @@ void CConstructor::StackRobot([[maybe_unused]] void *pObject, int team) {
         crazy_bot = true;
     }
 
-    //	if(!m_Base || m_Base->m_State != BASE_CLOSED)
-    //		return;
-    if (!m_Base || m_Base->m_BS.GetItemsCnt() >= 6)
+    if (!m_Base || m_Base->m_BS.IsMaxItems())
         return;
     if (m_nUnitCnt) {
-        // m_Base->m_BusyFlag.SetBusy(m_Build);
-        m_Build = HNew(g_MatrixHeap) CMatrixRobotAI;
+        // The build queue takes ownership only after model and portrait creation.
+        const auto destroy = [](CMatrixRobotAI* robot) { HDelete(CMatrixRobotAI, robot, g_MatrixHeap); };
+        std::unique_ptr<CMatrixRobotAI, decltype(destroy)> robot(HNew(g_MatrixHeap) CMatrixRobotAI, destroy);
 
         if (crazy_bot) {
-            m_Build->MarkCrazy();
+            robot->MarkCrazy();
         }
 
         if (m_Head.m_nKind != 0) {
-            m_Build->UnitInsert(0, MRT_HEAD, m_Head.m_nKind);
+            robot->UnitInsert(0, MRT_HEAD, m_Head.m_nKind);
         }
         if (m_Armor.m_Unit.m_nKind != 0) {
             for (int nC = 0; nC < MAX_WEAPON_CNT; nC++) {
                 if (m_Weapon[nC].m_Unit.m_nKind != 0) {
-                    m_Build->WeaponInsert(0, MRT_WEAPON, m_Weapon[nC].m_Unit.m_nKind, m_Armor.m_Unit.m_nKind,
-                                          m_Weapon[nC].m_Pos);
+                    robot->WeaponInsert(0, MRT_WEAPON, m_Weapon[nC].m_Unit.m_nKind, m_Armor.m_Unit.m_nKind,
+                                        m_Weapon[nC].m_Pos);
                 }
             }
 
-            m_Build->UnitInsert(0, MRT_ARMOR, m_Armor.m_Unit.m_nKind);
+            robot->UnitInsert(0, MRT_ARMOR, m_Armor.m_Unit.m_nKind);
         }
         if (m_Chassis.m_nKind != 0) {
-            m_Build->UnitInsert(0, MRT_CHASSIS, m_Chassis.m_nKind);
+            robot->UnitInsert(0, MRT_CHASSIS, m_Chassis.m_nKind);
         }
 
-        m_Build->m_ShadowType = g_Config.m_RobotShadow;
-        m_Build->m_ShadowSize = 128;
+        robot->m_ShadowType = g_Config.m_RobotShadow;
+        robot->m_ShadowSize = 128;
 
-        m_Build->m_Side = m_Side;
-        m_Build->RobotWeaponInit();
-        m_Build->m_PosX = m_Base->m_Pos.x;
-        m_Build->m_PosY = m_Base->m_Pos.y;
+        robot->m_Side = m_Side;
+        robot->RobotWeaponInit();
+        robot->m_PosX = m_Base->m_Pos.x;
+        robot->m_PosY = m_Base->m_Pos.y;
 
-        m_Build->CalcRobotMass();
+        robot->CalcRobotMass();
         if (m_Base->m_Angle == 0)
-            m_Build->m_Forward = D3DXVECTOR3(0, 1, 0);
+            robot->m_Forward = D3DXVECTOR3(0, 1, 0);
         else if (m_Base->m_Angle == 1)
-            m_Build->m_Forward = D3DXVECTOR3(-1, 0, 0);
+            robot->m_Forward = D3DXVECTOR3(-1, 0, 0);
         else if (m_Base->m_Angle == 2)
-            m_Build->m_Forward = D3DXVECTOR3(0, -1, 0);
+            robot->m_Forward = D3DXVECTOR3(0, -1, 0);
         else if (m_Base->m_Angle == 3)
-            m_Build->m_Forward = D3DXVECTOR3(1, 0, 0);
+            robot->m_Forward = D3DXVECTOR3(1, 0, 0);
 
-        m_Build->m_HullForward = m_Build->m_Forward;
+        robot->m_HullForward = robot->m_Forward;
 
-        if (m_Base->m_Side == PLAYER_SIDE) {
-            CMatrixSideUnit *si = g_MatrixMap->GetPlayerSide();
-            int cfg_num = si->m_ConstructPanel->m_CurrentConfig;
-        }
-
-        m_Build->SetTeam(team);
-
-        // robot sozdan
-
-        //#ifdef _DEBUG
-        //        RESETFLAG(g_Flags, SETBIT(22));
-        //#endif
-
-        m_Build->RNeed(MR_Graph);
-
-        // if (!FLAG(g_Flags, SETBIT(22)))
-        //{
-        //    for(;;) ;
-
-        //}
-
-        if (m_Base->m_Side == PLAYER_SIDE)
-            m_Build->CreateTextures();
-        m_Build->SetBase(m_Base);
-        GetConstructionName((CMatrixRobotAI *)m_Build);
-        m_Base->m_BS.AddItem(m_Build);
+        robot->SetTeam(team);
+        robot->RNeed(MR_Graph);
+        robot->CreateTextures();
+        robot->SetBase(m_Base);
+        GetConstructionName(robot.get());
+        m_Base->m_BS.AddItem(robot.release());
     }
 }
 

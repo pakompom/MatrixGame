@@ -128,8 +128,8 @@ class CMatrixCamera : public CMain {
     D3DXMATRIX m_MatView;
     D3DXMATRIX m_MatViewInversed;
 
-    D3DXMATRIX m_DN_iview;
-    D3DXVECTOR3 m_DN_fc;
+    D3DXMATRIX m_DN_iview{};
+    D3DXVECTOR3 m_DN_fc{};
 
     D3DXVECTOR3 m_FrustumCenter;
     D3DXVECTOR3 m_FrustumDirLT;

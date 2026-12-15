@@ -90,10 +90,6 @@ CMatrixFlyer::CMatrixFlyer(void) : CMatrixMapStatic(), m_Trajectory(nullptr), m_
     m_PB.Modify(1000000, 0, PB_FLYER_WIDTH, 1);
     m_Selection = nullptr;
 
-    m_BigTexture = nullptr;
-    m_MedTexture = nullptr;
-    m_SmallTexture = nullptr;
-
     m_CtrlGroup = 0;
 }
 
@@ -2040,24 +2036,6 @@ void CMatrixFlyer::CreateProgressBarClone(float x, float y, float width, EPBCoor
 
 void CMatrixFlyer::DeleteProgressBarClone(EPBCoord clone_type) {
     m_PB.KillClone(clone_type);
-}
-
-void CMatrixFlyer::CreateTextures() {
-    SRenderTexture rt[3];
-    rt[0].ts = TEXSIZE_256;
-    rt[1].ts = TEXSIZE_64;
-    rt[2].ts = TEXSIZE_32;
-
-    if (RenderToTexture(rt, 3)) {
-        m_BigTexture = rt[0].tex;
-        m_MedTexture = rt[1].tex;
-        m_SmallTexture = rt[2].tex;
-    }
-    else {
-        m_BigTexture = NULL;
-        m_MedTexture = NULL;
-        m_SmallTexture = NULL;
-    }
 }
 
 bool CMatrixFlyer::InRect(const CRect &rect) const {

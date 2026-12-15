@@ -290,6 +290,10 @@ void CIFaceElement::Reset() {
 }
 
 bool CIFaceElement::ElementAlpha(CPoint mouse) {
+    // Portrait clicks already use ElementCatch's full slot. Apply the same
+    // rule on hover and release so they never lock a GPU render target.
+    if (m_nId == PERSONAL_ICON_ID || IS_GROUP_ICON(m_nId) || m_StackOwner)
+        return true;
     int x = Float2Int(mouse.x - (m_PosElInX));
     int y = Float2Int(mouse.y - (m_PosElInY));
     DWORD color = m_StateImages[GetState()].pImage->GetPixelColor(Float2Int(m_StateImages[GetState()].xTexPos) + x,

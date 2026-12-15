@@ -12,6 +12,9 @@
 #include "MatrixSkinManager.hpp"
 #include "MatrixFlyer.hpp"
 #include "MatrixObjectCannon.hpp"
+#ifdef MATRIX_HOSTED
+#include "Image.hpp"
+#endif
 
 
 bool FreeObjResources(uintptr_t user) {
@@ -320,113 +323,48 @@ void CMatrixMapStatic::ProceedLogic(int takts) {
     //   ).Get());
 }
 
-inline DWORD ARGB2ABGR(DWORD c) {
-    if ((c & 0x00FF00FF) == 0x00FF00FF)
-        return 0;
-    return (0xFF000000) | ((c & 0xFF00FF00) | ((c & 0x00FF0000) >> 16) | ((c & 0x000000FF) << 16));
-}
-
-bool CMatrixMapStatic::RenderToTexture(SRenderTexture *rt, int n, /*float *fff,*/ float anglez, float anglex,
-                                       float fov) {
-    DTRACE();
-#define RENDSZ 256
-
-    for (int i = 0; i < n; rt[i++].tex = NULL)
-        ;
-
-    IDirect3DSurface9 *newTarget;
-    if (D3D_OK !=
-        g_D3DD->CreateRenderTarget(RENDSZ, RENDSZ, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE, 0, TRUE, &newTarget, 0)) {
-        return false;
-    }
-
-    IDirect3DSurface9 *newZ, *oldZ;
-    bool CustomZ = (RENDSZ > g_ScreenY) || (RENDSZ > g_ScreenX);
-    if (CustomZ) {
-        D3DSURFACE_DESC d;
-        g_D3DD->GetDepthStencilSurface(&oldZ);
-        oldZ->GetDesc(&d);
-        if (D3D_OK != g_D3DD->CreateDepthStencilSurface(RENDSZ, RENDSZ, d.Format, d.MultiSampleType,
-                                                        d.MultiSampleQuality, TRUE, &newZ, NULL)) {
-            newTarget->Release();
-            return NULL;
+void CMatrixRobotAI::DrawPortrait() {
+    // Billboard lights use the interface camera even outside a normal scene.
+    auto& camera = g_MatrixMap->m_Camera;
+    struct Restore {
+        CMatrixRobotAI& robot;
+        bool interfaceDraw;
+        D3DXMATRIX inverse;
+        D3DXVECTOR3 center;
+        ~Restore() {
+            robot.SetInterfaceDraw(interfaceDraw);
+            g_MatrixMap->m_Camera.SetDrawNowParams(inverse, center);
         }
-        g_D3DD->SetDepthStencilSurface(newZ);
-        newZ->Release();
-    }
+    } restore{*this, IsInterfaceDraw(), camera.GetDrawNowIView(), camera.GetDrawNowFC()};
 
-    D3DLIGHT9 light;
-    ZeroMemory(&light, sizeof(D3DLIGHT9));
+    D3DLIGHT9 light{};
     light.Type = D3DLIGHT_DIRECTIONAL;
-    light.Diffuse.r = 1.0f;
-    light.Diffuse.g = 1.0f;
-    light.Diffuse.b = 1.0f;
-    light.Ambient.r = 0.0f;
-    light.Ambient.g = 0.0f;
-    light.Ambient.b = 0.0f;
-    light.Specular.r = 1.0f;
-    light.Specular.g = 1.0f;
-    light.Specular.b = 1.0f;
-    //	light.Direction	= D3DXVECTOR3(1, -1, 0);
+    light.Diffuse = light.Specular = {1, 1, 1, 0};
     light.Direction = D3DXVECTOR3(-0.82242596f, 0.56887215f, 0);
 
     ASSERT_DX(g_D3DD->SetLight(0, &light));
-    ASSERT_DX(g_D3DD->SetRenderState(D3DRS_AMBIENT, 0xFFD0D0D0));
-    ASSERT_DX(g_D3DD->SetRenderState(D3DRS_LIGHTING, TRUE));
+    g_D3DD->LightEnable(0, true);
+    g_D3DD->SetRenderState(D3DRS_AMBIENT, 0xFFD0D0D0);
+    g_D3DD->SetRenderState(D3DRS_LIGHTING, TRUE);
     g_D3DD->SetRenderState(D3DRS_NORMALIZENORMALS, TRUE);
     g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
     g_D3DD->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+    g_D3DD->SetRenderState(D3DRS_STENCILENABLE, FALSE);
+    g_D3DD->SetRenderState(D3DRS_FOGENABLE, FALSE);
+    g_D3DD->SetRenderState(D3DRS_COLORWRITEENABLE, 15);
+    g_D3DD->SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW);
+    g_D3DD->SetRenderState(D3DRS_ZFUNC, D3DCMP_LESSEQUAL);
     g_D3DD->SetRenderState(D3DRS_ZENABLE, TRUE);
     g_D3DD->SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
-    g_D3DD->LightEnable(0, true);
+    ASSERT_DX(g_D3DD->Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0, 1.0f, 0));
 
-    D3DXMATRIX matWorld, matView, matProj;
-    D3DVIEWPORT9 ViewPort;
-
-    ZeroMemory(&ViewPort, sizeof(D3DVIEWPORT9));
-
-    ViewPort.X = 0;
-    ViewPort.Y = 0;
-    ViewPort.Width = RENDSZ;
-    ViewPort.Height = RENDSZ;
-
-    ViewPort.MinZ = 0.0f;
-    ViewPort.MaxZ = 1.0f;
-
-    ASSERT_DX(g_D3DD->SetViewport(&ViewPort));
-
-    // store old render target
-    IDirect3DSurface9 *oldTarget;
-    ASSERT_DX(g_D3DD->GetRenderTarget(0, &oldTarget));
-    ASSERT_DX(g_D3DD->SetRenderTarget(0, newTarget));
-
-    if (FLAG(g_Flags, GFLAG_STENCILAVAILABLE)) {
-        ASSERT_DX(g_D3DD->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER | D3DCLEAR_STENCIL, 0, 1.0f, 0));
-    }
-    else {
-        ASSERT_DX(g_D3DD->Clear(0, NULL, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0, 1.0f, 0));
-    }
-
-    ASSERT(IsRobot());
-
-    RNeed(MR_Graph | MR_Matrix);
-
-    float h = AsRobot()->GetChassisHeight();
+    D3DXMATRIX matView, matProj;
+    const float anglez = GRAD2RAD(30), anglex = GRAD2RAD(30), fov = GRAD2RAD(60);
+    float h = GetChassisHeight();
     float ra = h;
-    /*
-        if (fff)
-        {
-            h += fff[0];
-            ra += fff[1];
-            h += fff[2];
-            ra += fff[3];
-        }
-    */
-
-    CMatrixRobotAI *r = AsRobot();
-    for (int i = 0; i < r->m_UnitCnt; ++i) {
-        if (r->m_Unit[i].m_Type == MRT_CHASSIS) {
-            switch (r->m_Unit[i].u1.s1.m_Kind) {
+    for (int i = 0; i < m_UnitCnt; ++i) {
+        if (m_Unit[i].m_Type == MRT_CHASSIS) {
+            switch (m_Unit[i].u1.s1.m_Kind) {
                 case RUK_CHASSIS_ANTIGRAVITY:
                     h -= 5;
                     ra -= 5.5;
@@ -450,9 +388,9 @@ bool CMatrixMapStatic::RenderToTexture(SRenderTexture *rt, int n, /*float *fff,*
             break;
         }
     }
-    for (int i = 0; i < r->m_UnitCnt; ++i) {
-        if (r->m_Unit[i].m_Type == MRT_ARMOR) {
-            switch (r->m_Unit[i].u1.s1.m_Kind) {
+    for (int i = 0; i < m_UnitCnt; ++i) {
+        if (m_Unit[i].m_Type == MRT_ARMOR) {
+            switch (m_Unit[i].u1.s1.m_Kind) {
                 case RUK_ARMOR_DIPLOID:
                     h += 9.0f;
                     ra += 5.5f;
@@ -485,7 +423,6 @@ bool CMatrixMapStatic::RenderToTexture(SRenderTexture *rt, int n, /*float *fff,*
     float cdist = float(ra * 0.8 / tan(fov / 2.0));
 
     D3DXVECTOR3 fc(cdist * TableSin(anglez), cdist * TableCos(anglez), TableSin(anglex) * cdist + h);
-    // D3DXVECTOR3 fc(80, -30, h+5);
 
     D3DXVECTOR3 right;
     auto tmp = D3DXVECTOR3(0, 0, 1);
@@ -499,111 +436,110 @@ bool CMatrixMapStatic::RenderToTexture(SRenderTexture *rt, int n, /*float *fff,*
     D3DXMatrixPerspectiveFovLH(&matProj, fov, 1.0f, 1.0f, 500.0f);
     matView = m_Core->m_IMatrix * matView;
 
-    // D3DXMATRIX mt = r->m_Unit[0].m_Matrix * matView;
-
     ASSERT_DX(g_D3DD->SetTransform(D3DTS_VIEW, &matView));
     ASSERT_DX(g_D3DD->SetTransform(D3DTS_PROJECTION, &matProj));
 
-    // Render
-
-    ASSERT_DX(g_D3DD->BeginScene());
-
-    AsRobot()->SetInterfaceDraw(true);
-    //    g_MatrixMap->m_Camera.SetFrustumCenter(*D3DXVec3TransformCoord(&fc, &fc, &m_Core->m_Matrix));
-
+    SetInterfaceDraw(true);
     D3DXMATRIX imatView;
-    D3DXMatrixInverse(&imatView, NULL, &matView);
-
-    g_MatrixMap->m_Camera.SetDrawNowParams(imatView, *D3DXVec3TransformCoord(&fc, &fc, &m_Core->m_Matrix));
-
+    D3DXMatrixInverse(&imatView, nullptr, &matView);
+    camera.SetDrawNowParams(imatView, *D3DXVec3TransformCoord(&fc, &fc, &m_Core->m_Matrix));
     CVectorObject::DrawBegin();
-    r->m_Unit[0].m_Graph->SetAnimByName(ANIMATION_NAME_STAY);
-    r->m_Unit[0].m_Graph->FirstFrame();
     Draw();
     CVectorObject::DrawEnd();
+}
 
-    AsRobot()->SetInterfaceDraw(false);
-    // Return old
-    g_MatrixMap->m_Camera.RestoreCameraParams();
-
-    ASSERT_DX(g_D3DD->EndScene());
-
-    ASSERT_DX(g_D3DD->SetRenderTarget(0, oldTarget));
-
-    bool ok = true;
-    {
-        int curt = 0;
-
-        CBitmap bm;
-        CBitmap src;
-
-        D3DLOCKED_RECT lor;
-        newTarget->LockRect(&lor, NULL, 0);
-
-        src.CreateRGBA(RENDSZ, RENDSZ, lor.Pitch, lor.pBits);
-#if RENDSZ == 512
-        src.Make2xSmaller(CPoint(0, 0), src.Size(), bm);
-#else
-        bm.CreateRGBA(RENDSZ, RENDSZ);
-        memcpy(bm.Data(), src.Data(), RENDSZ * RENDSZ * 4);
-#endif
-
-        newTarget->UnlockRect();
-
-        ETexSize tsz = TEXSIZE_256;
-
-        for (;;) {
-            if (rt[curt].ts >= tsz) {
-                int sz = ConvertTexSize(tsz);
-
-                rt[curt].tex = CACHE_CREATE_TEXTUREMANAGED();
-
-                if (D3D_OK != rt[curt].tex->CreateLock(D3DFMT_A8R8G8B8, sz, sz, 1, lor)) {
-                    g_Cache->Destroy(rt[curt].tex);
-                    rt[curt].tex = NULL;
-
-                    ok = false;
-                    goto end;
-                }
-                memcpy(lor.pBits, bm.Data(), sz * sz * 4);
-                rt[curt].tex->UnlockRect();
-                ++curt;
-                if (curt >= n)
-                    goto end;
-            }
-
-            bm.Make2xSmaller();
-
-            tsz = ETexSize((int)tsz - 1);
+bool CMatrixRobotAI::RenderPortrait(Portrait& portrait) {
+    constexpr unsigned size = 256;
+#ifdef MATRIX_HOSTED
+    auto target = [](CTextureManaged& texture, unsigned width) {
+        if (!texture.DX()) {
+            IDirect3DTexture9* image = nullptr;
+            if (g_D3DD->CreateTexture(width, width, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A8R8G8B8,
+                                      D3DPOOL_DEFAULT, &image, nullptr) != D3D_OK)
+                throw std::runtime_error("Cannot create robot portrait");
+            texture.Set(image, TF_NOMIPMAP);
         }
-    }
+        return texture.DX();
+    };
 
-end:;
-    newTarget->Release();
-    oldTarget->Release();
-    if (CustomZ) {
-        g_D3DD->SetDepthStencilSurface(oldZ);
-        oldZ->Release();
-    }
+    auto* large = target(portrait.large, size);
+    Matrix::Render::drawToTexture(*large, [this] { DrawPortrait(); });
+    CTextureManaged half;
+    auto* intermediate = target(half, size / 2);
+    auto* medium = target(portrait.medium, size / 4);
+    Matrix::Render::downsample(*large, *intermediate);
+    Matrix::Render::downsample(*intermediate, *medium);
+#ifdef USE_SMALL_TEXTURE_IN_ROBOT_ICON
+    Matrix::Render::downsample(*medium, *target(portrait.small, size / 8));
+#endif
+    return true;
+#else
+    // Original D3D9 uses managed textures which survive a device reset.
+    struct Pass {
+        IDirect3DStateBlock9* state = nullptr;
+        IDirect3DSurface9 *target = nullptr, *depth = nullptr;
+        IDirect3DSurface9 *oldTarget = nullptr, *oldDepth = nullptr;
+        bool scene = false;
+        ~Pass() {
+            if (scene) g_D3DD->EndScene();
+            if (oldTarget) {
+                g_D3DD->SetRenderTarget(0, oldTarget);
+                oldTarget->Release();
+            }
+            if (oldDepth) {
+                g_D3DD->SetDepthStencilSurface(oldDepth);
+                oldDepth->Release();
+            }
+            if (state) {
+                state->Apply();
+                state->Release();
+            }
+            if (depth) depth->Release();
+            if (target) target->Release();
+        }
+    } pass;
+    if (FAILED(g_D3DD->CreateStateBlock(D3DSBT_ALL, &pass.state)) ||
+        FAILED(g_D3DD->GetRenderTarget(0, &pass.oldTarget)) ||
+        FAILED(g_D3DD->GetDepthStencilSurface(&pass.oldDepth))) return false;
+    D3DSURFACE_DESC desc;
+    if (FAILED(pass.oldDepth->GetDesc(&desc)) ||
+        FAILED(g_D3DD->CreateRenderTarget(size, size, D3DFMT_A8R8G8B8, D3DMULTISAMPLE_NONE,
+                                          0, TRUE, &pass.target, nullptr)) ||
+        FAILED(g_D3DD->CreateDepthStencilSurface(size, size, desc.Format, D3DMULTISAMPLE_NONE,
+                                                 0, TRUE, &pass.depth, nullptr)) ||
+        FAILED(g_D3DD->SetRenderTarget(0, pass.target)) ||
+        FAILED(g_D3DD->SetDepthStencilSurface(pass.depth)) ||
+        FAILED(g_D3DD->BeginScene())) return false;
+    pass.scene = true;
+    DrawPortrait();
+    pass.scene = false;
+    if (FAILED(g_D3DD->EndScene()) || FAILED(g_D3DD->SetRenderTarget(0, pass.oldTarget))) return false;
 
-    ZeroMemory(&light, sizeof(D3DLIGHT9));
-    light.Type = D3DLIGHT_DIRECTIONAL;
-    light.Diffuse.r = GetColorR(g_MatrixMap->m_LightMainColorObj);
-    light.Diffuse.g = GetColorG(g_MatrixMap->m_LightMainColorObj);
-    light.Diffuse.b = GetColorB(g_MatrixMap->m_LightMainColorObj);
-    light.Ambient.r = 0.0f;
-    light.Ambient.g = 0.0f;
-    light.Ambient.b = 0.0f;
-    light.Specular.r = GetColorR(g_MatrixMap->m_LightMainColorObj);
-    light.Specular.g = GetColorG(g_MatrixMap->m_LightMainColorObj);
-    light.Specular.b = GetColorB(g_MatrixMap->m_LightMainColorObj);
-    light.Direction = g_MatrixMap->m_LightMain;
-    ASSERT_DX(g_D3DD->SetLight(0, &light));
-    ASSERT_DX(g_D3DD->SetRenderState(D3DRS_AMBIENT, g_MatrixMap->m_AmbientColorObj));
-
-    g_D3DD->SetRenderState(D3DRS_NORMALIZENORMALS, FALSE);
-    ASSERT_DX(g_D3DD->SetRenderState(D3DRS_LIGHTING, FALSE));
-    return ok;
+    CBitmap pixels;
+    pixels.CreateRGBA(size, size);
+    D3DLOCKED_RECT lock;
+    if (FAILED(pass.target->LockRect(&lock, nullptr, D3DLOCK_READONLY))) return false;
+    for (unsigned y = 0; y < size; ++y)
+        memcpy(static_cast<BYTE*>(pixels.Data()) + y * size * 4, static_cast<BYTE*>(lock.pBits) + y * lock.Pitch, size * 4);
+    pass.target->UnlockRect();
+    auto copy = [&](CTextureManaged& texture) {
+        int width = pixels.SizeX();
+        if (FAILED(texture.CreateLock(D3DFMT_A8R8G8B8, width, width, 1, lock))) return false;
+        for (int y = 0; y < width; ++y)
+            memcpy(static_cast<BYTE*>(lock.pBits) + y * lock.Pitch, static_cast<BYTE*>(pixels.Data()) + y * width * 4, width * 4);
+        texture.UnlockRect();
+        return true;
+    };
+    if (!copy(portrait.large)) return false;
+    pixels.Make2xSmaller();
+    pixels.Make2xSmaller();
+    if (!copy(portrait.medium)) return false;
+#ifdef USE_SMALL_TEXTURE_IN_ROBOT_ICON
+    pixels.Make2xSmaller();
+    if (!copy(portrait.small)) return false;
+#endif
+    return true;
+#endif
 }
 
 // Get Object's rotation around local X-axis(a.k.a. pitch) in radians. Output is normalized to [0, 2pi]

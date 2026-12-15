@@ -1944,6 +1944,14 @@ void CMatrixMap::RestoreGeneratedTextures() {
 
     for (auto* item : m_AllObjects) {
         item->RChange(MR_ShadowProjTex);
+        if (item->IsRobot() && item->AsRobot()->GetBigTexture())
+            item->AsRobot()->CreateTextures();
+        if (item->IsLiveBuilding() && item->GetSide() == PLAYER_SIDE) {
+            // Queued robots belong to the building until they spawn.
+            for (auto* queued = item->AsBuilding()->m_BS.GetTopItem(); queued; queued = queued->m_NextStackItem)
+                if (queued->IsRobot() && queued->AsRobot()->GetBigTexture())
+                    queued->AsRobot()->CreateTextures();
+        }
         if (item->GetObjectType() == OBJECT_TYPE_MAPOBJECT) {
             auto* object = static_cast<CMatrixMapObject*>(item);
             if (object->m_ShadowType == SHADOW_PROJ_STATIC && object->m_Graph)

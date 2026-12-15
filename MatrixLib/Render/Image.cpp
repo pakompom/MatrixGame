@@ -5,8 +5,6 @@
 
 namespace Matrix::Render {
 namespace {
-// Only minimaps and portraits need readback. Projected shadows are
-// generated and sampled on the GPU, including after device recreation.
 bool colorAttachment(D3DFORMAT format) {
     return format == D3DFMT_A8 || format == D3DFMT_X8R8G8B8 || format == D3DFMT_A8R8G8B8;
 }
@@ -32,6 +30,59 @@ HRESULT describe(const Image& image, UINT level, D3DSURFACE_DESC* desc) {
     return S_OK;
 }
 } // namespace
+
+void drawToTexture(Texture& destination, const std::function<void()>& draw) {
+    auto& f = frame();
+    const auto& target = destination.image();
+    if (!target->target()) throw std::logic_error("Expected a render target");
+    flush();
+    struct Restore {
+        Frame& f;
+        std::shared_ptr<Image> color;
+        DrawState state;
+        ~Restore() {
+            f.color = std::move(color);
+            f.state = std::move(state);
+        }
+    } restore{f, f.color, f.state};
+    f.color = target;
+    f.state.viewport = {0, 0, target->pixels.width, target->pixels.height, 0, 1};
+    try {
+        draw();
+        flush();
+    } catch (...) {
+        // Never replay a partial offscreen pass on the restored target.
+        resetBackend();
+        throw;
+    }
+}
+
+void downsample(Texture& source, Texture& destination) {
+    // At half resolution each bilinear sample averages one 2x2 block,
+    // including its alpha. The normal material path handles GL orientation.
+    const auto& src = source.image()->pixels;
+    const auto& dst = destination.image()->pixels;
+    if (src.width != 2 * dst.width || src.height != 2 * dst.height)
+        throw std::invalid_argument("Expected a half-size render target");
+    if (!hardware()) return;
+    drawToTexture(destination, [&] {
+        DrawState s{};
+        s.viewport = frame().state.viewport;
+        s.fvf = D3DFVF_XYZRHW | D3DFVF_TEX1;
+        s.render[D3DRS_COLORWRITEENABLE] = 15;
+        s.textures[0] = source.image();
+        s.samplers[0][D3DSAMP_MINFILTER] = s.samplers[0][D3DSAMP_MAGFILTER] = D3DTEXF_LINEAR;
+        auto& op = s.stages[0];
+        op[D3DTSS_COLOROP] = op[D3DTSS_ALPHAOP] = D3DTOP_SELECTARG1;
+        op[D3DTSS_COLORARG1] = op[D3DTSS_ALPHAARG1] = D3DTA_TEXTURE;
+        op[D3DTSS_RESULTARG] = D3DTA_CURRENT;
+        s.stages[1][D3DTSS_COLOROP] = D3DTOP_DISABLE;
+        struct Vertex { float x,y,z,w,u,v; };
+        const float x = float(dst.width) - .5f, y = float(dst.height) - .5f;
+        const Vertex quad[] = {{-.5f,-.5f,0,1,0,0}, {x,-.5f,0,1,1,0}, {-.5f,y,0,1,0,1}, {x,y,0,1,1,1}};
+        enqueue(s, {D3DPT_TRIANGLESTRIP, 0, 4, 0, sizeof(Vertex), quad, nullptr, D3DFMT_UNKNOWN});
+    });
+}
 
 ResidentImage::~ResidentImage() {
     if (generation != Render::generation() || !hardware()) return;

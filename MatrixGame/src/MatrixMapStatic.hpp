@@ -192,11 +192,6 @@ struct SObjectCore {
 
 bool FreeObjResources(uintptr_t user);
 
-struct SRenderTexture {
-    ETexSize ts;
-    CTextureManaged *tex;
-};
-
 enum EWeapon : unsigned int;
 
 class CMatrixRobotAI;
@@ -504,10 +499,6 @@ public:
      * @brief Clears bindings of the object to all groups(chunks).
      */
     void UnjoinGroup(void);
-
-    bool RenderToTexture(SRenderTexture *rt, int n, /*float *fff=NULL,*/ float anglez = GRAD2RAD(30),
-                         float anglex = GRAD2RAD(30), float fov = GRAD2RAD(60));
-
 
     // Get Object's rotation around local X-axis(a.k.a. pitch) in radians. Output is normalized to [0, 2pi]
     virtual float GetRotationX(void);
