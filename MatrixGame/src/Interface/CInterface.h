@@ -265,6 +265,8 @@ class CIFaceList : public CMain {
     float m_MainY;
     CMatrixHint *m_CurrentHint = nullptr;
     std::wstring m_CurrentHintControlName;
+    void PositionHint(CMatrixHint &hint, const CIFaceElement &element) const;
+    void AddHintReplacements(const std::wstring &element_name);
 
 public:
     int m_BaseX;
@@ -374,9 +376,6 @@ public:
     void HintButtonId2Name(EHintButton butt, std::wstring &name);
     void PressHintButton(EHintButton butt);
 
-    bool CorrectCoordinates(int screen_width, int screen_height, int &posx, int &posy, int width, int height,
-                            const std::wstring &name);
-    void AddHintReplacements(const std::wstring &element_name);
     void ShowHint(const CIFaceElement &element);
     void HideHint(const CIFaceElement *owner = nullptr);
     bool HasHint() const { return m_CurrentHint != nullptr; }

@@ -4675,8 +4675,27 @@ void CIFaceList::HintButtonId2Name(EHintButton butt, std::wstring &sname) {
     }
 }
 
-bool CIFaceList::CorrectCoordinates(int screen_width, int screen_height, int &posx, int &posy, int width, int height,
-                                    const std::wstring &element_name) {
+void CIFaceList::PositionHint(CMatrixHint &hint, const CIFaceElement &element) const {
+    const auto &element_name = element.m_strName;
+    int width = hint.m_Width, height = hint.m_Height;
+    int x = Float2Int(element.m_PosElInX) + element.m_Hint.x;
+    int y = Float2Int(element.m_PosElInY) + element.m_Hint.y;
+#ifdef MATRIX_HOSTED
+    if (Input::usingTouch()) {
+        // Keep the description above the finger, or below a top-row control.
+        const float dp = std::max(1.f, Input::touchScale());
+        hint.m_Scale = std::min({dp, float(g_ScreenX - 2 * HINT_OTSTUP) / std::max(1, width),
+                                     float(g_ScreenY - 2 * HINT_OTSTUP) / std::max(1, height)});
+        width = Float2Int(width * hint.m_Scale);
+        height = Float2Int(height * hint.m_Scale);
+        const auto cursor = g_MatrixMap->m_Cursor.GetPos();
+        const int gap = Float2Int(32 * dp);
+        x = cursor.x - width / 2;
+        y = cursor.y - height - gap;
+        if (y < HINT_OTSTUP) y = cursor.y + gap;
+    }
+    else
+#endif
     if (element_name == L"buro" || element_name == L"buca" || element_name == IF_ORDER_STOP ||
         element_name == IF_ORDER_MOVE || element_name == IF_ORDER_PATROL || element_name == IF_ORDER_FIRE ||
         element_name == IF_ORDER_CAPTURE || element_name == IF_ORDER_CANCEL || element_name == IF_ORDER_REPAIR ||
@@ -4686,66 +4705,20 @@ bool CIFaceList::CorrectCoordinates(int screen_width, int screen_height, int &po
         element_name == IF_AORDER_FROBOT_OFF || element_name == IF_AORDER_FROBOT_ON || element_name == IF_BUILD_TUR1 ||
         element_name == IF_BUILD_TUR2 || element_name == IF_BUILD_TUR3 || element_name == IF_BUILD_TUR4 ||
         element_name == IF_MAIN_SELFBOMB || element_name == IF_CALL_FROM_HELL) {
-        int needx = 0;
-        if (element_name == IF_LEAVE_ROBOT || element_name == IF_MAIN_SELFBOMB) {
-            needx = Float2Int(m_MainX) + 354 - width;
-        }
-        else {
-            needx = Float2Int(m_MainX) + 554 - width;
-        }
-
-        int needy = Float2Int(m_MainY) + 28 - height;
-
-        if (posx > needx)
-            posx -= (posx - needx);
-        if (posx < needx)
-            posx += (needx - posx);
-        if (posy > needy)
-            posy -= (posy - needy);
-        if (posy < needy)
-            posy += (needy - posy);
+        const bool pilot = element_name == IF_LEAVE_ROBOT || element_name == IF_MAIN_SELFBOMB;
+        x = Float2Int(m_MainX) + (pilot ? 354 : 554) - width;
+        y = Float2Int(m_MainY) + 28 - height;
     }
     else if (element_name == IF_BASE_HISTORY_RIGHT || element_name == IF_BASE_HISTORY_LEFT ||
              element_name == IF_BASE_COUNTHZ) {
-        posx -= Float2Int(width / 2.0f);
-        posy -= height;
+        x -= Float2Int(width / 2.0f);
+        y -= height;
     }
 
-    bool corx = false;
-    if (posx + width + HINT_OTSTUP > screen_width) {
-        corx = true;
-        int val = posx + width + HINT_OTSTUP - screen_width;
-        posx -= val;
-    }
-
-    if (corx == false) {
-        if (posx < 0) {
-            posx = HINT_OTSTUP;
-        }
-    }
-    else {
-        // eto znachit - chto hint nel'zya pokazyvat' - on vylazit so vseh shelei
-        return false;
-    }
-
-    bool cory = false;
-    if (posy + height + HINT_OTSTUP > screen_height) {
-        cory = true;
-        int val = posy + height + HINT_OTSTUP - screen_height;
-        posy -= val;
-    }
-
-    if (cory == false) {
-        if (posy < 0) {
-            posy = HINT_OTSTUP;
-        }
-    }
-    else {
-        // eto znachit - chto hint nel'zya pokazyvat' - on vylazit so vseh shelei
-        return false;
-    }
-
-    return true;
+    const auto fit = [](int pos, int space) {
+        return std::clamp(pos, HINT_OTSTUP, std::max(HINT_OTSTUP, space - HINT_OTSTUP));
+    };
+    hint.Show(fit(x, g_ScreenX - width), fit(y, g_ScreenY - height));
 }
 
 void CIFaceList::AddHintReplacements(const std::wstring &element_name) {
@@ -4895,10 +4868,7 @@ void CIFaceList::ShowHint(const CIFaceElement &element) {
 #endif
     AddHintReplacements(name);
     auto *hint = CMatrixHint::Build(element.m_Hint.HintTemplate, name.c_str());
-    int x = Float2Int(element.m_PosElInX) + element.m_Hint.x;
-    int y = Float2Int(element.m_PosElInY) + element.m_Hint.y;
-    CorrectCoordinates(g_ScreenX, g_ScreenY, x, y, hint->m_Width, hint->m_Height, name);
-    hint->Show(x, y);
+    PositionHint(*hint, element);
     m_CurrentHint = hint;
     m_CurrentHintControlName = name;
 }
