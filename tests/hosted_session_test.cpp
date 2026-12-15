@@ -407,6 +407,18 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
         draw();
         const auto point = camera.Project(robot->GetGeoCenter(), g_MatrixMap->GetIdentityMatrix());
         const int x = int(point.x), y = int(point.y);
+        // Shift-removing the first portrait must keep the middle robot selected.
+        auto* selection = player.GetCurSelGroup();
+        for (auto* item = robot; item && selection->GetObjectsCnt() < 3; item = item->GetNextLogic())
+            if (item->IsLiveRobot() && item->GetSide() == player.m_Id) selection->AddObject(item, -4);
+        CHECK(selection->GetObjectsCnt() == 3);
+        player.CreateGroupFromCurrent();
+        player.Select(GROUP, nullptr);
+        player.SetCurSelNum(1);
+        auto* selected = player.GetCurSelObject();
+        player.RemoveObjectFromSelectedGroup(robot);
+        CHECK(player.GetCurGroup()->GetObjectsCnt() == 2 && player.GetCurSelObject() == selected);
+
         // Opening a menu must discard the unfinished world selection. A
         // confirmation also cancels a held finger on the underlying menu.
         CHECK(step(0, {{Event::ButtonDown, Key::MouseLeft, x - 45, y - 45},

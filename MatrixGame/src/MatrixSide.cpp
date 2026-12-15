@@ -1487,7 +1487,10 @@ void CMatrixSideUnit::RemoveObjectFromSelectedGroup(CMatrixMapStatic *o) {
             ((CMatrixFlyer *)o)->DeleteProgressBarClone(PBC_CLONE2);
             ((CMatrixFlyer *)o)->UnSelect();
         }
+        auto *selected = GetCurSelObject();
         GetCurGroup()->RemoveObject(o);
+        // Removing an earlier portrait shifts the selected member one slot left.
+        if (selected && selected != o && GetCurSelObject() != selected) --m_CurSelNum;
         m_CurSelGroup->RemoveObject(o);
 
         if (g_IFaceList) {
