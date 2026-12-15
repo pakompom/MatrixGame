@@ -12,6 +12,17 @@ public:
     void seed(std::uint32_t seed) noexcept { state_ = seed; }
     int next() noexcept;
 };
+// The map owns a separate Park-Miller sequence. Its seed is one draw from
+// the game stream. Further effects and rendering draws do not advance it.
+class MapGenerator {
+    std::int32_t state_;
+public:
+    explicit MapGenerator(int seed) noexcept;
+    int next() noexcept;
+    int between(int first, int last) noexcept;
+    double unit() noexcept;
+};
+
 // The game-facing stream belongs to this library and is used on the game thread.
 void seed(unsigned int val);
 int Rnd();
@@ -20,7 +31,7 @@ int Rnd(int zmin, int zmax);
 double RndFloat(double zmin, double zmax);
 }
 
-double RND(int from, int to);
-float FRND(int x);
-float FSRND(int x);
+double RND(double from, double to);
+float FRND(double x);
+float FSRND(double x);
 int IRND(int n);

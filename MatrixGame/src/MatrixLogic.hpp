@@ -6,6 +6,7 @@
 #pragma once
 
 #include "MatrixMap.hpp"
+#include <random.hpp>
 
 extern CMatrixRobotAI *g_TestRobot;
 extern bool g_TestLocal;
@@ -56,6 +57,8 @@ struct SMatrixPath {
  * There is a global static "g_MatrixMap" defined in "MatrixGame.h"
  */
 class CMatrixMapLogic : public CMatrixMap {
+    MatrixRandom::MapGenerator m_MapRandom;
+
 public:
     //		SMatrixMapZone * m_Zone[5];
     //		int m_ZoneCnt[5];

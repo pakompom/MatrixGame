@@ -24,7 +24,7 @@
 CMatrixRobotAI *g_TestRobot = NULL;
 bool g_TestLocal = false;
 
-CMatrixMapLogic::CMatrixMapLogic() : CMatrixMap() {
+CMatrixMapLogic::CMatrixMapLogic() : CMatrixMap(), m_MapRandom(MatrixRandom::Rnd()) {
     DTRACE();
     //	for(int i=0;i<5;i++) {
     //		m_Zone[i]=NULL;
@@ -47,8 +47,6 @@ CMatrixMapLogic::CMatrixMapLogic() : CMatrixMap() {
     m_MapPoint = NULL;
 
     m_TaktNext = 0;
-
-    Rnd(0, 1);
 
     m_GatherInfoLast = 0;
     m_MaintenanceTime = 0;
@@ -101,22 +99,22 @@ void CMatrixMapLogic::Clear() {
 
 int CMatrixMapLogic::Rnd() {
     DTRACE();
-    return MatrixRandom::Rnd();
+    return m_MapRandom.next();
 }
 
 double CMatrixMapLogic::RndFloat(void) {
     DTRACE();
-    return MatrixRandom::RndFloat();
+    return m_MapRandom.unit();
 }
 
 int CMatrixMapLogic::Rnd(int zmin, int zmax) {
     DTRACE();
-    return MatrixRandom::Rnd(zmin, zmax);
+    return m_MapRandom.between(zmin, zmax);
 }
 
 double CMatrixMapLogic::RndFloat(double zmin, double zmax) {
     DTRACE();
-    return MatrixRandom::RndFloat(zmin, zmax);
+    return zmin + m_MapRandom.unit() * (zmax - zmin);
 }
 
 void CMatrixMapLogic::GatherInfo(int type) {

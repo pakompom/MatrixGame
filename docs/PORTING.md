@@ -172,14 +172,15 @@ bindings. Native tests cover both sound policy and calls through a loaded dylib.
 There is no standalone native audio-device backend yet; those tests are not an
 audible playback test.
 
-The game random stream is also owned by the library. It implements the original
-MSVC CRT integer recurrence explicitly, so a seed produces the same integer
-sequence on each platform and never reseeds or consumes the host's libc state.
-Float helpers normalize against the generator's actual 32767 maximum, fixing
-the old 31-bit divisor. The reference is the [Microsoft UCRT implementation](https://github.com/huangqinjin/ucrt/blob/master/stdlib/rand.cpp)
-and [documented output range](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/rand?view=msvc-170).
-This fixes a source of platform differences; it does not establish deterministic
-whole-game simulation across platforms.
+The library owns both original random streams. The game stream uses the
+[MSVC CRT recurrence](https://github.com/huangqinjin/ucrt/blob/master/stdlib/rand.cpp)
+with a [32767 maximum](https://learn.microsoft.com/en-us/cpp/c-runtime-library/reference/rand?view=msvc-170).
+The range helpers preserve the fractional arguments used by particle effects,
+water and other callers. A map seeds its separate 31-bit Park–Miller sequence
+from one game draw, then discards its first result as in the original map
+constructor. Additional effects draws cannot advance the map sequence.
+Neither stream consumes the host libc state. Other simulation inputs, including
+frame timing, can still affect whole-game behavior.
 
 ## Host ABI
 

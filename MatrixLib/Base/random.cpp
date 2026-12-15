@@ -10,6 +10,28 @@ int Generator::next() noexcept {
     state_ = state_ * 214013u + 2531011u;
     return static_cast<int>((state_ >> 16) & maximum);
 }
+MapGenerator::MapGenerator(int seed) noexcept : state_(seed) {
+    // The original map constructor consumed one Rnd(0, 1) before first use.
+    next();
+}
+
+int MapGenerator::next() noexcept {
+    state_ = 16807 * (state_ % 127773) - 2836 * (state_ / 127773);
+    if (state_ <= 0)
+        state_ += 2147483647;
+    return state_ - 1;
+}
+
+int MapGenerator::between(int first, int last) noexcept {
+    const std::int64_t low = std::min(first, last), high = std::max(first, last);
+    return static_cast<int>(low + next() % (high - low + 1));
+}
+
+double MapGenerator::unit() noexcept {
+    // The shipped game scales the 31-bit map result by 2^-31.
+    return double(next()) * 0x1p-31;
+}
+
 void seed(unsigned int value) { game.seed(value); }
 int Rnd() { return game.next(); }
 double RndFloat() { return double(Rnd()) / Generator::maximum; }
@@ -20,17 +42,15 @@ int Rnd(int first, int last) {
 double RndFloat(double first, double last) { return first + RndFloat() * (last - first); }
 }
 
-namespace {
-double legacyRange(double from, double to) {
-    // Preserve the existing RND scaling/order and one draw per invocation.
+double RND(double from, double to) {
+    // Preserve the original macro's fractional ranges and one draw per call.
     return double(MatrixRandom::Rnd()) * (1.0 / MatrixRandom::Generator::maximum) * std::abs(to - from) + from;
 }
-}
-double RND(int from, int to) { return legacyRange(from, to); }
-float FRND(int x) { return static_cast<float>(legacyRange(0, x)); }
-float FSRND(int x) { return static_cast<float>(legacyRange(0, 2.0 * x) - x); }
+
+float FRND(double x) { return static_cast<float>(RND(0, x)); }
+float FSRND(double x) { return FRND(2.0 * x) - static_cast<float>(x); }
+
 int IRND(int n) {
-    // Historically RND's int argument truncated (n - .55) to n - 1.
-    // Keep that sampling behavior while avoiding invalid float-to-int casts.
-    return static_cast<int>(std::round(legacyRange(0, n > 0 ? double(n) - 1 : 0)));
+    // The original rounded a continuous interval ending just below n - 0.5.
+    return static_cast<int>(std::nearbyint(RND(0, n > 0 ? double(n) - 0.55 : 0.0)));
 }
