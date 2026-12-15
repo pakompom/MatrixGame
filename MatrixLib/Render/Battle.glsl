@@ -18,7 +18,7 @@ layout(binding=0) uniform model {
 in vec4 position;
 in vec3 normal;
 in vec4 color;
-in vec2 uv0;
+in vec3 uv0;
 in vec2 uv1;
 
 out vec4 diffuse;
@@ -33,9 +33,9 @@ out float eyeDepth;
 vec2 uv(int stage, vec3 n, vec3 refl) {
     vec4 mode = texcoord[stage];
     if (mode.w == 0.0) return vec2(0);
-    vec3 inputCoord = mode.x == 0.0 ? vec3(uv0, 1)
+    vec3 inputCoord = mode.x == 0.0 ? vec3(uv0.xy, 1)
                     : mode.x == 1.0 ? vec3(uv1, 1)
-                    : mode.x == 2.0 ? n : refl;
+                    : mode.x == 2.0 ? n : mode.x == 3.0 ? refl : uv0;
     vec2 st = inputCoord.xy;
     if (mode.y != 0.0) {
         st = vec2(dot(uvPlanes[stage*2], vec4(inputCoord, 1)),
@@ -160,3 +160,35 @@ void main() {
 }
 @end
 @program battle battle_vs battle_fs
+
+// Single-texture draws with optional color and tint modulation. Keep the
+// multiply-only path free of loops and indirect sampling on mobile GPUs.
+@fs simple_fs
+layout(binding=1) uniform modulation {
+    vec4 tint;
+    vec4 fog;
+    vec4 params;
+    vec4 mask;
+};
+layout(binding=0) uniform texture2D texture0;
+layout(binding=0) uniform sampler sampler0;
+
+in vec4 diffuse;
+in vec2 tex0;
+in vec2 tex1;
+in vec2 tex2;
+in vec2 tex3;
+in vec2 tex4;
+in vec2 tex5;
+in float eyeDepth;
+out vec4 fragColor;
+
+void main() {
+    vec4 tex = texture(sampler2D(texture0,sampler0), tex0, params.x);
+    vec4 current = tint * mix(vec4(1), tex, mask.xxxy) * mix(vec4(1), diffuse, mask.zzzw);
+    if (current.a < params.y) discard;
+    float amount = clamp((eyeDepth-params.z)*params.w, 0.0, 1.0);
+    fragColor = vec4(mix(current.rgb, fog.rgb, amount), current.a);
+}
+@end
+@program simple battle_vs simple_fs
