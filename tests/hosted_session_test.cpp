@@ -1,6 +1,7 @@
 // MatrixGame - SR2 Planetary battles engine
 // Licensed under GPLv2 or any later version; see LICENSE.
 #include "Session.hpp"
+#include "BattleHost.hpp"
 #include "MatrixMap.hpp"
 #include "MatrixLogic.hpp"
 #include "MatrixObjectBuilding.hpp"
@@ -75,7 +76,7 @@ struct Device {
 struct Callbacks {
     bool invalid = false, rejectText = false, resetWhileLoading = false;
     int texts = 0, screenshots = 0, cursorFrames = 0;
-    float progress = 0, music = 1;
+    float progress = 0, music = 1, cancelAt = 2;
     std::set<std::uintptr_t> images, sounds;
 } observed;
 RobotSoundHandle MATRIX_CALL createSound(RobotChar*, int, int) {
@@ -108,11 +109,12 @@ void MATRIX_CALL freeText(SMGDRangersInterfaceText* image) {
     else delete[] image->m_Buf;
     *image = {};
 }
-void MATRIX_CALL progress(float fraction) {
+int MATRIX_CALL progress(float fraction) {
     // The host pumps events and can restore the graphics device here.
     if (observed.resetWhileLoading && observed.progress < .9f && fraction >= .9f)
         Device::reset();
     observed.progress = fraction;
+    return fraction < observed.cancelAt;
 }
 float MATRIX_CALL musicVolume() { return observed.music; }
 void MATRIX_CALL setMusicVolume(float value) { observed.music = value; }
@@ -465,6 +467,13 @@ int main(int argc, char** argv) {
             CHECK(!matrix_session_begin(&launch, &sinks, &error) && error.message[0]);
             CHECK(observed.texts > 0 && observed.images.empty() && observed.sounds.empty());
             CHECK(!observed.invalid);
+            for (float limit : {.05f, .6f, .9f}) {
+                observed = {};
+                observed.cancelAt = limit;
+                CHECK(!matrix_session_begin(&launch, &sinks, &error) && error.message[0]);
+                CHECK(observed.progress >= limit && observed.progress < 1.f);
+                CHECK(observed.images.empty() && observed.sounds.empty() && !observed.invalid);
+            }
             battle(launch, sinks, "training.cmap", 40, 4);
             sinks.cursor = cursor;
             battle(launch, sinks, "Atoll.cmap", 40, 1);
