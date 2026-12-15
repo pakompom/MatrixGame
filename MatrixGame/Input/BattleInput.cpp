@@ -25,8 +25,10 @@ bool tracksHover() noexcept { return !usingTouch() || current->touch.inspecting(
 float touchScale() noexcept { return current ? current->touch.scale() : 1.f; }
 float touchStrength(EKeyAction action) noexcept { return current ? current->touch.strength(action) : 0; }
 void drawTouchControls() { if (current) current->touch.draw(); }
+void cancelPointers() { if (current) current->cancelPointers(); }
 
-void BattleInput::cancelMouse() {
+void BattleInput::cancelPointers() {
+    touch.reset();
     for (auto key : {Key::MouseLeft, Key::MouseRight, Key::MouseMiddle, Key::MouseX1, Key::MouseX2})
         onKeyUp(key);
     wheel = 0;
@@ -36,8 +38,7 @@ void BattleInput::cancelMouse() {
 }
 
 void BattleInput::cancel() {
-    cancelMouse();
-    touch.reset();
+    cancelPointers();
     clear();
     g_MatrixMap->m_VKeyDown = 0;
 }
@@ -55,7 +56,7 @@ void BattleInput::dispatch(CFormMatrixGame& form, const Event& e) {
         if (!drawn) break;
         if (!touch.active) {
             if (e.kind != Event::FingerDown) break;
-            cancelMouse();
+            cancelPointers();
         }
         touch.contact(e);
         break;

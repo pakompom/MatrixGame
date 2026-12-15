@@ -263,7 +263,7 @@ void TouchControls::release(Finger& f, Finger& other, std::uint32_t time) {
         if (menu || (!f.moved && !g_IFaceList->HasHint())) {
             if (focus(g_IFaceList->TouchPoint(menu ? p : f.start, dp))) {
                 g_IFaceList->OnMouseLBDown();
-                g_IFaceList->OnMouseLBUp();
+                if (f.role == Hud) g_IFaceList->OnMouseLBUp();
             } else if (menu) g_PopupMenu->ResetMenu(true);
         }
         g_IFaceList->HideHint();

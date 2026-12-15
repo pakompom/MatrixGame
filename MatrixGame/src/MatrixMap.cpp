@@ -3106,9 +3106,21 @@ void CMatrixMap::AddEffectSpawner(float x, float y, float z, int ttl, const std:
     m_EffectSpawners.push_back(std::move(spawner));
 }
 
+static void CancelDialogInput() {
+    // A held pointer belongs to the old layer, even if a keyboard shortcut
+    // or the simulation changed the dialog before that pointer was lifted.
+#ifdef MATRIX_HOSTED
+    Input::cancelPointers();
+#else
+    g_MatrixMap->m_Selection.End();
+#endif
+    g_IFaceList->m_Hints->Reset();
+}
+
 void CMatrixMap::LeaveDialogMode(void) {
     if (m_DialogModeName == NULL)
         return;
+    CancelDialogInput();
 
     if (0 == wcscmp(m_DialogModeName, TEMPLATE_DIALOG_MENU)) {
         m_DialogModeHints[0]->SoundOut();
@@ -3173,6 +3185,7 @@ static void OkResetHandler(void) {
     // SETFLAG(g_Flags, GFLAG_EXITLOOP);
 }
 void ConfirmCancelHandler(void) {
+    CancelDialogInput();
     CMatrixHint *h = (CMatrixHint *)g_MatrixMap->m_DialogModeHints[1];
     g_MatrixMap->m_DialogModeHints.erase(g_MatrixMap->m_DialogModeHints.end() - 1);
     h->Release();
@@ -3228,6 +3241,7 @@ static void LayoutDialog(std::span<CMatrixHint*> parts, bool centered, float tou
 }
 
 static void CreateConfirmation(const wchar *hint, DialogButtonHandler handler) {
+    CancelDialogInput();
     g_IFaceList->DisableMainMenuButton(HINT_CANCEL_MENU);
     g_IFaceList->DisableMainMenuButton(HINT_CONTINUE);
     g_IFaceList->DisableMainMenuButton(HINT_SURRENDER);
@@ -3284,7 +3298,8 @@ void CMatrixMap::EnterDialogMode(const wchar *hint_i) {
         m_PauseHint->Release();
         m_PauseHint = NULL;
     }
-    LeaveDialogMode();
+    if (m_DialogModeName) LeaveDialogMode();
+    else CancelDialogInput();
     Pause(true);
     SETFLAG(m_Flags, MMFLAG_DIALOG_MODE);
     m_DialogModeName = hint_i;

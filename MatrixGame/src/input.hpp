@@ -16,6 +16,7 @@ bool usingTouch() noexcept;
 bool tracksHover() noexcept;
 float touchScale() noexcept;
 bool edgeScroll() noexcept;
+void cancelPointers();
 void drawTouchControls();
 #endif
 } // namespace Input

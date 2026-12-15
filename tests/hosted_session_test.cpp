@@ -407,6 +407,25 @@ void battle(MatrixLaunch launch, MatrixDisplay output, const std::string& map, i
         draw();
         const auto point = camera.Project(robot->GetGeoCenter(), g_MatrixMap->GetIdentityMatrix());
         const int x = int(point.x), y = int(point.y);
+        // Opening a menu must discard the unfinished world selection. A
+        // confirmation also cancels a held finger on the underlying menu.
+        CHECK(step(0, {{Event::ButtonDown, Key::MouseLeft, x - 45, y - 45},
+                       {Event::Motion, 0, x + 45, y + 45}}) == MatrixRunning);
+        CHECK(g_MatrixMap->m_Selection.Contains(robot));
+        CHECK(press(Key::Escape) == MatrixRunning);
+        CHECK(step(0, {{Event::ButtonUp, Key::MouseLeft, x + 45, y + 45}}) == MatrixRunning);
+        CHECK(!player.GetCurGroup() && !g_MatrixMap->m_Selection.Active());
+        auto* resume = g_IFaceList->m_Hints->m_FirstElement;
+        while (resume && resume->m_strName != IF_HINTS_CONTINUE) resume = resume->m_NextElement;
+        CHECK(resume && resume->GetVisibility());
+        const int cx = int(resume->m_PosElInX + resume->m_xSize / 2);
+        const int cy = int(resume->m_PosElInY + resume->m_ySize / 2);
+        CHECK(step(0, {{Event::FingerDown, 0, cx, cy, 100, 1}}) == MatrixRunning);
+        CHECK(press(Key::S) == MatrixRunning && press(Key::Escape) == MatrixRunning);
+        CHECK(step(0, {{Event::FingerUp, 0, cx, cy, 200, 1}}) == MatrixRunning && g_MatrixMap->IsPaused());
+        CHECK(step(0, {{Event::FingerDown, 0, cx, cy, 300, 1},
+                       {Event::FingerUp, 0, cx, cy, 350, 1}}) == MatrixRunning && !g_MatrixMap->IsPaused());
+
         // A held drag across the SDL timestamp wrap must still commit the group.
         CHECK(step(0, {{Event::FingerDown, 0, x - 45, y - 45, 0xffffff00u, 1},
                        {Event::FingerMove, 0, x + 45, y + 45, 0xfffffff0u, 1}}) == MatrixRunning);
