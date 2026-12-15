@@ -10,9 +10,12 @@ namespace Matrix::Render {
 namespace {
 Device device;
 std::unique_ptr<Frame> active;
-bool useGpu;
 bool bottomLeft;
 bool insideScene;
+
+bool current(const MatrixRenderTarget& target) noexcept {
+    return target.device && target.device->commit && target.device->generation == target.generation && sg_isvalid();
+}
 
 void defaults(DrawState& state) {
     auto& r = state.render;
@@ -67,7 +70,7 @@ UINT countFor(D3DPRIMITIVETYPE type, UINT primitives) {
 }
 
 HRESULT submit(const DrawState& state, const Batch& batch) {
-    if (useGpu && batch.count && (frame().color->host || frame().color->target())) enqueue(state, batch);
+    if (batch.count && hardware() && (frame().color->host || frame().color->target())) enqueue(state, batch);
     return S_OK;
 }
 
@@ -103,21 +106,22 @@ Frame& frame() {
     if (!active) throw std::logic_error("Matrix renderer not initialized");
     return *active;
 }
-bool hardware() noexcept { return useGpu && sg_isvalid(); }
+// A loading callback can recreate Sokol before the next beginFrame, reusing
+// the same numeric handles. Defer GPU work until we get fresh attachments.
+bool hardware() noexcept { return active && current(active->host); }
 bool inverted() noexcept { return bottomLeft; }
 uint32_t generation() noexcept { return active ? active->host.generation : 0; }
 
 void initialize(int width, int height, const MatrixRenderTarget* target) {
     if (active) throw std::logic_error("Matrix renderer already initialized");
-    if (target && !sg_isvalid()) throw std::runtime_error("Host graphics not initialized");
+    if (target && !current(*target)) throw std::runtime_error("Host graphics not initialized");
     auto f = std::make_unique<Frame>();
     f->color = hostImage(false);
     f->depth = hostImage(true);
     defaults(f->state);
     if (target) f->host = *target;
     active = std::move(f);
-    useGpu = target != nullptr;
-    bottomLeft = useGpu && !sg_query_features().origin_top_left;
+    bottomLeft = target && !sg_query_features().origin_top_left;
     g_D3D = g_D3DD = &device;
     g_D3DDCaps = {};
     g_D3DDCaps.RasterCaps = D3DPRASTERCAPS_WFOG;
@@ -140,16 +144,11 @@ void resize(int width, int height) {
 
 bool beginFrame(const MatrixRenderTarget& target) {
     auto& f = frame();
+    if (!current(target)) throw std::runtime_error("Lost battle graphics device");
     const bool recreated = f.host.generation != target.generation;
-    if (recreated) {
-        useGpu = false;
-        resetBackend();
-    }
+    if (recreated) resetBackend();
     f.host = target;
-    useGpu = sg_isvalid();
-    if (!useGpu) throw std::runtime_error("Lost battle graphics device");
     bottomLeft = !sg_query_features().origin_top_left;
-    if (target.width != g_ScreenX || target.height != g_ScreenY) resize(target.width, target.height);
     g_D3Dpp.MultiSampleType = target.samples > 1 ? target.samples : 0;
     return recreated;
 }
@@ -168,7 +167,7 @@ void shutdown() noexcept {
         active.reset();
     }
     g_D3D = g_D3DD = nullptr;
-    useGpu = bottomLeft = insideScene = false;
+    bottomLeft = insideScene = false;
 }
 
 HRESULT Device::SetRenderState(D3DRENDERSTATETYPE state, DWORD value) {
@@ -304,6 +303,7 @@ HRESULT Device::SetDepthStencilSurface(Surface* input) {
 }
 HRESULT Device::ColorFill(Surface* surface, const RECT* area, D3DCOLOR color) {
     if (!surface || !surface->image()->target()) return E_FAIL;
+    if (!hardware()) return S_OK;
     auto old = frame().color;
     flush();
     frame().color = surface->image();
@@ -324,7 +324,7 @@ HRESULT Device::EndScene() {
     return S_OK;
 }
 HRESULT Device::Clear(DWORD count, const D3DRECT* rects, DWORD flags, D3DCOLOR color, float z, DWORD stencil) {
-    if (!useGpu) return S_OK;
+    if (!hardware()) return S_OK;
     const auto& p = frame().color->pixels;
     const auto& v = frame().state.viewport;
     if (rects) {

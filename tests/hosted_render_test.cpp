@@ -162,7 +162,7 @@ void materials() {
 }
 
 unsigned errors;
-unsigned commits;
+MatrixRenderDevice host{0, 0, [] { sg_commit(); ++host.frame; }};
 void setup() {
     sg_desc desc{};
     desc.uniform_buffer_size = 8 * 1024;
@@ -176,7 +176,7 @@ void setup() {
     };
     sg_setup(desc);
     CHECK(sg_isvalid());
-    CHECK(sg_add_commit_listener({[](void*) { ++commits; }, nullptr}));
+    ++host.generation;
 }
 
 void render() {
@@ -187,7 +187,8 @@ void render() {
     target.pass.swapchain.color_format = target.color = SG_PIXELFORMAT_RGBA8;
     target.pass.swapchain.depth_format = SG_PIXELFORMAT_DEPTH_STENCIL;
     target.pass.swapchain.sample_count = target.samples = 1;
-    target.generation = 1;
+    target.device = &host;
+    target.generation = host.generation;
     initialize(64, 64, &target);
     Device device;
     fileTexture(device);
@@ -241,22 +242,30 @@ void render() {
     for (int generation = 1; generation <= 2; ++generation) {
         if (generation == 2) {
             sg_shutdown();
+            CHECK(!hardware());
             setup();
-            ++target.generation;
+            CHECK(!hardware());
+            rejects<std::runtime_error>([&] { beginFrame(target); });
+            // Loading may continue before the host returns new attachments.
+            device.Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1, 0);
+            device.DrawPrimitive(D3DPT_TRIANGLEFAN, 0, 2);
+            endFrame();
+            CHECK(!sg_query_stats().total.images.allocated);
+            target.generation = host.generation;
         }
         CHECK(beginFrame(target) == (generation == 2));
         device.Clear(0, nullptr, D3DCLEAR_TARGET | D3DCLEAR_ZBUFFER, 0, 1, 0);
         rejects<std::runtime_error>([&] { device.DrawPrimitive(D3DPT_TRIANGLEFAN, 1, 2); });
-        auto before = commits;
+        auto before = host.frame;
         for (int i = 0; i < 32; ++i) {
             CHECK(device.DrawPrimitive(D3DPT_TRIANGLEFAN, 0, 2) == S_OK);
             CHECK(device.DrawPrimitiveUP(D3DPT_TRIANGLESTRIP, 2, quad, sizeof(quad[0])) == S_OK);
         }
         endFrame();
-        CHECK(commits > before);
+        CHECK(host.frame > before);
         CHECK(frame().state.vertices->gpu->generation == target.generation);
         CHECK(frame().state.textures[0]->gpu->generation == target.generation);
-        sg_commit();
+        host.commit();
     }
     shutdown();
     const auto stats = sg_query_stats().total;
@@ -266,6 +275,22 @@ void render() {
     CHECK(stats.samplers.allocated == stats.samplers.deallocated);
     CHECK(stats.shaders.allocated == stats.shaders.deallocated);
     CHECK(stats.pipelines.allocated == stats.pipelines.deallocated);
+    sg_shutdown();
+
+    // A failed load can end before beginFrame. Teardown must leave resources
+    // whose numeric names have already been reused by the new device intact.
+    setup();
+    target.generation = host.generation;
+    initialize(64, 64, &target);
+    device.Clear(0, nullptr, D3DCLEAR_TARGET, 0, 1, 0);
+    sg_shutdown();
+    setup();
+    sg_image_desc desc{};
+    desc.width = desc.height = 1;
+    desc.usage.color_attachment = true;
+    auto replacement = sg_make_image(desc);
+    shutdown();
+    CHECK(sg_query_image_state(replacement) == SG_RESOURCESTATE_VALID);
     sg_shutdown();
     CHECK(errors == 0);
 }

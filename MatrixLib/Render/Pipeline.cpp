@@ -277,17 +277,18 @@ struct Renderer {
     // Map initialization can draw many frames' worth of offscreen shadow
     // and minimap layers before the first present.
     size_t budget{}, pending{}, submitted{};
+    uint64_t submission{};
 
     void reserve(size_t bytes) {
-        if (submitted + bytes > budget) sg_commit();
+        const auto& device = *frame().host.device;
+        if (submission == device.frame && submitted + bytes > budget) device.commit();
+        if (submission != device.frame) {
+            submission = device.frame;
+            vertices.next = indices.next = submitted = 0;
+        }
         submitted += bytes;
     }
 
-    static void committed(void* data) {
-        auto& renderer = *static_cast<Renderer*>(data);
-        renderer.vertices.next = renderer.indices.next = 0;
-        renderer.submitted = 0;
-    }
     Renderer() {
         // Leave headroom for the host's final compositing pass.
         const auto capacity = size_t(sg_query_desc().uniform_buffer_size);
@@ -300,14 +301,13 @@ struct Renderer {
         shaders[size_t(Program::Modulate)] = sg_make_shader(simple_shader_desc(backend));
         shaders[size_t(Program::Surface)] = sg_make_shader(surface_shader_desc(backend));
         const auto valid = [](sg_shader shader) { return sg_query_shader_state(shader) == SG_RESOURCESTATE_VALID; };
-        if (!std::all_of(shaders.begin(), shaders.end(), valid) || !sg_add_commit_listener({committed, this})) {
+        if (!std::all_of(shaders.begin(), shaders.end(), valid)) {
             for (auto shader : shaders) if (shader.id) sg_destroy_shader(shader);
-            throw std::runtime_error("Cannot initialize Matrix shader or frame listener");
+            throw std::runtime_error("Cannot initialize Matrix shader");
         }
     }
     ~Renderer() {
         if (!hardware()) return;
-        sg_remove_commit_listener({committed, this});
         for (auto& [key, pipeline] : pipelines) sg_destroy_pipeline(pipeline);
         for (auto& [key, sampler] : samplers) sg_destroy_sampler(sampler);
         for (auto shader : shaders) sg_destroy_shader(shader);

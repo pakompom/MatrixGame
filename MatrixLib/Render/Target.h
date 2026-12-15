@@ -5,6 +5,14 @@
 #include <stdbool.h>
 #include <sokol_gfx.h>
 
+// This host-owned state outlives the session, including device resets during
+// loading callbacks. Every submission (including readback) advances frame.
+typedef struct MatrixRenderDevice {
+    uint32_t generation;
+    uint64_t frame;
+    void (*commit)(void);
+} MatrixRenderDevice;
+
 // The host owns the attachments and submits the completed frame. The depth
 // attachment must include stencil, with the same sample count as the color.
 typedef struct MatrixRenderTarget {
@@ -14,5 +22,6 @@ typedef struct MatrixRenderTarget {
     int width;
     int height;
     bool (*read_rgba)(sg_image color, void* dest, int width, int height);
+    const MatrixRenderDevice* device;
     uint32_t generation;
 } MatrixRenderTarget;

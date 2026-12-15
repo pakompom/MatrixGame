@@ -37,6 +37,8 @@ struct Output {
 
 int renderErrors;
 struct Device {
+    static void commit() { sg_commit(); ++host.frame; }
+    inline static MatrixRenderDevice host{0, 0, commit};
     Device() { setup(); }
     static void setup() {
         sg_desc desc{};
@@ -56,12 +58,14 @@ struct Device {
         };
         sg_setup(&desc);
         CHECK(sg_isvalid());
+        ++host.generation;
     }
+    static void reset() { sg_shutdown(); setup(); }
     ~Device() { sg_shutdown(); }
 };
 
 struct Callbacks {
-    bool invalid = false, rejectText = false;
+    bool invalid = false, rejectText = false, resetWhileLoading = false;
     int tick = 0, begin = 0, texts = 0, screenshots = 0, cursorFrames = 0;
     float progress = 0, music = 1;
     std::set<std::uintptr_t> images, sounds;
@@ -97,7 +101,12 @@ void MATRIX_CALL freeText(SMGDRangersInterfaceText* image) {
     else delete[] image->m_Buf;
     *image = {};
 }
-void MATRIX_CALL progress(float fraction) { observed.progress = fraction; }
+void MATRIX_CALL progress(float fraction) {
+    // The host pumps events and can restore the graphics device here.
+    if (observed.resetWhileLoading && observed.progress < .9f && fraction >= .9f)
+        Device::reset();
+    observed.progress = fraction;
+}
 void MATRIX_CALL tick() { ++observed.tick; }
 void MATRIX_CALL begin() { ++observed.begin; }
 float MATRIX_CALL musicVolume() { return observed.music; }
@@ -120,7 +129,9 @@ int MATRIX_ENTRY copyScreen(void* pixels, int, int height, int pitch) {
 void battle(MatrixLaunch launch, const std::string& map, int frames, int expectedResult = 0, bool pilot = false) {
     std::cerr << "Loading " << map << '\n';
     observed = {};
+    observed.resetWhileLoading = expectedResult == 1;
     auto target = *launch.target;
+    target.generation = Device::host.generation;
     launch.target = &target;
     auto name = Base::robotText(Matrix::Text::fromUtf8(map));
     launch.map = name.c_str();
@@ -131,6 +142,7 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
     std::unique_ptr<MatrixSession, decltype(release)> owner(session, release);
     CHECK(!matrix_session_begin(&launch, nullptr));
     CHECK(observed.begin == 1 && observed.progress > .9f);
+    if (observed.resetWhileLoading) CHECK(target.generation != Device::host.generation);
     CHECK(observed.texts > 0);
     if (launch.cursor) CHECK(observed.cursorFrames > 0);
 
@@ -143,9 +155,10 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
         return step(0, {{MatrixKeyDown, code, 0, 0, 0, 0}, {MatrixKeyUp, code, 0, 0, 0, 0}});
     };
     const auto draw = [&] {
+        target.generation = Device::host.generation;
         if (matrix_session_draw(session, launch.target, &error) == MatrixFailure)
             throw std::runtime_error(error.message);
-        sg_commit();
+        Device::commit();
     };
 
     CHECK(step(10, {{MatrixMotion, 0, 512, 384, 0, 0}}) == MatrixRunning);
@@ -250,9 +263,7 @@ void battle(MatrixLaunch launch, const std::string& map, int frames, int expecte
         CHECK(status == MatrixRunning);
         if (expectedResult == 1) {
             // Simulate mobile graphics context loss between two live frames.
-            sg_shutdown();
-            Device::setup();
-            ++target.generation;
+            Device::reset();
             draw();
         }
         if (expectedResult == 4) {
@@ -300,7 +311,8 @@ int main(int argc, char** argv) {
         SMGDRangersInterface callbacks{nullptr, createSound, destroySound, playSound, playing,
             setValue, setValue, getValue, getValue, text, freeText, progress, tick, begin, musicVolume, setMusicVolume};
         MatrixRenderTarget target{};
-        target.generation = 1;
+        target.device = &Device::host;
+        target.generation = Device::host.generation;
         target.pass.swapchain.width = target.width = settings.m_ResolutionX;
         target.pass.swapchain.height = target.height = settings.m_ResolutionY;
         target.pass.swapchain.color_format = target.color = SG_PIXELFORMAT_RGBA8;
