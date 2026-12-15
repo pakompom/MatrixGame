@@ -22,10 +22,10 @@ session has ended.
    through the statistics pointer.
 
 The [hosted build](../README.md#build-and-test-the-engine-separately) enables
-headless renderer and real-map tests. The presets below exercise the portable
-foundations and SDL3 window harness separately.
+headless renderer and real-map tests. The presets below also exercise the
+portable foundations and SDL3 window harness.
 
-## Foundation tests
+## Native tests
 
 Configure, build, and test with CMake 3.24+, Ninja, and a C++20 compiler:
 
@@ -37,9 +37,10 @@ ctest --preset native-debug
 
 `native-release` and `native-sanitize` provide equivalent release and ASan/UBSan
 builds. Sanitizers require Clang or GCC. Build directories never contain source
-changes. `MATRIXGAME_ASSET_ROOT` points to a separately installed game's directory;
-assets must not be committed or modified by tests. zlib and libpng development
-packages are required. Windows builders can fetch pinned source releases with
+changes. Set `MATRIXGAME_ASSET_ROOT` to a separate game installation to enable
+the map tests. Keep assets outside version control and read-only during tests.
+The presets require development packages for zlib, libpng, libjpeg and SDL3.
+Windows builders can fetch pinned zlib and libpng releases with
 `MATRIXGAME_FETCH_DEPS=ON` (the Windows default).
 
 On the tested macOS system, Apple Clang 21's ASan fails to unregister globals

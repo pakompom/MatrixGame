@@ -9,6 +9,7 @@
       "cacheVariables": {
         "CMAKE_BUILD_TYPE": "Debug",
         "MATRIXGAME_BUILD_ENGINE": "OFF",
+        "MATRIXGAME_BUILD_HOSTED": "ON",
         "MATRIXGAME_BUILD_WINDOWING": "ON",
         "BUILD_TESTING": "ON"
       }

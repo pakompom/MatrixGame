@@ -23,7 +23,7 @@ Use CMake 3.24+, Ninja, a C++20 compiler and development packages for zlib,
 libpng and libjpeg. From this directory, run the following commands.
 
 ```sh
-cmake -S . -B build/hosted -G Ninja -DCMAKE_BUILD_TYPE=Release -DMATRIXGAME_BUILD_HOSTED=ON -DMATRIXGAME_BUILD_ENGINE=OFF -DMATRIXGAME_ASSET_ROOT=/path/to/game
+cmake -S . -B build/hosted -G Ninja -DCMAKE_BUILD_TYPE=Release -DMATRIXGAME_BUILD_HOSTED=ON -DMATRIXGAME_ASSET_ROOT=/path/to/game
 cmake --build build/hosted
 ctest --test-dir build/hosted --output-on-failure
 ```
