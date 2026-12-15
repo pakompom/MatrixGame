@@ -5,6 +5,16 @@
 
 int main() {
     namespace IO = Matrix::IO;
+    CBlockPar hints;
+    hints.ParSetAdd(L"_turret_structure", 8000.f / 10);
+    CHECK(hints.ParGet(L"_turret_structure") == L"800");
+    hints.ParSetAdd(L"_turret_structure", 8005.f / 10);
+    CHECK(hints.ParGet(L"_turret_structure") == L"800.5");
+    hints.ParSetAdd(L"_turret_structure", 0.00000001);
+    CHECK(hints.ParGet(L"_turret_structure") == L"0.00000001");
+    hints.ParSetAdd(L"_turret_structure", 0.0);
+    CHECK(hints.ParGet(L"_turret_structure") == L"0");
+
     const auto root = IO::fs::temp_directory_path() / ("matrix-config-" + std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
     IO::fs::create_directories(root / "CFG" / "Rus");
     IO::fs::create_directories(root / "CFG" / "Robots");

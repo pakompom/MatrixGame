@@ -5,6 +5,9 @@
 
 #include <string>
 #include <algorithm>
+#include <iomanip>
+#include <locale>
+#include <sstream>
 
 #include "CBlockPar.hpp"
 #include "CFile.hpp"
@@ -457,6 +460,21 @@ void CBlockPar::ParSetAdd(const std::wstring& name, const std::wstring& zn)
     }
 
     *(res->m_Par) = zn;
+}
+
+void CBlockPar::ParSetAdd(const std::wstring& name, double value)
+{
+    // Original CWStr replacements use a decimal point and up to eight
+    // fractional digits. ParamParser does not accept exponent notation.
+    std::wostringstream stream;
+    stream.imbue(std::locale::classic());
+    stream << std::fixed << std::setprecision(8) << value;
+    auto text = stream.str();
+    while (text.ends_with(L'0'))
+        text.pop_back();
+    if (text.ends_with(L'.'))
+        text.pop_back();
+    ParSetAdd(name, text);
 }
 
 void CBlockPar::ParDelete(int no)

@@ -141,10 +141,7 @@ public:
 
     void ParSetAdd(const std::wstring &name, const std::wstring &zn);
 
-    void ParSetAdd(const std::wstring& name, double value)
-    {
-        ParSetAdd(name, utils::format(L"%.8f", value));
-    }
+    void ParSetAdd(const std::wstring& name, double value);
 
     void ParDelete(int no);
 
