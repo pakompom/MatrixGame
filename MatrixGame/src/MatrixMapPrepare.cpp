@@ -938,6 +938,26 @@ int CMatrixMap::ReloadDynamics(CStorage &stor, CMatrixMap::EReloadStep step, voi
 DWORD uniq;
 std::vector<SPreRobot> robots_buf;
 
+// Terrain and bridge cells share the same diagonal and local coordinates.
+static void SetCellPlanes(SMatrixMapUnit &cell, float z00, float z10, float z11, float z01) {
+    if (cell.IsFlat()) {
+        cell.a1 = z00;
+        return;
+    }
+    const D3DXVECTOR3 p0(0, 0, z00), p1(GLOBAL_SCALE, 0, z10);
+    const D3DXVECTOR3 p2(GLOBAL_SCALE, GLOBAL_SCALE, z11), p3(0, GLOBAL_SCALE, z01);
+    const auto plane = [&](const D3DXVECTOR3 &p, const D3DXVECTOR3 &q, float &a, float &b, float &c) {
+        D3DXPLANE pl;
+        D3DXPlaneFromPoints(&pl, &p0, &p, &q);
+        const float scale = -1.0f / pl.c;
+        a = pl.a * scale;
+        b = pl.b * scale;
+        c = pl.d * scale;
+    };
+    plane(p1, p2, cell.a1, cell.b1, cell.c1);
+    plane(p2, p3, cell.a2, cell.b2, cell.c2);
+}
+
 int CMatrixMap::PrepareMap(CStorage &stor, const std::wstring &mapname) {
     DTRACE();
 
@@ -1279,39 +1299,7 @@ int CMatrixMap::PrepareMap(CStorage &stor, const std::wstring &mapname) {
             if (mu->IsWater())
                 continue;
 
-            D3DXVECTOR3 p0, p1, p2, p3;
-            D3DXPLANE pl;
-            float cc;
-
-            p0.x = 0;
-            p0.y = 0;
-            p0.z = mp->z;
-            p1.x = GLOBAL_SCALE;
-            p1.y = 0;
-            p1.z = (mp + 1)->z;
-            p2.x = GLOBAL_SCALE;
-            p2.y = GLOBAL_SCALE;
-            p2.z = (mp + m_Size.x + 2)->z;
-            p3.x = 0;
-            p3.y = GLOBAL_SCALE;
-            p3.z = (mp + m_Size.x + 1)->z;
-
-            if (mu->IsFlat()) {
-                mu->a1 = p0.z;
-            }
-            else {
-                D3DXPlaneFromPoints(&pl, &p0, &p1, &p2);
-                cc = -1.0f / pl.c;
-                mu->a1 = pl.a * cc;
-                mu->b1 = pl.b * cc;
-                mu->c1 = pl.d * cc;
-
-                D3DXPlaneFromPoints(&pl, &p0, &p2, &p3);
-                cc = -1.0f / pl.c;
-                mu->a2 = pl.a * cc;
-                mu->b2 = pl.b * cc;
-                mu->c2 = pl.d * cc;
-            }
+            SetCellPlanes(*mu, mp->z, mp[1].z, mp[m_Size.x + 2].z, mp[m_Size.x + 1].z);
         }
         ++mp;
     }
@@ -1384,75 +1372,28 @@ int CMatrixMap::PrepareMap(CStorage &stor, const std::wstring &mapname) {
                 const auto heights = mapRecords<float>(br, i, sizeof(CRect));
                 CRect rect;
                 std::memcpy(&rect, br->GetFirst<BYTE>(i), sizeof(rect));
-                const CRect *most = &rect;
-                if (rect.IsEmpty() || rect.left < 0 || rect.top < 0 ||
-                    rect.right > m_Size.x + 1 || rect.bottom > m_Size.y + 1 ||
-                    size_t(rect.right - rect.left) * (rect.bottom - rect.top) > heights.size())
+                // Some custom bridges extend past the map edge. Validate the full
+                // source grid and keep its row stride when clipping destination points.
+                const size_t dx = std::int64_t(rect.right) - rect.left;
+                const size_t dy = std::int64_t(rect.bottom) - rect.top;
+                const CRect clip(std::max(0, rect.left), std::max(0, rect.top),
+                                 std::min(m_Size.x + 1, rect.right), std::min(m_Size.y + 1, rect.bottom));
+                if (clip.IsEmpty() || dy > heights.size() / dx)
                     throw std::runtime_error("Invalid bridge dimensions");
-                const int dx = rect.right - rect.left;
-                const float *z = heights.data();
 
-                SMatrixMapUnit *cu = UnitGet(most->left, most->top);
-                SMatrixMapPoint *cp = PointGet(most->left, most->top);
-                int dcu = m_Size.x - dx + 1;
-                int dcp = m_Size.x - dx + 1;
+                for (int y = clip.top; y < clip.bottom; ++y) {
+                    const float *z = heights.data() + (y - rect.top) * dx + (clip.left - rect.left);
+                    for (int x = clip.left; x < clip.right; ++x, ++z) {
+                        PointGet(x, y)->z = *z;
+                        if (x + 1 == clip.right || y + 1 == clip.bottom) continue;
 
-                D3DXVECTOR3 p0, p1, p2, p3;
-                p0.x = 0;
-                p0.y = 0;
-                p1.x = GLOBAL_SCALE;
-                p1.y = 0;
-                p2.x = GLOBAL_SCALE;
-                p2.y = GLOBAL_SCALE;
-                p3.x = 0;
-                p3.y = GLOBAL_SCALE;
-
-                for (int y = most->top; y < most->bottom; ++y, cu += dcu, cp += dcp) {
-                    for (int x = most->left; x < most->right; ++x, ++cp, ++z) {
-                        p0.z = *z;
-
-                        if ((x < (most->right - 1)) && (y < (most->bottom - 1))) {
-                            cu->SetBridge();
-
-                            p1.z = *(z + 1);
-                            p2.z = *(z + dx + 1);
-                            p3.z = *(z + dx);
-
-                            cu->ResetFlat();
-                            if ((p0.z == p1.z) && (p0.z == p2.z) && (p0.z == p3.z)) {
-                                cu->SetFlat();
-                                cu->a1 = p0.z;
-                            }
-                            else {
-                                D3DXPLANE pl;
-                                float cc;
-
-                                D3DXPlaneFromPoints(&pl, &p0, &p1, &p2);
-                                cc = -1.0f / pl.c;
-                                cu->a1 = pl.a * cc;
-                                cu->b1 = pl.b * cc;
-                                cu->c1 = pl.d * cc;
-
-                                D3DXPlaneFromPoints(&pl, &p0, &p2, &p3);
-                                cc = -1.0f / pl.c;
-                                cu->a2 = pl.a * cc;
-                                cu->b2 = pl.b * cc;
-                                cu->c2 = pl.d * cc;
-                            }
-
-                            ++cu;
-                        }
-
-                        cp->z = p0.z;
-
-                        // CHelper::Create(100000,0)->Line(D3DXVECTOR3((x)*GLOBAL_SCALE, (y)*GLOBAL_SCALE, 50),
-                        //                             D3DXVECTOR3((x)*GLOBAL_SCALE, (y)*GLOBAL_SCALE, 50 + 10 *
-                        //                             PointGet(x,y)->z));
-
-                        // D3DXVECTOR3 p(x * GLOBAL_SCALE, y * GLOBAL_SCALE, PointGet(x,y)->z);
-                        ////D3DXVECTOR3 p(x * GLOBAL_SCALE, y * GLOBAL_SCALE, 300);
-
-                        // CHelper::Create(100000,0)->Cone(p,p+D3DXVECTOR3(0,0,10), 5,5,0xFFFFFF00,0xFF00FFFF,7);
+                        auto &cell = *UnitGet(x, y);
+                        cell.SetBridge();
+                        if (*z == z[1] && *z == z[dx + 1] && *z == z[dx])
+                            cell.SetFlat();
+                        else
+                            cell.ResetFlat();
+                        SetCellPlanes(cell, *z, z[1], z[dx + 1], z[dx]);
                     }
                 }
             }
@@ -1481,11 +1422,10 @@ int CMatrixMap::PrepareMap(CStorage &stor, const std::wstring &mapname) {
         CTerSurface::AllocSurfaces(whole);
         for (DWORD i = 0; i < whole; ++i) {
             g_LoadProgress->SetCurLPPos(82100 + Float2Int(5000.0f * i / whole));
-            if (i < macroCount)
-                CTerSurface::LoadM(i, geometry(srfcm, i));
-            else
-                CTerSurface::Load(i, geometry(srfc, i - macroCount));
+            const bool macro = i < macroCount;
+            CTerSurface::Load(i, macro ? geometry(srfcm, i) : geometry(srfc, i - macroCount), macro);
         }
+        CTerSurface::SortSurfaces();
     }
 
     g_LoadProgress->SetCurLPPos(88000);
@@ -2011,7 +1951,6 @@ void CMatrixMap::ReleasePoolDefaultResources(void) {
     CVOShadowProj::MarkAllBuffersNoNeed();
     CVOShadowStencil::MarkAllBuffersNoNeed();
     CInstDraw::MarkAllBuffersNoNeed();
-    SInshorewave::MarkAllBuffersNoNeed();
     m_DI.OnLostDevice();
     CBaseTexture::OnLostDevice();
 

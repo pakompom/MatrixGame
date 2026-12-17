@@ -9,6 +9,8 @@
 #include "BigVB.hpp"
 #include "BigIB.hpp"
 #include "MapReader.hpp"
+#include <memory>
+#include <vector>
 
 #define SURFF_MACRO SETBIT(0)
 #define SURFF_GLOSS SETBIT(1)
@@ -50,12 +52,12 @@ class CTerSurface : public Base::CMain {
         static const DWORD FVF = (D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_DIFFUSE | D3DFVF_TEX2);
     };
 
-    DWORD m_Flags;
+    DWORD m_Flags{};
     DWORD m_Color;
-    CTextureManaged *m_Tex;
-    CTextureManaged *m_TexGloss;
+    CTextureManaged *m_Tex{};
+    CTextureManaged *m_TexGloss{};
 
-    int m_DrawFrameMarker;
+    unsigned m_DrawFrameMarker = 0;
     int m_Index;  // draw order
 
     static CBigIB *m_BigIB;
@@ -64,43 +66,37 @@ class CTerSurface : public Base::CMain {
 
     SBigVBSource<STerSurfVertex> m_VertsSource;
     SBigVBSource<STerSurfVertexM> m_VertsSourceM;
+#ifdef MATRIX_HOSTED
+    // Immutable indices relative to a 16-bit window within one vertex page.
+    std::vector<WORD> m_Triangles;
+    int m_Page, m_Base;
+    CTerSurface *m_Next;
+#else
     SBigIBSource m_IdxsSource;
+    float m_DispX, m_DispY;
+#endif
 
-    static CTerSurface *m_Surfaces;
-    static int m_SurfacesCnt;
-
-    static CTerSurface **m_SurfacesDraw;
-    static int m_SurfaceLeft;
-    static int m_SurfaceRite;
-
-    float m_DispX;
-    float m_DispY;
-    // private draw! use DrawAll. its draw all surfaces BeforeDraw was called.
-    void Draw(void);
+    // Groups and vertex pages hold pointers into this array. Sort the draw list only.
+    static std::unique_ptr<CTerSurface[]> m_Surfaces;
+    static std::vector<CTerSurface *> m_SurfacesDraw;
+    static unsigned m_DrawMarker;
+    D3DXVECTOR3 m_BoundsMin{}, m_BoundsMax{};
+    void Draw(std::span<const WORD> indices = {});
 
 public:
     static void StaticInit(void) {
         m_BigIB = NULL;
         m_BigVB = NULL;
         m_BigVBM = NULL;
-        m_Surfaces = NULL;
-        m_SurfacesCnt = 0;
+        m_DrawMarker = 0;
     }
-    //#ifdef _DEBUG
-    //
-    //    static int GetSufracesCount(void) {return m_SurfacesCnt;}
-    //    static CTerSurface *GetSufrace(int i) {return m_Surfaces+i;}
-    //    DWORD unstable;
-    //
-    //#endif
 
-    static bool IsSurfacesPresent(void) { return m_SurfacesCnt != 0; };
+    static bool IsSurfacesPresent(void) { return !m_SurfacesDraw.empty(); }
     static void AllocSurfaces(int n);
-    // static void PrepareSurfaces(bool macro);
+    static void SortSurfaces();
     static void ClearSurfaces(void);
 
-    static void Load(int i, MapReader raw);
-    static void LoadM(int i, MapReader raw);
+    static void Load(int i, MapReader raw, bool macro);
 
     static void BeforeDrawAll(void) {
         if (m_BigVB)
@@ -110,8 +106,7 @@ public:
         if (m_BigIB)
             m_BigIB->BeforeDraw();
 
-        m_SurfaceLeft = m_SurfacesCnt >> 1;
-        m_SurfaceRite = m_SurfacesCnt >> 1;
+        ++m_DrawMarker;
     }
 
     static void MarkAllBuffersNoNeed(void) {
@@ -123,11 +118,9 @@ public:
             m_BigIB->ReleaseBuffers();
     }
 
-    static void DrawAll(void);
-    static void SetFVF(void);
-    static void SetFVFM(void);
+    static void DrawAll(bool all);
 
-    CTerSurface(void);
+    CTerSurface() = default;
     ~CTerSurface(void);
 
     void BeforeDraw(void);

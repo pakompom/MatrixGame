@@ -10,66 +10,61 @@
 
 #include <vector>
 
-using SVOShadowStencilVertex = D3DXVECTOR3;
+class CVOShadowStencil {
+    using ClipLength = float (*)(const D3DXVECTOR3 &, const D3DXVECTOR3 &, float);
+    static inline ClipLength m_ClipLength{};
 
-class CVOShadowStencil
-{
-    DWORD m_DirtyDX;
-    D3D_VB m_VB;
-    D3D_IB m_IB;
+#ifndef MATRIX_HOSTED
+    // Legacy D3D9 owns a dynamic buffer pair for each caster.
+    bool m_DirtyDX = true;
+    D3D_VB m_VB{};
+    D3D_IB m_IB{};
+    size_t m_IBSize{}, m_VBSize{};
+    static inline CVOShadowStencil *m_First, *m_Last;
+    CVOShadowStencil *m_Prev, *m_Next;
+#endif
 
-    int m_IBSize;  // in bytes
-    int m_VBSize;
-
-    static CVOShadowStencil *m_First;
-    static CVOShadowStencil *m_Last;
-
-    CVOShadowStencil *m_Prev;
-    CVOShadowStencil *m_Next;
-
-    CVectorObject *m_vo;
-
-    int m_FrameFor;
-
-    struct SSSFrameData {
-        std::vector<SVOShadowStencilVertex> m_preVerts;
+    CVectorObject *m_vo{};
+    int m_FrameFor = -1;
+    struct Frame {
+        std::vector<D3DXVECTOR3> m_preVerts;
         std::vector<WORD> m_preInds;
-
-        SVONormal m_light;
-        float m_len;
+        std::vector<BYTE> m_facing;
+        bool m_invert{};
+        SVONormal m_light{};
+        D3DXVECTOR4 m_extent{};
+#ifdef MATRIX_HOSTED
+        D3DXVECTOR4 m_ray;
+#endif
+        bool UpdateFacing(const SVOShadowFrame &mesh, SVONormal light, bool invert);
     };
-
-    std::vector<SSSFrameData> m_Frames;
-    int m_FramesCnt;
+    std::vector<Frame> m_Frames;
 
 public:
-    static void StaticInit(void)
-    {
-        m_First = NULL;
-        m_Last = NULL;
+    static void StaticInit(ClipLength clip) {
+        m_ClipLength = clip;
+#ifndef MATRIX_HOSTED
+        m_First = m_Last = nullptr;
+#endif
     }
-    static void BeforeRenderAll(void);
+    static void BeforeRenderAll() { ASSERT_DX(g_D3DD->SetFVF(D3DFVF_XYZ)); }
 
-    static void MarkAllBuffersNoNeed(void);
-
+#ifdef MATRIX_HOSTED
+    static void MarkAllBuffersNoNeed() {}
+    void BeforeRender() {}
+    void DX_Free() {}
+#else
     CVOShadowStencil();
     ~CVOShadowStencil();
+    static void MarkAllBuffersNoNeed();
+    void BeforeRender();
+    void DX_Free();
+#endif
 
-    bool IsReady(void) const { return !m_Frames.empty(); }
-    void DX_Prepare(void);
-    void DX_Free(void) {
-        if (IS_VB(m_VB))
-            DESTROY_VB(m_VB);
-        if (IS_VB(m_IB))
-            DESTROY_VB(m_IB);
-
-        m_DirtyDX = true;
-    }
-
-    void Build(CVectorObject &obj, int frame, const D3DXVECTOR3 &vLight, float len, bool invert);
-
-    void BeforeRender(void) { DX_Prepare(); }
-    void Render(const D3DXMATRIX &objma);
+    bool IsReady() const { return !m_Frames.empty(); }
+    void Build(CVectorObjectAnim &model, const D3DXMATRIX &world, const D3DXMATRIX &inverse,
+               const D3DXVECTOR3 &light, float len, bool invert = false);
+    void Render(const D3DXMATRIX &world);
 };
 
 #endif

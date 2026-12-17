@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 
 // Material vocabulary used by the original terrain, model, UI and effects
 // code. Keep the names here, but use compact indices for the state cache.
@@ -107,8 +108,26 @@ struct D3DDISPLAYMODE { D3DFORMAT Format = D3DFMT_X8R8G8B8; };
 
 namespace Matrix::Render {
 // IDs shared with surface_fs in Battle.glsl. Stage edits cancel the shortcut.
-enum class SurfaceMode { None = 0, Mask = 1, Water = 2, Shore = 3, Reflection = 4, TintedReflection = 5 };
+enum class SurfaceMode {
+    None = 0, Mask = 1, Water = 2, Shore = 3, Reflection = 4, TintedReflection = 5,
+    Macro = 6, MacroGloss = 7, TerrainGloss = 8, Glow = 9
+};
 struct Modulation;
+struct PropInstance {
+    D3DMATRIX worldView;
+    DWORD color;
+};
+// Borrow the instance list only while issuing the shared model draw.
+class PropBatch {
+    std::span<const PropInstance>& current;
+    std::span<const PropInstance> previous;
+public:
+    explicit PropBatch(std::span<const PropInstance> instances);
+    ~PropBatch() { current = previous; }
+    PropBatch(const PropBatch&) = delete;
+    PropBatch& operator=(const PropBatch&) = delete;
+};
+
 class Device;
 class Texture;
 class Surface;
@@ -210,8 +229,12 @@ public:
     HRESULT BeginScene();
     HRESULT EndScene();
     HRESULT Clear(DWORD count, const D3DRECT* rects, DWORD flags, D3DCOLOR color, float z, DWORD stencil);
+    bool OpaqueModelPass() const;
+    void DrawShadowRays(INT base, UINT count, const WORD* indices, const D3DXVECTOR4& ray, const D3DXVECTOR4& plane);
+    bool MergeMaskPass() const;
     HRESULT DrawPrimitive(D3DPRIMITIVETYPE type, UINT start, UINT primitives);
     HRESULT DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT base, UINT first, UINT count, UINT start, UINT primitives);
+    HRESULT DrawTransientIndices(D3DPRIMITIVETYPE type, INT base, UINT primitives, const WORD* indices);
     HRESULT DrawPrimitiveUP(D3DPRIMITIVETYPE type, UINT primitives, const void* vertices, UINT stride);
     // Transient vertices with the index buffer already bound by SetIndices.
     HRESULT DrawIndexedTransient(D3DPRIMITIVETYPE type, UINT count, UINT primitives, const void* vertices, UINT stride);

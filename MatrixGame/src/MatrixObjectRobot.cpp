@@ -645,95 +645,26 @@ void CMatrixRobot::RNeed(dword need) {
                 ASSERT(m_Unit[i].m_Graph);
                 ASSERT(m_Unit[i].m_Graph->VO());
 
-                // if(m_Unit[i].m_Graph->VO()->EdgeExist()) {
+                auto &unit = m_Unit[i];
+                auto &shadow = unit.u1.s1.m_ShadowStencil;
+                if (!shadow) shadow = HNew(g_MatrixHeap) CVOShadowStencil();
 
-                if (!m_Unit[i].u1.s1.m_ShadowStencil)
-                    m_Unit[i].u1.s1.m_ShadowStencil = HNew(g_MatrixHeap) CVOShadowStencil();
+                const float len = GetRadius() * 2 + unit.m_Matrix._43 -
+                                  (IsNearBase() ? g_MatrixMap->m_GroundZBase : g_MatrixMap->m_GroundZ);
+                shadow->Build(*unit.m_Graph, unit.m_Matrix, unit.u1.s1.m_IMatrix, g_MatrixMap->m_LightMain,
+                              len, unit.u1.s1.m_Invert != 0);
 
-                //					if(!(m_Unit[i].m_Graph->VO()->EdgeExist())) m_Unit[i].m_Graph->VO()->EdgeBuild();
-
-                // STENCIL
-                // m_Unit[i].u1.s1.m_ShadowStencil->Build(*(m_Unit[i].m_Graph->VO()),m_Unit[i].m_Graph->FrameVO(),
-                //    g_MatrixMap->m_LightMain,m_Unit[i].m_Matrix,IsNearBase()?g_MatrixMap->m_ShadowPlaneCutBase:g_MatrixMap->m_ShadowPlaneCut);
-
-                D3DXVECTOR3 light;
-                D3DXVec3TransformNormal(&light, &g_MatrixMap->m_LightMain, &m_Unit[i].u1.s1.m_IMatrix);
-
-                // D3DXPLANE cutpl;
-                // D3DXPlaneTransform(&cutpl,
-                // IsNearBase()?(&g_MatrixMap->m_ShadowPlaneCutBase):(&g_MatrixMap->m_ShadowPlaneCut),
-                // &m_Unit[i].m_IMatrix);
-
-                float len = (GetRadius() * 2) + m_Unit[i].m_Matrix._43 -
-                            (IsNearBase() ? g_MatrixMap->m_GroundZBase : g_MatrixMap->m_GroundZ);
-
-                m_Unit[i].u1.s1.m_ShadowStencil->Build(*(m_Unit[i].m_Graph->VO()), m_Unit[i].m_Graph->GetVOFrame(), light,
-                                                 len, m_Unit[i].u1.s1.m_Invert != 0);
-
-                if (!m_Unit[i].u1.s1.m_ShadowStencil->IsReady()) {
-                    HDelete(CVOShadowStencil, m_Unit[i].u1.s1.m_ShadowStencil, g_MatrixHeap);
-                    m_Unit[i].u1.s1.m_ShadowStencil = NULL;
+                if (!shadow->IsReady()) {
+                    HDelete(CVOShadowStencil, shadow, g_MatrixHeap);
+                    shadow = nullptr;
                 }
             }
         }
     }
-    if (need & m_RChange & MR_ShadowProjGeom) {
-        m_RChange &= ~MR_ShadowProjGeom;
-
-        if (m_ShadowType != SHADOW_PROJ_DYNAMIC) {
-            if (m_ShadowProj) {
-                HDelete(CVOShadowProj, m_ShadowProj, g_MatrixHeap);
-                m_ShadowProj = NULL;
-            }
-        }
-        else {
-            if (!m_ShadowProj)
-                m_ShadowProj = HNew(g_MatrixHeap) CVOShadowProj(g_MatrixHeap);
-
-            CVectorObjectAnim* obj[MR_MAXUNIT];
-            int noframe[MR_MAXUNIT];
-            D3DXMATRIX wm[MR_MAXUNIT];
-
-            for (int i = 0; i < m_UnitCnt; i++) {
-                ASSERT(m_Unit[i].m_Graph);
-                ASSERT(m_Unit[i].m_Graph->VO());
-
-                obj[i] = m_Unit[i].m_Graph;
-                noframe[i] = m_Unit[i].m_Graph->GetVOFrame();
-                wm[i] = m_Unit[i].m_Matrix * m_Core->m_IMatrix;
-            }
-
-            ShadowProjBuildGeomList(*m_ShadowProj, m_UnitCnt, obj, noframe, wm, m_Core->m_Matrix, m_Core->m_IMatrix,
-                                    g_MatrixMap->m_LightMain, int(100 / GLOBAL_SCALE), false);
-
-            if (!(m_ShadowProj->IsProjected())) {
-                HDelete(CVOShadowProj, m_ShadowProj, g_MatrixHeap);
-                m_ShadowProj = NULL;
-            }
-        }
-    }
-    if (need & m_RChange & MR_ShadowProjTex) {
-        m_RChange &= ~MR_ShadowProjTex;
-
-        if (m_ShadowProj != NULL) {
-            CVectorObjectAnim* obj[MR_MAXUNIT];
-            int noframe[MR_MAXUNIT];
-            D3DXMATRIX wm[MR_MAXUNIT];
-
-            for (int i = 0; i < m_UnitCnt; i++) {
-                ASSERT(m_Unit[i].m_Graph);
-                ASSERT(m_Unit[i].m_Graph->VO());
-
-                obj[i] = m_Unit[i].m_Graph;
-                noframe[i] = m_Unit[i].m_Graph->GetVOFrame();
-                wm[i] = m_Unit[i].m_Matrix * m_Core->m_IMatrix;
-            }
-
-            CTexture *tex = NULL;
-
-            ShadowProjBuildTextureList(*m_ShadowProj, m_UnitCnt, obj, tex, noframe, wm, m_Core->m_Matrix,
-                                       m_Core->m_IMatrix, g_MatrixMap->m_LightMain, m_ShadowSize);
-        }
+    const DWORD projection = need & m_RChange & (MR_ShadowProjGeom | MR_ShadowProjTex);
+    if (projection) {
+        m_RChange &= ~projection;
+        UpdateUnitShadow(m_ShadowProj, m_Unit, m_UnitCnt, *m_Core, m_ShadowType, projection, m_ShadowSize);
     }
 }
 

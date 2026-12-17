@@ -10,7 +10,6 @@
 #include "MatrixFlyer.hpp"
 #include "MatrixRobot.hpp"
 #include "MatrixObjectCannon.hpp"
-#include "MatrixTerSurface.hpp"
 #include "MatrixSampleStateManager.hpp"
 #include "MatrixGamePathUtils.hpp"
 
@@ -1099,8 +1098,6 @@ void CMinimap::RenderBackground(const std::wstring &name, DWORD uniq, bool resto
     // ASSERT_DX(g_D3DD->SetTransform( D3DTS_VIEW, &m_MatView));
 
     g_MatrixMap->BeforeDrawLandscape(true);
-    if (CTerSurface::IsSurfacesPresent())
-        g_MatrixMap->BeforeDrawLandscapeSurfaces(true);
     g_MatrixMap->m_Water->BeforeDraw();
 
     S3D_Default();
@@ -1165,8 +1162,6 @@ void CMinimap::RenderBackground(const std::wstring &name, DWORD uniq, bool resto
     g_Render->m_WaterClearSolid();
 
     g_MatrixMap->DrawLandscape(true);
-    if (CTerSurface::IsSurfacesPresent())
-        g_MatrixMap->DrawLandscapeSurfaces(true);
     //    CMatrixMapTextureFinal::UnloadAll();
 
     //	int cnt = m_GroupSize.x*m_GroupSize.y;

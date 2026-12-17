@@ -87,6 +87,7 @@ public:
     CMatrixShadowProj *m_ShadowProj;
 
     void FreeShadowTexture(void);
+    bool UsesBurnSkin() const { return m_BehFlag == BEHF_BURN && m_BurnSkinVis != 0; }
 
 public:
     CMatrixMapObject(void);
@@ -128,6 +129,9 @@ public:
                         CMatrixMapStatic *attaker);
 
     virtual void BeforeDraw(void);
+#ifdef MATRIX_HOSTED
+    const SMatrixSkin *InstanceSkin() const;
+#endif
     virtual void Draw(void);
     virtual void DrawShadowStencil(void);
     virtual void DrawShadowProj(void);

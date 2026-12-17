@@ -40,6 +40,9 @@ protected:
     int m_TriCnt;
     int m_VertCnt;
 
+    void RegisterGeometry();
+    void ReleaseGeometry();
+
 public:
     static void StaticInit(void) {
         m_IB = NULL;
@@ -67,10 +70,12 @@ public:
     void SetTexture(CBaseTexture *tex) { m_Tex = tex; }
     bool IsProjected(void) const { return m_preVB.verts != NULL; }
     void DX_Prepare(void) {
+        if (m_preVB.Page() < 0) return;
         m_preVB.Prepare(m_VB);
         m_preIB.Prepare(m_IB);
     };
     void DX_Free(void) {
+        if (m_preVB.Page() < 0) return;
         m_preVB.MarkNoNeed(m_VB);
         m_preIB.MarkNoNeed(m_IB);
     }
@@ -103,13 +108,16 @@ public:
             return;  // just return
 #endif
 
+        BindTexture();
+        RenderMin();
+    }
+    void BindTexture() {
         if (m_Tex->IsTextureManaged()) {
             g_D3DD->SetTexture(0, ((CTextureManaged *)m_Tex)->Tex());
         }
         else {
             g_D3DD->SetTexture(0, ((CTexture *)m_Tex)->Tex());
         }
-        RenderMin();
     }
     void RenderCustom(IDirect3DTexture9 *tex) {
         DTRACE();

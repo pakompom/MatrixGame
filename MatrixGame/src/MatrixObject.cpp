@@ -514,15 +514,9 @@ void CMatrixMapObject::RNeed(dword need) {
             if (!m_ShadowStencil)
                 m_ShadowStencil = HNew(g_MatrixHeap) CVOShadowStencil();
 
-            // STENCIL
-            D3DXVECTOR3 light;
-            D3DXVec3TransformNormal(&light, &g_MatrixMap->m_LightMain, &m_Core->m_IMatrix);
-
-            // D3DXPLANE cutpl;
-            // D3DXPlaneTransform(&cutpl, &g_MatrixMap->m_ShadowPlaneCut, &m_IMatrix);
-            float len = (GetRadius() * 2) + m_Core->m_Matrix._43 -
-                        (IsNearBase() ? g_MatrixMap->m_GroundZBase : g_MatrixMap->m_GroundZ);
-            m_ShadowStencil->Build(*(m_Graph->VO()), m_Graph->GetVOFrame(), light, len, false);
+            const float len = GetRadius() * 2 + m_Core->m_Matrix._43 -
+                              (IsNearBase() ? g_MatrixMap->m_GroundZBase : g_MatrixMap->m_GroundZ);
+            m_ShadowStencil->Build(*m_Graph, m_Core->m_Matrix, m_Core->m_IMatrix, g_MatrixMap->m_LightMain, len);
             if (!m_ShadowStencil->IsReady()) {
                 m_ShadowType = SHADOW_OFF;
                 HDelete(CVOShadowStencil, m_ShadowStencil, g_MatrixHeap);
@@ -560,6 +554,7 @@ void CMatrixMapObject::RNeed(dword need) {
         m_RChange &= ~MR_ShadowProjTex;
 
         if (m_ShadowProj != NULL) {
+            auto *special = FLAG(m_ObjectState, OBJECT_STATE_SHADOW_SPECIAL) ? this : nullptr;
             if (m_ShadowType == SHADOW_PROJ_STATIC) {
                 FreeShadowTexture();
                 m_ShadowProj->DestroyTexture();
@@ -588,14 +583,7 @@ void CMatrixMapObject::RNeed(dword need) {
                 else {
                     int ss = g_MatrixMap->IdsGet(m_Type).GetStrPar(OTP_SHADOW, L"*").GetStrPar(1, L",").GetInt();
 
-                    if (FLAG(m_ObjectState, OBJECT_STATE_SHADOW_SPECIAL)) {
-                        ShadowProjBuildTexture(this, *m_ShadowProj, *m_Graph, m_Graph->GetVOFrame(), m_Core->m_IMatrix,
-                                               ss, false);
-                    }
-                    else {
-                        ShadowProjBuildTexture(*m_ShadowProj, *m_Graph, m_Graph->GetVOFrame(), m_Core->m_IMatrix,
-                                               g_MatrixMap->m_LightMain, ss, false);
-                    }
+                    ShadowProjBuildTexture(*m_ShadowProj, *m_Graph, m_Core->m_IMatrix, ss, false, special);
                 }
                 tex = (CTextureManaged *)m_ShadowProj->GetTexture();
                 if (FLAG(m_ObjectState, OBJECT_STATE_BURNED)) {
@@ -612,14 +600,7 @@ void CMatrixMapObject::RNeed(dword need) {
                 int ss = (m_Type >= 0) ? g_MatrixMap->IdsGet(m_Type).GetStrPar(OTP_SHADOW, L"*").GetStrPar(1, L",").GetInt()
                                        : 128;
 
-                if (FLAG(m_ObjectState, OBJECT_STATE_SHADOW_SPECIAL)) {
-                    ShadowProjBuildTexture(this, *m_ShadowProj, *m_Graph, m_Graph->GetVOFrame(), m_Core->m_IMatrix, ss,
-                                           true);
-                }
-                else {
-                    ShadowProjBuildTexture(*m_ShadowProj, *m_Graph, m_Graph->GetVOFrame(), m_Core->m_IMatrix,
-                                           g_MatrixMap->m_LightMain, ss, true);
-                }
+                ShadowProjBuildTexture(*m_ShadowProj, *m_Graph, m_Core->m_IMatrix, ss, true, special);
             }
         }
     }
@@ -745,7 +726,7 @@ void CMatrixMapObject::BeforeDraw(void) {
     if (m_ShadowProj && g_Config.m_ShowProjShadows)
         m_ShadowProj->BeforeRender();
 
-    if ((m_BehFlag == BEHF_BURN) && (m_BurnSkinVis != 0)) {
+    if (UsesBurnSkin()) {
         m_BurnSkin->m_Preload(m_BurnSkin);
     }
 
@@ -808,6 +789,16 @@ void CMatrixMapObject::BeforeDraw(void) {
     //    if (m_BurnTexGloss) m_BurnTexGloss->Preload();
 }
 
+#ifdef MATRIX_HOSTED
+const SMatrixSkin *CMatrixMapObject::InstanceSkin() const {
+    // These draws have per-object visibility, skin blending or attached lights.
+    if (m_BehFlag == BEHF_PORTRET || UsesBurnSkin() || m_Graph->HasLights())
+        return nullptr;
+    const auto *skin = static_cast<const SMatrixSkin *>(m_Graph->VO()->SingleSkin(m_Graph->GetSkin()));
+    return skin && skin->CanInstance() ? skin : nullptr;
+}
+#endif
+
 void CMatrixMapObject::Draw(void) {
     DTRACE();
     ASSERT(m_Graph);
@@ -834,13 +825,7 @@ void CMatrixMapObject::Draw(void) {
 
     g_D3DD->SetRenderState(D3DRS_TEXTUREFACTOR, m_Core->m_TerainColor);
 
-    bool ordinal = (m_BehFlag != BEHF_BURN) || (m_BurnSkinVis == 0);
-    if (ordinal) {
-        m_Graph->Draw(0);
-    }
-    else {
-        m_Graph->Draw((uintptr_t)this);
-    }
+    m_Graph->Draw(UsesBurnSkin() ? reinterpret_cast<uintptr_t>(this) : 0);
 
     if (FLAG(m_ObjectState, OBJECT_STATE_NORMALIZENORMALS))
         g_D3DD->SetRenderState(D3DRS_NORMALIZENORMALS, FALSE);

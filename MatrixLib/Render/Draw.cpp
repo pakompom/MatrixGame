@@ -346,7 +346,7 @@ HRESULT Device::BeginScene() {
     return S_OK;
 }
 HRESULT Device::EndScene() {
-    flush();
+    flush(true);
     insideScene = false;
     return S_OK;
 }
@@ -364,6 +364,23 @@ HRESULT Device::Clear(DWORD count, const D3DRECT* rects, DWORD flags, D3DCOLOR c
     return S_OK;
 }
 
+PropBatch::PropBatch(std::span<const PropInstance> instances)
+    : current(frame().state.props), previous(current) {
+    current = instances;
+}
+
+void Device::DrawShadowRays(INT base, UINT count, const WORD* indices, const D3DXVECTOR4& ray, const D3DXVECTOR4& plane) {
+    const D3DXVECTOR4 params[]{ray, plane};
+    submit(frame().state, {D3DPT_TRIANGLELIST, 0, count, base, sizeof(D3DXVECTOR4),
+                           nullptr, indices, D3DFMT_INDEX16, 0, params});
+}
+
+bool Device::OpaqueModelPass() const {
+    const auto &r = frame().state.render;
+    return frame().color && frame().color->host && r[D3DRS_ZENABLE] && r[D3DRS_ZWRITEENABLE] &&
+           r[D3DRS_ZFUNC] == D3DCMP_LESSEQUAL && !r[D3DRS_ALPHABLENDENABLE] && !r[D3DRS_ALPHATESTENABLE] &&
+           !r[D3DRS_STENCILENABLE];
+}
 HRESULT Device::DrawPrimitive(D3DPRIMITIVETYPE type, UINT start, UINT primitives) {
     const auto& s = frame().state;
     return submit(s, {type,start,countFor(type, primitives),0,s.stride,nullptr,nullptr,D3DFMT_UNKNOWN});
@@ -373,6 +390,11 @@ HRESULT Device::DrawIndexedPrimitive(D3DPRIMITIVETYPE type, INT base, UINT, UINT
     if (!s.indices) return E_FAIL;
     return submit(s, {type,start,countFor(type, primitives),base,s.stride,nullptr,nullptr,
                       s.indices->wide ? D3DFMT_INDEX32 : D3DFMT_INDEX16});
+}
+HRESULT Device::DrawTransientIndices(D3DPRIMITIVETYPE type, INT base, UINT primitives, const WORD* indices) {
+    const auto& s = frame().state;
+    if (!s.vertices || !s.stride || !indices) return E_FAIL;
+    return submit(s, {type,0,countFor(type, primitives),base,s.stride,nullptr,indices,D3DFMT_INDEX16});
 }
 HRESULT Device::DrawPrimitiveUP(D3DPRIMITIVETYPE type, UINT primitives, const void* vertices, UINT stride) {
     if (!vertices || !stride) return E_FAIL;

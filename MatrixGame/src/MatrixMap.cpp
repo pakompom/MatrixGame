@@ -23,6 +23,7 @@
 #include "MatrixFlyer.hpp"
 #include "MatrixProgressBar.hpp"
 #include "ShadowStencil.hpp"
+#include "MatrixShadowManager.hpp"
 #include "MatrixLoadProgress.hpp"
 #include "MatrixTerSurface.hpp"
 #include "MatrixSkinManager.hpp"
@@ -525,6 +526,36 @@ float CMatrixMap::GetZInterpolatedObjRobots(float wx, float wy) {
     return oy.z;
 }
 
+// An open shadow volume must reach below every possible receiver. Extra
+// length under opaque terrain just inflates triangle bounds on tile GPUs.
+float CMatrixMap::ClipShadow(const D3DXVECTOR3 &lo, const D3DXVECTOR3 &hi, float len) {
+    auto &map = *g_MatrixMap;
+    const auto &light = map.m_LightMain;
+    if (light.z >= 0.0f) return len;
+    const auto end = light * len;
+    const float x0 = lo.x + std::min(end.x, 0.0f) - 1;
+    const float x1 = hi.x + std::max(end.x, 0.0f) + 1;
+    const float y0 = lo.y + std::min(end.y, 0.0f) - 1;
+    const float y1 = hi.y + std::max(end.y, 0.0f) + 1;
+    if (!(x0 >= 0 && y0 >= 0 && x1 < map.m_Size.x * GLOBAL_SCALE && y1 < map.m_Size.y * GLOBAL_SCALE))
+        return len;
+    float floor = lo.z;
+    for (int y = int(y0 / GLOBAL_SCALE); y <= int(y1 / GLOBAL_SCALE); ++y) {
+        for (int x = int(x0 / GLOBAL_SCALE); x <= int(x1 / GLOBAL_SCALE); ++x) {
+            const auto &cell = *map.UnitGet(x, y);
+            if (cell.IsBridge() || (!cell.IsLand() && !cell.m_Base)) return len;
+            const auto *p = map.PointGet(x, y);
+            float z = std::min({p[0].z, p[1].z, p[map.m_Size.x + 1].z, p[map.m_Size.x + 2].z});
+            if (cell.m_Base) z += BASE_FLOOR_Z;
+            // Water is transparent. Even a raised platform can have a submerged elevator pit.
+            if (z <= WATER_LEVEL && (cell.m_Base || lo.z <= WATER_LEVEL)) return len;
+            floor = std::min(floor, z);
+        }
+    }
+    // Clear the half-unit lowered vertices and the shadow length cache tolerance.
+    return std::min(len, (hi.z - floor + 4) / -light.z);
+}
+
 float CMatrixMap::GetZLand(double wx, double wy) {
     DTRACE();
 
@@ -1017,8 +1048,6 @@ void CMatrixMap::WaterClear() {
         m_Water = NULL;
     }
     m_VisWater.clear();
-
-    SInshorewave::MarkAllBuffersNoNeed();
 }
 
 void CMatrixMap::WaterInit() {
@@ -1308,23 +1337,10 @@ void CMatrixMap::BeforeDraw(void) {
     CalcMapGroupVisibility();
 
     BeforeDrawLandscape();
-    if (CTerSurface::IsSurfacesPresent())
-        BeforeDrawLandscapeSurfaces();
-
-    // build objects sort array
 
     CMatrixMapStatic::SortBegin();
-    // CMatrixMapStatic::OnEndOfDraw(); // this will call OnOutScreen for all
-
-    int cnt = m_VisibleGroupsCount;
-    CMatrixMapGroup **md = m_VisibleGroups;
-    while ((cnt--) > 0) {
-        if (*(md) != NULL) {
-            (*(md))->SortObjects(m_Camera.GetViewMatrix());
-            (*(md))->BeforeDrawSurfaces();
-        }
-        ++md;
-    }
+    for (auto *group : LandscapeGroups())
+        group->SortObjects(m_Camera.GetViewMatrix());
 
     for (int od = 0; od < m_AD_Obj_cnt; ++od) {
         m_AD_Obj[od]->Sort(m_Camera.GetViewMatrix());
@@ -1414,8 +1430,6 @@ bool CMatrixMap::CalcVectorToLandscape(const D3DXVECTOR2 &pos, D3DXVECTOR2 &dir)
     return true;
 }
 
-//#include <stdio.h>
-
 void CMatrixMap::BeforeDrawLandscape(bool all) {
     DTRACE();
 
@@ -1423,86 +1437,26 @@ void CMatrixMap::BeforeDrawLandscape(bool all) {
     if (m_Macrotexture)
         m_Macrotexture->Prepare();
 
-    int cnt;
-    CMatrixMapGroup **md;
+    const auto groups = LandscapeGroups(all);
+    for (auto *group : groups)
+        if (group)
+            group->BeforeDraw();
 
-    if (all) {
-        cnt = m_GroupSize.x * m_GroupSize.y;
-        md = m_Group;
-    }
-    else {
-        cnt = m_VisibleGroupsCount;
-        md = m_VisibleGroups;
-    }
-
-    while (cnt > 0) {
-        if (*md)
-            (*md)->BeforeDraw();
-        md++;
-        cnt--;
+    if (CTerSurface::IsSurfacesPresent()) {
+        CTerSurface::BeforeDrawAll();
+        for (auto *group : groups)
+            if (group)
+                group->BeforeDrawSurfaces();
     }
 }
 
-void CMatrixMap::BeforeDrawLandscapeSurfaces(bool all) {
-    DTRACE();
-
-    CTerSurface::BeforeDrawAll();
-    if (m_Macrotexture)
-        m_Macrotexture->Prepare();
-
-    int cnt;
-    CMatrixMapGroup **md;
-
-    if (all) {
-        cnt = m_GroupSize.x * m_GroupSize.y;
-        md = m_Group;
-    }
-    else {
-        cnt = m_VisibleGroupsCount;
-        md = m_VisibleGroups;
-    }
-
-    while (cnt > 0) {
-        if ((*md))
-            (*md)->BeforeDrawSurfaces();
-        md++;
-        cnt--;
-    }
-}
-
-void CMatrixMap::DrawLandscapeSurfaces([[maybe_unused]] bool all)
-{
-    DTRACE();
-
-    for (int i = 0; i < 8; i++) {
-        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(m_BiasTer)));
+static void SetLinearSamplers(float bias) {
+    for (int i = 0; i < 8; ++i) {
+        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(bias)));
         ASSERT_DX(g_Sampler.SetState(i, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR));
         ASSERT_DX(g_Sampler.SetState(i, D3DSAMP_MINFILTER, D3DTEXF_LINEAR));
         ASSERT_DX(g_Sampler.SetState(i, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR));
     }
-
-    // ASSERT_DX(g_D3DD->SetTransform(D3DTS_WORLD,&GetIdentityMatrix()));
-
-    // int cnt;
-    // CMatrixMapGroup * * md;
-
-    //   if (all)
-    //   {
-    //    cnt = m_GroupSize.x*m_GroupSize.y;
-    //    md = m_Group;
-    //   } else
-    //   {
-    //    cnt = m_VisibleGroupsCount;
-    //    md = m_VisibleGroups;
-    //   }
-    // while(cnt>0)
-    //   {
-    //       if (*md) (*md)->DrawSurfaces();
-    //       md++;
-    //	cnt--;
-    //   }
-
-    CTerSurface::DrawAll();
 }
 
 void CMatrixMap::DrawLandscape(bool all) {
@@ -1518,102 +1472,46 @@ void CMatrixMap::DrawLandscape(bool all) {
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MINFILTER, D3DTEXF_POINT));
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR));
 
-    // ASSERT_DX(g_D3DD->SetTransform(D3DTS_WORLD,&GetIdentityMatrix()));
-
     ASSERT_DX(g_D3DD->SetFVF(MATRIX_MAP_BOTTOM_VERTEX_FORMAT));
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_LIGHTING, FALSE));
 
-    int cnt;
-    CMatrixMapGroup **md;
-
-    if (all) {
-        cnt = m_GroupSize.x * m_GroupSize.y;
-        md = m_Group;
-        while (cnt > 0) {
-            if ((*md))
-                (*md)->Draw();
-            md++;
-            cnt--;
-        }
+#if defined(MATRIX_HOSTED) && DRAW_LANDSCAPE_SETKA != 1
+    if (!all) {
+        CMatrixMapGroup::DrawVisible(LandscapeGroups());
     }
-    else {
-        cnt = m_VisibleGroupsCount;
-        md = m_VisibleGroups;
-        while (cnt > 0) {
-            (*md)->Draw();
-
-            ///*
-#if DRAW_LANDSCAPE_SETKA == 1
-            CHelper::Create(1, 0)->Line(D3DXVECTOR3((*md)->GetPos0().x, (*md)->GetPos0().y, 10.0f),
-                                        D3DXVECTOR3((*md)->GetPos0().x, (*md)->GetPos1().y, 10.0f), 0xFFFF0000,
-                                        0xFFFF0000);
-
-            CHelper::Create(1, 0)->Line(D3DXVECTOR3((*md)->GetPos0().x, (*md)->GetPos1().y, 10.0f),
-                                        D3DXVECTOR3((*md)->GetPos1().x, (*md)->GetPos1().y, 10.0f), 0xFFFF0000,
-                                        0xFFFF0000);
-
-            CHelper::Create(1, 0)->Line(D3DXVECTOR3((*md)->GetPos1().x, (*md)->GetPos1().y, 10.0f),
-                                        D3DXVECTOR3((*md)->GetPos1().x, (*md)->GetPos0().y, 10.0f), 0xFFFF0000,
-                                        0xFFFF0000);
-
-            CHelper::Create(1, 0)->Line(D3DXVECTOR3((*md)->GetPos1().x, (*md)->GetPos0().y, 10.0f),
-                                        D3DXVECTOR3((*md)->GetPos0().x, (*md)->GetPos0().y, 10.0f), 0xFFFF0000,
-                                        0xFFFF0000);
-
-            //*/
+    else
 #endif
-
-            md++;
-            cnt--;
+    {
+        for (auto *group : LandscapeGroups(all)) {
+            if (!group)
+                continue;
+            group->Draw();
+#if DRAW_LANDSCAPE_SETKA == 1
+            if (all)
+                continue;
+            const auto &lo = group->GetPos0(), &hi = group->GetPos1();
+            const D3DXVECTOR3 corners[] = {{lo.x, lo.y, 10}, {lo.x, hi.y, 10}, {hi.x, hi.y, 10}, {hi.x, lo.y, 10}};
+            for (int i = 0; i < 4; ++i)
+                CHelper::Create(1, 0)->Line(corners[i], corners[(i + 1) % 4], 0xFFFF0000, 0xFFFF0000);
+#endif
         }
     }
 
-    /*
-        for (int x = 0; x < m_Size.x; ++x)
-            for (int y = 0; y < m_Size.y; ++y)
-            {
-                D3DXVECTOR3 p0(x * GLOBAL_SCALE, y*GLOBAL_SCALE, 30);
-                D3DXVECTOR3 p1((x+1) * GLOBAL_SCALE, y*GLOBAL_SCALE, 30);
-                D3DXVECTOR3 p2((x+1) * GLOBAL_SCALE, (y+1)*GLOBAL_SCALE, 30);
-                SMatrixMapUnit *mu = UnitGet(x,y);
-                if (mu->IsBridge())
-                {
-                    CHelper::Create(1,0)->Triangle(p0,p1,p2,0xFFFF0000);
-
-                } else
-                {
-                    //CHelper::Create(1,0)->Triangle(p0,p1,p2,0xFF0000FF);
-                }
-            }
-    */
+    if (CTerSurface::IsSurfacesPresent()) {
+        SetLinearSamplers(m_BiasTer);
+        CTerSurface::DrawAll(all);
+    }
 }
 
 void CMatrixMap::DrawObjects(void) {
     DTRACE();
 
-    // ASSERT_DX(g_D3DD->SetTextureStageState(1,D3DTSS_TEXCOORDINDEX,0));
-    // ASSERT_DX(g_D3DD->SetTextureStageState(2,D3DTSS_COLOROP,D3DTOP_DISABLE));
-
     CVectorObject::DrawBegin();
-
-    // if (m_KeyScan != KEY_L || m_KeyDown == false)
-
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_LIGHTING, TRUE));
-
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_AMBIENT, m_AmbientColorObj));
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_TEXTUREFACTOR, 0xFFFFFFFF));
+    SetLinearSamplers(m_BiasRobots);
 
-    //   ASSERT_DX(g_D3DD->SetRenderState( D3DRS_TEXTUREFACTOR, m_AmbientColorObj ));
-    // ASSERT_DX(g_D3DD->SetRenderState( D3DRS_AMBIENT, 0xFFFFFFFF));
-
-    for (int i = 0; i < 8; i++) {
-        ASSERT_DX(g_D3DD->SetSamplerState(i, D3DSAMP_MIPMAPLODBIAS, std::bit_cast<DWORD>(m_BiasRobots)));
-        ASSERT_DX(g_Sampler.SetState(i, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR));
-        ASSERT_DX(g_Sampler.SetState(i, D3DSAMP_MINFILTER, D3DTEXF_LINEAR));
-        ASSERT_DX(g_Sampler.SetState(i, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR));
-    }
-
-    // draw all objects
     CMatrixMapStatic::SortEndDraw();
 
     // draw cannon for build
@@ -1635,12 +1533,6 @@ void CMatrixMap::DrawWater(void) {
     if (!m_Water->IsReadyForDraw())
         return;
 
-    // g_D3DD->SetRenderState( D3DRS_NORMALIZENORMALS,  TRUE );
-
-    // g_D3DD->SetMaterial(&mtrl );
-    // g_D3DD->SetRenderState(D3DRS_SPECULARMATERIALSOURCE, D3DMCS_MATERIAL);
-    // g_D3DD->SetRenderState(D3DRS_SPECULARMATERIALSOURCE, D3DMCS_COLOR1);
-
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MAGFILTER, D3DTEXF_LINEAR));
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MINFILTER, D3DTEXF_LINEAR));
     ASSERT_DX(g_Sampler.SetState(0, D3DSAMP_MIPFILTER, D3DTEXF_LINEAR));
@@ -1659,64 +1551,35 @@ void CMatrixMap::DrawWater(void) {
     m._33 *= GLOBAL_SCALE * (float)(MAP_GROUP_SIZE) / (float)(WATER_SIZE);
     m._43 = WATER_LEVEL;
 
-    int curpass;
+    const auto groups = LandscapeGroups();
+    for (int pass = 0; pass < g_Render->m_WaterPassAlpha; ++pass) {
+        g_Render->m_WaterAlpha(m_Water->m_WaterTex1, m_Water->m_WaterTex2, pass);
+        for (auto *group : groups) {
+            if (!group->HasWater()) continue;
+            if (pass == 0)
+                ASSERT_DX(g_D3DD->SetTexture(0, group->GetWaterAlpha()->Tex()));
 
-    for (curpass = 0; curpass < g_Render->m_WaterPassAlpha; ++curpass) {
-        g_Render->m_WaterAlpha(m_Water->m_WaterTex1, m_Water->m_WaterTex2, curpass);
-
-        int cnt = m_VisibleGroupsCount;
-        CMatrixMapGroup **md = m_VisibleGroups;
-
-        while ((cnt--) > 0) {
-            if (!(*(md))->HasWater()) {
-                ++md;
-                continue;
-            }
-
-            if (curpass == 0)
-                ASSERT_DX(g_D3DD->SetTexture(0, (*md)->GetWaterAlpha()->Tex()));
-
-            const D3DXVECTOR2 &p = (*(md))->GetPos0();
-            m._41 = p.x;
-            m._42 = p.y;
-            m_Water->Draw(m);
-            ++md;
+            m._41 = group->GetPos0().x;
+            m._42 = group->GetPos0().y;
+            m_Water->DrawVisible(m, group);
         }
     }
-
     g_Render->m_WaterClearAlpha();
 
-    for (curpass = 0; curpass < g_Render->m_WaterPassSolid; ++curpass) {
-        g_Render->m_WaterSolid(m_Water->m_WaterTex1, m_Water->m_WaterTex2, curpass);
-
-        for (const auto& item : m_VisWater)
-        {
+    for (int pass = 0; pass < g_Render->m_WaterPassSolid; ++pass) {
+        g_Render->m_WaterSolid(m_Water->m_WaterTex1, m_Water->m_WaterTex2, pass);
+        for (const auto &item : m_VisWater) {
             m._41 = item.x;
             m._42 = item.y;
-            m_Water->Draw(m);
+            m_Water->DrawVisible(m);
         }
     }
-
     g_Render->m_WaterClearSolid();
 
-    // g_D3DD->SetRenderState( D3DRS_NORMALIZENORMALS,  FALSE );
-
-    int cnt;
-    CMatrixMapGroup **md;
     if (SInshorewave::m_Tex) {
         SInshorewave::DrawBegin();
-
-        cnt = m_VisibleGroupsCount;
-        md = m_VisibleGroups;
-        while ((cnt--) > 0) {
-            if (!(*(md))->HasWater()) {
-                ++md;
-                continue;
-            }
-
-            (*md)->DrawInshorewaves();
-            ++md;
-        }
+        for (auto *group : groups)
+            if (group->HasWater()) group->DrawInshorewaves();
         SInshorewave::DrawEnd();
     }
 }
@@ -1746,13 +1609,8 @@ void CMatrixMap::DrawShadowsProjFast(void) {
     ASSERT_DX(g_D3DD->SetSamplerState(0, D3DSAMP_ADDRESSV, D3DTADDRESS_CLAMP));
 
     CMatrixMapStatic::SortEndDrawShadowProj();
-    int cnt = m_VisibleGroupsCount;
-    CMatrixMapGroup **md = m_VisibleGroups;
-    while (cnt > 0) {
-        (*md)->DrawShadowProj();
-        md++;
-        cnt--;
-    }
+    for (auto *group : LandscapeGroups())
+        group->DrawShadowProj();
 
     // g_D3DD->SetRenderState(D3DRS_ALPHATESTENABLE,		FALSE);
     g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
@@ -1823,7 +1681,8 @@ void CMatrixMap::DrawShadows(void) {
 
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHATESTENABLE, TRUE));
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL));
-    ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHAREF, 0x8));
+    constexpr DWORD shadowAlphaRef = 8;
+    ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHAREF, shadowAlphaRef));
 
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_ALWAYS));
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_STENCILZFAIL, D3DSTENCILOP_KEEP));
@@ -1839,13 +1698,15 @@ void CMatrixMap::DrawShadows(void) {
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_COLORWRITEENABLE, 0x0));
 
     CMatrixMapStatic::SortEndDrawShadowProj();
-    int cnt = m_VisibleGroupsCount;
-    CMatrixMapGroup **md = m_VisibleGroups;
-    while (cnt > 0) {
-        (*md)->DrawShadowProj();
-        md++;
-        cnt--;
-    }
+#ifdef MATRIX_HOSTED
+    std::vector<CMatrixShadowProj *> shadows;
+    for (auto *group : LandscapeGroups())
+        group->DrawShadowProj(&shadows);
+    CMatrixShadowProj::DrawStencil(shadows);
+#else
+    for (auto *group : LandscapeGroups())
+        group->DrawShadowProj();
+#endif
 
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_COLORWRITEENABLE, 0xF));
 
@@ -1867,7 +1728,8 @@ void CMatrixMap::DrawShadows(void) {
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA));
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA));
 
-    ASSERT_DX(g_D3DD->SetRenderState(D3DRS_TEXTUREFACTOR, 0xC0C0C0C0 /* 0xffffffff*/));
+    constexpr DWORD shadowFactor = 0xC0C0C0C0;
+    ASSERT_DX(g_D3DD->SetRenderState(D3DRS_TEXTUREFACTOR, shadowFactor));
 
     SetColorOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_DIFFUSE, D3DTA_TFACTOR);
     SetAlphaOpAnyOrder(0, D3DTOP_MODULATE, D3DTA_DIFFUSE, D3DTA_TFACTOR);
@@ -1877,9 +1739,18 @@ void CMatrixMap::DrawShadows(void) {
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_STENCILFUNC, D3DCMP_LESSEQUAL));
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_STENCILPASS, D3DSTENCILOP_KEEP));
 
-    ASSERT_DX(g_D3DD->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE));
-    ASSERT_DX(g_D3DD->SetStreamSource(0, GET_VB(m_ShadowVB), 0, sizeof(SShadowRectVertex)));
-    ASSERT_DX(g_D3DD->DrawPrimitive(D3DPT_TRIANGLESTRIP, 0, 2));
+    // All four corners have the same alpha. Test it once so the GPU
+    // can reject unshadowed pixels before shading the fullscreen quad.
+#if defined(MATRIX_HOSTED) && defined(RENDER_PROJ_SHADOWS_IN_STENCIL_PASS)
+    ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHATESTENABLE, FALSE));
+    const auto alpha = ((m_ShadowColor >> 24) * (shadowFactor >> 24) + 127) / 255;
+    if (alpha >= shadowAlphaRef)
+#endif
+    {
+        ASSERT_DX(g_D3DD->SetFVF(D3DFVF_XYZRHW | D3DFVF_DIFFUSE));
+        ASSERT_DX(g_D3DD->SetStreamSource(0, GET_VB(m_ShadowVB), 0, sizeof(SShadowRectVertex)));
+        ASSERT_DX(g_D3DD->DrawPrimitive(D3DPT_TRIANGLESTRIP, 0, 2));
+    }
 
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ZENABLE, D3DZB_TRUE));
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ZWRITEENABLE, TRUE));
@@ -2150,32 +2021,15 @@ void CMatrixMap::Draw(void) {
     ASSERT_DX(g_D3DD->SetTransform(D3DTS_VIEW, &m_Camera.GetViewMatrix()));
     ASSERT_DX(g_D3DD->SetTransform(D3DTS_PROJECTION, &m_Camera.GetProjMatrix()));
 
-    // DrawObjects();
-    // DrawLandscape();
-
     RESETFLAG(m_Flags, MMFLAG_OBJECTS_DRAWN);
-    if (FLAG(g_Flags, GFLAG_STENCILAVAILABLE) && g_Config.m_IzvratMS) {
-        bool domask = m_Selection.DrawPass1();
+    const bool mask = FLAG(g_Flags, GFLAG_STENCILAVAILABLE) && g_Config.m_IzvratMS && m_Selection.DrawPass1();
+    DrawObjects();
+    DrawLandscape();
+    if (mask) {
+        m_Selection.DrawPass2();
+        SETFLAG(m_Flags, MMFLAG_OBJECTS_DRAWN);
         DrawObjects();
-        DrawLandscape();
-        if (CTerSurface::IsSurfacesPresent())
-            DrawLandscapeSurfaces();
-        if (domask) {
-            m_Selection.DrawPass2();
-            SETFLAG(m_Flags, MMFLAG_OBJECTS_DRAWN);
-            DrawObjects();
-
-            // g_D3DD->SetRenderState(D3DRS_FILLMODE, D3DFILL_SOLID);
-            // CMatrixMapGroup::BeforeDrawAll();
-            // DrawLandscape();
-            m_Selection.DrawPassEnd();
-        }
-    }
-    else {
-        DrawObjects();
-        DrawLandscape();
-        if (CTerSurface::IsSurfacesPresent())
-            DrawLandscapeSurfaces();
+        m_Selection.DrawPassEnd();
     }
 
     for (int i = 0; i < 4; i++) {

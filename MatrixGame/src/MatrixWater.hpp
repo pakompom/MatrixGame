@@ -5,42 +5,31 @@
 
 #pragma once
 
+#include <array>
 #include "Common.hpp"
 #include "D3DControl.hpp"
 
-#define INSHORE_FVF (D3DFVF_XYZ | D3DFVF_TEX1)
-struct SInshoreVertex {
-    D3DXVECTOR3 p;
-    float tu, tv;
-};
+class CMatrixMapGroup;
 
 #define INSHORE_SPEED (0.0005f)
 
 #define INSHOREWAVES_CNT 7
 struct SInshorewave {
     static CTextureManaged *m_Tex;
-    static D3D_VB m_VB;
-    static int m_VB_ref;
+    static int m_RefCount;
 
-    static void Create(int i, const D3DXVECTOR2 &pos, const D3DXVECTOR2 &dir, SInshorewave &iw);
+    static SInshorewave Create(int index, const D3DXVECTOR2 &pos, const D3DXVECTOR2 &dir);
 
     static void DrawBegin(void);
     static void DrawEnd(void);
 
     static void StaticInit(void) {
         m_Tex = NULL;
-        m_VB = NULL;
-        m_VB_ref = 0;
+        m_RefCount = 0;
     }
 
-    static bool PrepareVB(void);
-    static void MarkAllBuffersNoNeed(void) {
-        if (m_VB)
-            DESTROY_VB(m_VB);
-    };
-
     void Release(void);
-    void Draw(void);
+    void Draw(void) const;
 
     int m_Index;
 
@@ -52,15 +41,12 @@ struct SInshorewave {
     float scale;
 };
 
-//#define MATRIX_WATER_VERTEX_FORMAT (D3DFVF_XYZ|D3DFVF_NORMAL/*|D3DFVF_DIFFUSE*/|D3DFVF_TEX3)
-#define MATRIX_WATER_VERTEX_FORMAT (D3DFVF_XYZ | D3DFVF_NORMAL /*|D3DFVF_DIFFUSE*/ | D3DFVF_TEX2)
-//#define MATRIX_WATER_VERTEX_FORMAT (D3DFVF_XYZ)
+#define MATRIX_WATER_VERTEX_FORMAT (D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX2)
 struct SMatrixMapWaterVertex {
     D3DXVECTOR3 v;
     D3DXVECTOR3 n;
     float au, av;
     float tu, tv;
-    // float mu,mv;
 };
 
 class CMatrixWater : public CMain {
@@ -88,7 +74,12 @@ public:
 
     void BeforeDraw(void);
     void Draw(const D3DXMATRIX &m);
+#ifdef MATRIX_HOSTED
+    using Cells = std::array<WORD, WATER_SIZE>;
+    static_assert(WATER_SIZE == 16);
+#endif
+    void DrawVisible(const D3DXMATRIX &m, const CMatrixMapGroup *shore = nullptr);
 
     void Takt(int step);
-    void FillVB(int k);
+    void FillVB(int step);
 };

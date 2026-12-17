@@ -135,8 +135,7 @@ class CMatrixEffectPointLight : public CMatrixEffect {
     CMatrixEffectPointLight(const D3DXVECTOR3 &pos, float r, DWORD color, bool drawbill = false);
     virtual ~CMatrixEffectPointLight();
 
-    void BuildLand(void);
-    void BuildLandV(void);
+    template <class Vertex> void BuildLand();
 
     void UpdateData(void);
     void RemoveColorData(void);

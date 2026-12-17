@@ -13,6 +13,7 @@
 #include "CStorage.hpp"
 
 #include <memory>
+#include <span>
 #include <vector>
 
 //#define DRAW_LANDSCAPE_SETKA 1
@@ -78,17 +79,14 @@
 #include "MatrixTransition.hpp"
 
 inline bool CMatrixMapStatic::FitToMask(DWORD mask) {
-    if (IsLiveRobot())
-        return (mask & TRACE_ROBOT) != 0;
-    if (IsLiveCannon())
-        return (mask & TRACE_CANNON) != 0;
-    if (IsLiveBuilding())
-        return (mask & TRACE_BUILDING) != 0;
-    if (GetObjectType() == OBJECT_TYPE_MAPOBJECT)
-        return (mask & TRACE_OBJECT) != 0;
-    if (IsFlyer())
-        return (mask & TRACE_FLYER) != 0;
-    return false;
+    switch (GetObjectType()) {
+        case OBJECT_TYPE_ROBOTAI: return (mask & TRACE_ROBOT) && IsLiveRobot();
+        case OBJECT_TYPE_CANNON: return (mask & TRACE_CANNON) && IsLiveCannon();
+        case OBJECT_TYPE_BUILDING: return (mask & TRACE_BUILDING) && IsLiveBuilding();
+        case OBJECT_TYPE_MAPOBJECT: return (mask & TRACE_OBJECT) != 0;
+        case OBJECT_TYPE_FLYER: return (mask & TRACE_FLYER) != 0;
+        default: return false;
+    }
 }
 
 typedef bool (*ENUM_OBJECTS)(const D3DXVECTOR3 &center, CMatrixMapStatic *o, uintptr_t user);
@@ -497,6 +495,7 @@ public:
     // int     GetMaintenancePrc()                             { return m_MaintenancePRC; }
     void SetMaintenanceTime(int time) { m_MaintenanceTime = time; }
 
+    static float ClipShadow(const D3DXVECTOR3 &lo, const D3DXVECTOR3 &hi, float len);
     float GetZLand(double wx, double wy);
     float GetZ(float wx, float wy);
     float GetZInterpolatedLand(float wx, float wy);
@@ -698,10 +697,6 @@ public:
 
     void CalcMapGroupVisibility(void);
 
-    struct SCalcVisRuntime;
-
-    void CheckCandidate(SCalcVisRuntime &cvr, CMatrixMapGroup *g);
-
     DWORD GetCurrentFrame(void) { return m_CurFrame; }
 
     inline void Pause(bool p) {
@@ -721,19 +716,9 @@ public:
 #ifdef MATRIX_HOSTED
     void RestoreGeneratedTextures();
 #endif
+    // The minimap needs every terrain group. The world uses only visible groups.
     void BeforeDrawLandscape(bool all = false);
-    void BeforeDrawLandscapeSurfaces(bool all = false);
-
-    /**
-     * @brief Draws the bottom layer terrain surface.
-     */
     void DrawLandscape(bool all = false);
-
-    /**
-     * @brief Draws terrain surfaces i.e. all those which are not the bottom base layer of terrain.
-     * @param all Not used.
-     */
-    void DrawLandscapeSurfaces(bool all = false);
 
     /**
      * @brief Draws all static objects on the map.
@@ -746,6 +731,12 @@ public:
     void DrawSky(void);
 
 private:
+    std::span<CMatrixMapGroup *const> LandscapeGroups(bool all = false) const {
+        if (all)
+            return {m_Group, size_t(m_GroupSize.x) * m_GroupSize.y};
+        return {m_VisibleGroups, size_t(m_VisibleGroupsCount)};
+    }
+
     enum EScanResult {
         SR_NONE,
         SR_BREAK,

@@ -629,12 +629,8 @@ void CMatrixFlyer::RNeed(DWORD need) {
                               (m_Units[i].m_Type == FLYER_UNIT_VINT && m_Units[i].m_Vint.m_Inversed != 0) ||
                               (m_Units[i].m_Type == FLYER_UNIT_WEAPON && m_Units[i].m_Weapon.m_Inversed != 0);
 
-                // D3DXVECTOR3 light(0,0,-1);
-                // D3DXVec3TransformNormal(&light, &light, &m_Units[i].m_IMatrix);
-                D3DXVECTOR3 light;
-                D3DXVec3TransformNormal(&light, &g_MatrixMap->m_LightMain, &m_Units[i].m_IMatrix);
-                m_Units[i].m_ShadowStencil->Build(*(m_Units[i].m_Graph->VO()), m_Units[i].m_Graph->GetVOFrame(), light,
-                                                  m_Pos.z - g_MatrixMap->m_GroundZBase, invert);
+                m_Units[i].m_ShadowStencil->Build(*m_Units[i].m_Graph, m_Units[i].m_Matrix, m_Units[i].m_IMatrix,
+                                                  g_MatrixMap->m_LightMain, m_Pos.z - g_MatrixMap->m_GroundZBase, invert);
                 m_Units[i].m_ShadowStencil->BeforeRender();
             }
         }

@@ -10,25 +10,19 @@
 #include <math.h>
 
 #include "MatrixEffectBillboard.hpp"
-
-D3D_VB CMatrixEffectBillboard::m_VB;
-int CMatrixEffectBillboard::m_VB_ref;
+#include "../MatrixInstantDraw.hpp"
 
 CMatrixEffectBillboard::CMatrixEffectBillboard(const D3DXVECTOR3 &pos, float radius1, float radius2, DWORD c1, DWORD c2,
                                                float ttl, float delay, const wchar *tex, const D3DXVECTOR3 &dir,
                                                ADD_TAKT addtakt)
-  : CMatrixEffect(), m_Radius1(radius1), m_Radius2(radius2), m_Color1(c1), m_Color2(c2), m_TTL(ttl), m_TTL2(ttl),
-    _m_TTL(INVERT(ttl)), m_Delay(delay), m_Dir(dir), m_AddTaktHandler(addtakt) {
+  : CMatrixEffect(), m_Color1(c1), m_Color2(c2), m_TTL(ttl), m_Delay(delay), _m_TTL(INVERT(ttl)),
+    m_Radius1(radius1), m_Radius2(radius2), m_Dir(dir), m_AddTaktHandler(addtakt) {
     DTRACE();
 
     m_EffectType = EFFECT_BILLBOARD;
 
-    m_Intense = true;
-
     m_Tex = (CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged, tex);
     m_Tex->RefInc();
-
-    CreateGeometry();
 
     m_Mat = g_MatrixMap->GetIdentityMatrix();
     m_Mat._41 = pos.x;
@@ -36,51 +30,6 @@ CMatrixEffectBillboard::CMatrixEffectBillboard(const D3DXVECTOR3 &pos, float rad
     m_Mat._43 = pos.z;
 
     UpdateData();
-}
-
-bool CMatrixEffectBillboard::PrepareDX(void) {
-    DTRACE();
-    if (m_VB)
-        return true;
-
-    SBBoardVertex *v;
-    CREATE_VB(4 * sizeof(SBBoardVertex), BBOARD_FVF, m_VB);
-    if (m_VB == NULL)
-        return false;
-
-    LOCK_VB(m_VB, &v);
-
-    v[1].p.x = -1;
-    v[1].p.y = 1;
-    v[1].p.z = 0;
-    v[1].tu = 0;
-    v[1].tv = 0;
-
-    v[0].p.x = -1;
-    v[0].p.y = -1;
-    v[0].p.z = 0;
-    v[0].tu = 0;
-    v[0].tv = 1;
-
-    v[3].p.x = 1;
-    v[3].p.y = 1;
-    v[3].p.z = 0;
-    v[3].tu = 1;
-    v[3].tv = 0;
-
-    v[2].p.x = 1;
-    v[2].p.y = -1;
-    v[2].p.z = 0;
-    v[2].tu = 1;
-    v[2].tv = 1;
-
-    UNLOCK_VB(m_VB);
-    return true;
-}
-
-void CMatrixEffectBillboard::CreateGeometry(void) {
-    PrepareDX();
-    ++m_VB_ref;
 }
 
 void CMatrixEffectBillboard::UpdateData(void) {
@@ -103,17 +52,8 @@ void CMatrixEffectBillboard::UpdateData(void) {
     m_Mat._33 *= scale;
 }
 
-void CMatrixEffectBillboard::ReleaseGeometry(void) {
-    if ((--m_VB_ref) == 0) {
-        if (IS_VB(m_VB)) {
-            DESTROY_VB(m_VB);
-        }
-    }
-}
-
 CMatrixEffectBillboard::~CMatrixEffectBillboard() {
     DTRACE();
-    ReleaseGeometry();
     m_Tex->RefDecUnload();
 }
 
@@ -123,39 +63,54 @@ void CMatrixEffectBillboard::Release(void) {
     HDelete(CMatrixEffectBillboard, this, m_Heap);
 }
 
-void CMatrixEffectBillboard::Draw(const D3DXMATRIX &m, DWORD color, CTextureManaged *tex, bool intense) {
-    DTRACE();
-
-    if (!IS_VB(m_VB))
+void CMatrixEffectBillboard::Batch::Add(const D3DXMATRIX &m, DWORD color) {
+    // The local quad spans [-1, 1] on each of its two axes.
+    const D3DXVECTOR3 p(m._41, m._42, m._43), x(m._11, m._12, m._13), y(m._21, m._22, m._23);
+    const D3DXVECTOR3 r(std::abs(x.x) + std::abs(y.x), std::abs(x.y) + std::abs(y.y), std::abs(x.z) + std::abs(y.z));
+    if (!g_MatrixMap->m_Camera.IsBoxVisible(p - r, p + r))
         return;
 
-    ASSERT_DX(g_D3DD->SetFVF(BBOARD_FVF));
+    if (!started) {
+        CInstDraw::BeginDraw(IDFVF_V3_C_UV);
+        started = true;
+    }
+    const SVert_V3_C_UV quad[] = {
+        {{}, p - x - y, color, 0, 1}, {{}, p - x + y, color, 0, 0},
+        {{}, p + x - y, color, 1, 1}, {{}, p + x + y, color, 1, 0},
+    };
+    CInstDraw::AddVerts(quad, texture);
+}
+
+void CMatrixEffectBillboard::Batch::Draw(bool additive) {
+    if (!started)
+        return;
 
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE));
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE));
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ZWRITEENABLE, FALSE));
-
-    if (intense)
-        g_D3DD->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_ONE);
-
-    ASSERT_DX(g_D3DD->SetTransform(D3DTS_WORLD, &m));
-
-    ASSERT_DX(g_D3DD->SetTexture(0, tex->Tex()));
-
-    g_D3DD->SetStreamSource(0, GET_VB(m_VB), 0, sizeof(SBBoardVertex));
-    g_D3DD->SetRenderState(D3DRS_TEXTUREFACTOR, color);
-
-    SetTextureStages(TextureStages::Tinted);
-
-    g_D3DD->DrawPrimitive(D3DPT_TRIANGLESTRIP, 0, 2);
-
-    if (intense)
-        g_D3DD->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    ASSERT_DX(g_D3DD->SetRenderState(D3DRS_DESTBLEND, additive ? D3DBLEND_ONE : D3DBLEND_INVSRCALPHA));
+    ASSERT_DX(g_D3DD->SetTransform(D3DTS_WORLD, &g_MatrixMap->GetIdentityMatrix()));
+    SetTextureStages(TextureStages::Sprite);
+    CInstDraw::ActualDraw();
+    if (additive)
+        ASSERT_DX(g_D3DD->SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA));
 }
 
-void CMatrixEffectBillboard::Draw(void) const {
-    DTRACE();
-    Draw(m_Mat, m_Color, m_Tex, m_Intense != 0);
+void CMatrixEffectBillboard::DrawGroup(const CMatrixEffectBillboard *group, int count) {
+    if (!count)
+        return;
+    Batch batch{group->m_Tex};
+    for (int i = 0; i < count; ++i) {
+        ASSERT(group[i].m_Tex == batch.texture);
+        batch.Add(group[i].m_Mat, group[i].m_Color);
+    }
+    batch.Draw();
+}
+
+void CMatrixEffectBillboard::Draw() const {
+    Batch batch{m_Tex};
+    batch.Add(m_Mat, m_Color);
+    batch.Draw(true);
 }
 
 void CMatrixEffectBillboard::Takt(float step) {
@@ -183,17 +138,6 @@ void CMatrixEffectBillboard::Takt(float step) {
 
     if (m_AddTaktHandler) {
         m_AddTaktHandler(this, step);
-    }
-
-    UpdateData();
-}
-
-void CMatrixEffectBillboard::Takt2(float step) {
-    DTRACE();
-
-    m_TTL -= step;
-    if (m_TTL < 0) {
-        m_TTL = m_TTL2;
     }
 
     UpdateData();

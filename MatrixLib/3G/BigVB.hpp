@@ -31,6 +31,8 @@ public:
 
     SBigVBSource(void) : one(-1) {}
 
+    int Page() const { return one; }
+    int Base() const { return base; }
     int Select(CBigVB<V> *bvb);  // SetStreamSource...
 
     void Invalidate(CBigVB<V> *bvb);

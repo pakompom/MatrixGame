@@ -40,7 +40,6 @@ CMatrixEffectDust::CMatrixEffectDust(const D3DXVECTOR2 &pos, const D3DXVECTOR2 &
                 D3DXVECTOR3(m_Dirs[i].x, m_Dirs[i].y, 0),
                 NULL);
 
-        m_BBoards[i].m_Intense = false;
         m_Dirs[i] *= DUST_SPEED_K;
     }
 }
@@ -57,20 +56,13 @@ void CMatrixEffectDust::BeforeDraw(void) {
     m_BBoards[0].BeforeDraw();
 
     SETFLAG(m_before_draw_done, BDDF_DUST);
-
-    // for (int i=0; i<DUST_BILLS_CNT; ++i)
-    //{
-    //    m_BBoards[i].BeforeDraw();
-    //}
 }
 
 void CMatrixEffectDust::Draw() const
 {
     DTRACE();
 
-    for (int i = 0; i < DUST_BILLS_CNT; ++i) {
-        m_BBoards[i].Draw();
-    }
+    CMatrixEffectBillboard::DrawGroup(m_BBoards, DUST_BILLS_CNT);
 }
 
 void CMatrixEffectDust::Takt(float time) {

@@ -1,4 +1,6 @@
-// MatrixGame modification: add filterable SG_PIXELFORMAT_RGB565 for host bitmaps.
+// MatrixGame modifications: filterable SG_PIXELFORMAT_RGB565 for host bitmaps,
+// independent GL texture and sampler updates, cached vertex attribute divisors,
+// and GLES depth/stencil invalidation only when the attachment is present.
 #if defined(SOKOL_IMPL) && !defined(SOKOL_GFX_IMPL)
 #define SOKOL_GFX_IMPL
 #endif
@@ -12123,7 +12125,8 @@ _SOKOL_PRIVATE void _sg_gl_cache_bind_texture_sampler(int8_t gl_tex_slot, GLenum
     }
     _SG_GL_CHECK_ERROR();
     _sg_gl_cache_texture_sampler_bind_slot* slot = &_sg.gl.cache.texture_samplers[gl_tex_slot];
-    if ((slot->target != target) || (slot->texture != texture) || (slot->sampler != sampler)) {
+    const bool texture_changed = (slot->target != target) || (slot->texture != texture);
+    if (texture_changed || (slot->sampler != sampler)) {
         _sg_gl_cache_active_texture((GLenum)(GL_TEXTURE0 + gl_tex_slot));
         // if the target has changed, clear the previous binding on that target
         if ((target != slot->target) && (slot->target != 0)) {
@@ -12132,15 +12135,17 @@ _SOKOL_PRIVATE void _sg_gl_cache_bind_texture_sampler(int8_t gl_tex_slot, GLenum
             _sg_stats_inc(gl.num_bind_texture);
         }
         // apply new binding (can be 0 to unbind)
-        if (target != 0) {
+        if (texture_changed && (target != 0)) {
             glBindTexture(target, texture);
             _SG_GL_CHECK_ERROR();
             _sg_stats_inc(gl.num_bind_texture);
         }
         // apply new sampler (can be 0 to unbind)
-        glBindSampler((GLuint)gl_tex_slot, sampler);
-        _SG_GL_CHECK_ERROR();
-        _sg_stats_inc(gl.num_bind_sampler);
+        if (slot->sampler != sampler) {
+            glBindSampler((GLuint)gl_tex_slot, sampler);
+            _SG_GL_CHECK_ERROR();
+            _sg_stats_inc(gl.num_bind_sampler);
+        }
 
         slot->target = target;
         slot->texture = texture;
@@ -13525,7 +13530,7 @@ _SOKOL_PRIVATE void _sg_gl_end_render_pass(const _sg_attachments_ptrs_t* atts) {
                 invalidate_atts[att_index++] = (GLenum)(GL_COLOR_ATTACHMENT0 + i);
             }
         }
-        if (!atts->ds_view) {
+        if (atts->ds_view) {
             if (_sg.gl.depth_store_action == SG_STOREACTION_DONTCARE) {
                 invalidate_atts[att_index++] = GL_DEPTH_ATTACHMENT;
             }
@@ -13898,8 +13903,12 @@ _SOKOL_PRIVATE bool _sg_gl_apply_bindings(_sg_bindings_ptrs_t* bnd) {
                         glVertexAttribIPointer(attr_index, attr->size, attr->type, attr->stride, (const GLvoid*)(GLintptr)vb_offset);
                     }
                     _sg_stats_inc(gl.num_vertex_attrib_pointer);
-                    glVertexAttribDivisor(attr_index, (GLuint)attr->divisor);
-                    _sg_stats_inc(gl.num_vertex_attrib_divisor);
+                    // A pointer change on the same active attribute does
+                    // not affect the per-instance divisor stored in the VAO.
+                    if ((cache_attr->gl_attr.vb_index == -1) || (cache_attr->gl_attr.divisor != attr->divisor)) {
+                        glVertexAttribDivisor(attr_index, (GLuint)attr->divisor);
+                        _sg_stats_inc(gl.num_vertex_attrib_divisor);
+                    }
                     cache_attr_dirty = true;
                 }
                 if (cache_attr->gl_attr.vb_index == -1) {

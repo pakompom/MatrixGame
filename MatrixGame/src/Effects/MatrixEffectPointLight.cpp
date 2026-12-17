@@ -3,10 +3,13 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <algorithm>
 #include <new>
+#include <type_traits>
 
 #include "MatrixEffect.hpp"
 #include "../MatrixMap.hpp"
+#include "../TerrainStrip.hpp"
 #include <math.h>
 
 #include "MatrixEffectPointLight.hpp"
@@ -112,15 +115,12 @@ SPL_VBIB *SPL_VBIB::GetCreate(int vbsize, int ibsize, DWORD fvf) {
 ////////////////////////////////////////////////////////////////////////////////
 
 CMatrixEffectPointLight::CMatrixEffectPointLight(const D3DXVECTOR3 &pos, float r, DWORD color, bool drawbill)
-  : CMatrixEffect(), m_Pos(pos), m_Radius(r), m_Color(color), m_Bill(0), m_Time(0)
+  : CMatrixEffect(), m_Pos(pos), m_Radius(r), m_Color(color), m_Time(0), m_DX(nullptr), m_Bill(nullptr)
 {
     DTRACE();
 
     m_EffectType = EFFECT_POINT_LIGHT;
     ELIST_ADD(EFFECT_POINT_LIGHT);
-
-    m_RealDisp.x = 0;
-    m_RealDisp.y = 0;
 
     if (!g_Config.m_VertexLight) {
         m_Tex = (CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged, TEXTURE_PATH_POINTLIGHT);
@@ -129,7 +129,6 @@ CMatrixEffectPointLight::CMatrixEffectPointLight(const D3DXVECTOR3 &pos, float r
         m_Tex = NULL;
     }
 
-    m_Bill = NULL;
     if (drawbill) {
         m_Bill = (CBillboard *)HAlloc(sizeof(CBillboard), m_Heap);
         if (m_BBTextures[BBT_POINTLIGHT].IsIntense()) {
@@ -141,14 +140,6 @@ CMatrixEffectPointLight::CMatrixEffectPointLight(const D3DXVECTOR3 &pos, float r
                                            &m_BBTextures[BBT_POINTLIGHT].bbt);
         }
     }
-
-    // m_Strips = (SPointLightStrip *)HAlloc(sizeof(SPointLightStrip) * 16, m_Heap);
-    // m_StripsCnt = 0;
-    // m_StripsMax = 16;
-
-    // xxx = 0;
-
-    m_DX = NULL;
 
     UpdateData();
 }
@@ -187,404 +178,82 @@ CMatrixEffectPointLight::~CMatrixEffectPointLight() {
     // HFree(m_Strips, m_Heap);
 }
 
-void CMatrixEffectPointLight::BuildLand(void) {
+template <class Vertex>
+void CMatrixEffectPointLight::BuildLand() {
     DTRACE();
-
-    typedef struct {
-        D3DXVECTOR3 p;
-        float tu0, tv0;
-        float tu1;
-        DWORD outside;
-        int index;
-        SMatrixMapPoint *mp;
+    constexpr bool vertexLight = std::is_same_v<Vertex, SPointLightVertexV>;
+    struct Sample : TerrainSample {
+        D3DXVECTOR3 pos;
+        SMatrixMapPoint *point = nullptr;
         float lum;
-    } STempVertex;
+    };
 
-    CRect mr(Float2Int((m_Pos.x - m_Radius) * INVERT(GLOBAL_SCALE)) - 1,
-             Float2Int((m_Pos.y - m_Radius) * INVERT(GLOBAL_SCALE)) - 1,
-             1 + Float2Int((m_Pos.x + m_Radius) * INVERT(GLOBAL_SCALE)),
-             1 + Float2Int((m_Pos.y + m_Radius) * INVERT(GLOBAL_SCALE)));
+    const int left = Float2Int((m_Pos.x - m_Radius) * INVERT(GLOBAL_SCALE)) - 1;
+    const int top = Float2Int((m_Pos.y - m_Radius) * INVERT(GLOBAL_SCALE)) - 1;
+    const int width = Float2Int((m_Pos.x + m_Radius) * INVERT(GLOBAL_SCALE)) + 2 - left;
+    const int height = Float2Int((m_Pos.y + m_Radius) * INVERT(GLOBAL_SCALE)) + 2 - top;
+    m_RealDisp = {left * GLOBAL_SCALE, top * GLOBAL_SCALE};
+    const D3DXVECTOR3 center(m_Pos.x - m_RealDisp.x, m_Pos.y - m_RealDisp.y, m_Pos.z);
+    const float invRadius = INVERT(m_Radius);
 
-    int x, y;
-    const int da_size_x = (mr.right - mr.left + 1);
-    const int da_size_y = (mr.bottom - mr.top + 1);
-    const int da_size = da_size_y * da_size_x;
-
-    // A disconnected strip may add two degenerate indices before a quad.
-    std::vector<STempVertex> points(da_size);
-    std::vector<SPointLightVertex> vertices(da_size);
-    std::vector<WORD> indices(static_cast<std::size_t>(da_size) * 6);
-#define ADDVERT(v)                                 \
-    if (v->index < 0) {                            \
-        v->index = cidx++;                         \
-        verts->p = v->p;                           \
-        verts->tu0 = v->tu0;                       \
-        verts->tv0 = v->tv0;                       \
-        /*verts->color = m_Color;*/                \
-        verts->color = 0;                          \
-        verts->tu1 = v->tu1;                       \
-        verts->tv1 = 0.5f;                         \
-        if (v->mp != NULL) {                       \
-            light.lum = v->lum;                    \
-            light.mp = v->mp;                      \
-            m_PointLum.push_back(light);           \
-        }                                          \
-        ++verts;                                   \
-        ++m_NumVerts;                              \
-    }                                              \
-    else {                                         \
-        if (v->index < midx)                       \
-            midx = v->index;                       \
-        if (v->index > (midx + madx))              \
-            madx = v->index - midx;                \
-    }
-
-    STempVertex *tv = points.data();
-
-    float k = INVERT(m_Radius);
-
-    SMatrixMapPoint *mp = g_MatrixMap->PointGet(mr.left, mr.top);
-    int addmp = g_MatrixMap->m_Size.x - (mr.right - mr.left);
-
-    m_RealDisp.x = mr.left * GLOBAL_SCALE;
-    m_RealDisp.y = mr.top * GLOBAL_SCALE;
-
-    D3DXVECTOR3 mypos;
-    mypos.x = m_Pos.x - m_RealDisp.x;
-    mypos.y = m_Pos.y - m_RealDisp.y;
-    mypos.z = m_Pos.z;
-
-    for (y = mr.top; y <= mr.bottom; ++y) {
-        for (x = mr.left; x <= mr.right; ++x, ++tv, ++mp) {
-            tv->p.x = GLOBAL_SCALE * (x - mr.left);
-            tv->p.y = GLOBAL_SCALE * (y - mr.top);
-            if (x >= 0 && x <= g_MatrixMap->m_Size.x && y >= 0 && y <= g_MatrixMap->m_Size.y) {
-                tv->mp = mp;
-                tv->p.z = g_MatrixMap->PointGet(x, y)->z + POINTLIGHT_ALTITUDE;
-                if (tv->p.z < WATER_LEVEL)
-                    tv->p.z = WATER_LEVEL;
+    // Keep the part over open water, but only real map points receive light.
+    std::vector<Sample> grid(width * height);
+    for (int y = 0; y < height; ++y) {
+        for (int x = 0; x < width; ++x) {
+            auto &sample = grid[y * width + x];
+            sample.pos = {x * GLOBAL_SCALE, y * GLOBAL_SCALE, WATER_LEVEL};
+            const int mx = left + x, my = top + y;
+            if (mx >= 0 && mx <= g_MatrixMap->m_Size.x && my >= 0 && my <= g_MatrixMap->m_Size.y) {
+                sample.point = g_MatrixMap->PointGet(mx, my);
+                sample.pos.z = std::max(WATER_LEVEL, sample.point->z + POINTLIGHT_ALTITUDE);
             }
-            else {
-                tv->p.z = WATER_LEVEL;
-                tv->mp = NULL;
-            }
-
-            D3DXVECTOR3 dd((mypos - tv->p) * k);
-
-            tv->lum = (1.0f - (D3DXVec3LengthSq(&dd)));
-
-            dd = dd * 0.5f + D3DXVECTOR3(0.5f, 0.5f, 0.5f);
-
-            tv->tu0 = dd.x;
-            tv->tv0 = dd.y;
-
-            tv->tu1 = dd.z;
-
-            if (tv->lum < 0) {
-                tv->outside = true;
-                tv->lum = 0;
-            }
-            else
-                tv->outside = false;
-            tv->index = -1;
+            const auto delta = (center - sample.pos) * invRadius;
+            const float lum = 1.0f - D3DXVec3LengthSq(&delta);
+            sample.outside = lum < 0;
+            sample.lum = std::max(0.0f, lum);
         }
-        mp += addmp;
     }
 
-    m_NumVerts = 0;
-    int idxscnt = 0;
-
-    bool strip_in_progress = false;
-
-    tv = points.data();
-
-    //    SPointLightStrip *strips = STRIPS();
-    SPointLightVertex *verts = vertices.data();
-    WORD *idxs = indices.data();
-
-    int cidx = 0;
-    int midx = da_size;
-    int madx = 0;
-    for (y = 0; y < (da_size_y - 1); ++y) {
-        for (x = 0; x < (da_size_x - 1); ++x, ++tv) {
-            if (tv->outside && (tv + 1)->outside && (tv + da_size_x)->outside && (tv + da_size_x + 1)->outside) {
-                strip_in_progress = false;
-                continue;
-            }
-
-            STempVertex *tv0 = tv + da_size_x;
-            STempVertex *tv1 = tv;
-            STempVertex *tv2 = tv + da_size_x + 1;
-            STempVertex *tv3 = tv + 1;
-
-            SMapPointLight light;
-
-            ADDVERT(tv0);
-            ADDVERT(tv1);
-            ADDVERT(tv2);
-            ADDVERT(tv3);
-
-            if (strip_in_progress) {
-                *(DWORD *)idxs = tv2->index | (tv3->index << 16);
-                idxscnt += 2;
-                idxs += 2;
-            }
-            else {
-                if (idxscnt > 0) {
-                    *(DWORD *)idxs = *(idxs - 1) | (tv0->index << 16);
-                    idxscnt += 2;
-                    idxs += 2;
-                }
-
-                *(DWORD *)(idxs + 0) = tv0->index | (tv1->index << 16);
-                *(DWORD *)(idxs + 2) = tv2->index | (tv3->index << 16);
-
-                idxs += 4;
-                idxscnt += 4;
-                strip_in_progress = true;
-            }
+    std::vector<Vertex> vertices;
+    vertices.reserve(grid.size());
+    auto emit = [&](const Sample &sample) {
+        if (sample.point)
+            m_PointLum.push_back({sample.point, sample.lum, 0, 0, 0});
+        if constexpr (vertexLight) {
+            const DWORD alpha = Float2Int(sample.lum * 255);
+            vertices.push_back({sample.pos, (alpha << 24) | 0x00FFFFFF});
         }
-        strip_in_progress = false;
-        ++tv;
-    }
-
-    if (m_NumVerts == 0) {
+        else {
+            const auto uv = (center - sample.pos) * invRadius * 0.5f + D3DXVECTOR3(0.5f, 0.5f, 0.5f);
+            vertices.push_back({sample.pos, 0, uv.x, uv.y, uv.z, 0.5f});
+        }
+    };
+    const auto indices = BuildTerrainStrip(grid, width, emit, [](int, int) { return true; });
+    m_NumVerts = int(vertices.size());
+    if (!m_NumVerts)
         return;
-    }
 
-    int sz = (m_NumVerts) * sizeof(SPointLightVertex);
-    int szi = idxscnt * sizeof(WORD);
+    m_NumTris = int(indices.size()) - 2;
+    const int vbSize = m_NumVerts * sizeof(Vertex);
+    const int ibSize = int(indices.size()) * sizeof(WORD);
+    if (!m_DX)
+        m_DX = SPL_VBIB::GetCreate(vbSize, ibSize, vertexLight ? POINTLIGHT_FVF_V : POINTLIGHT_FVF);
 
-    if (m_DX == NULL) {
-        m_DX = SPL_VBIB::GetCreate(sz, szi, POINTLIGHT_FVF);
-    }
-
-    m_NumTris = idxscnt - 2;
-
-    void *buf;
-
-    buf = m_DX->LockVB(sz);
-    if (buf == NULL) {
+    void *vb = m_DX->LockVB(vbSize);
+    if (!vb) {
         m_DX->DX_Free();
         return;
     }
-
-    memcpy(buf, vertices.data(), sz);
+    memcpy(vb, vertices.data(), vbSize);
     m_DX->UnLockVB();
 
-    buf = m_DX->LockIB(szi);
-    if (buf == NULL) {
+    void *ib = m_DX->LockIB(ibSize);
+    if (!ib) {
         m_DX->DX_Free();
         return;
     }
-
-    memcpy(buf, indices.data(), szi);
+    memcpy(ib, indices.data(), ibSize);
     m_DX->UnLockIB();
-
-#undef ADDVERT
-#undef STRIPS
-}
-
-void CMatrixEffectPointLight::BuildLandV(void) {
-    DTRACE();
-
-    typedef struct {
-        D3DXVECTOR3 p;
-        DWORD outside;
-        int index;
-        SMatrixMapPoint *mp;
-        float lum;
-    } STempVertex;
-
-    CRect mr(Float2Int((m_Pos.x - m_Radius) * INVERT(GLOBAL_SCALE)) - 1,
-             Float2Int((m_Pos.y - m_Radius) * INVERT(GLOBAL_SCALE)) - 1,
-             1 + Float2Int((m_Pos.x + m_Radius) * INVERT(GLOBAL_SCALE)),
-             1 + Float2Int((m_Pos.y + m_Radius) * INVERT(GLOBAL_SCALE)));
-
-    int x, y;
-    const int da_size_x = (mr.right - mr.left + 1);
-    const int da_size_y = (mr.bottom - mr.top + 1);
-    const int da_size = da_size_y * da_size_x;
-
-    // A disconnected strip may add two degenerate indices before a quad.
-    std::vector<STempVertex> points(da_size);
-    std::vector<SPointLightVertexV> vertices(da_size);
-    std::vector<WORD> indices(static_cast<std::size_t>(da_size) * 6);
-#define ADDVERT(v)                                                   \
-    if (v->index < 0) {                                              \
-        v->index = cidx++;                                           \
-        verts->p = v->p;                                             \
-        /*verts->color = m_Color;*/                                  \
-        verts->color = (Float2Int(v->lum * 255) << 24) | 0x00FFFFFF; \
-        if (v->mp != NULL) {                                         \
-            light.lum = v->lum;                                      \
-            light.mp = v->mp;                                        \
-            m_PointLum.push_back(light);                             \
-        }                                                            \
-        ++verts;                                                     \
-        ++m_NumVerts;                                                \
-    }                                                                \
-    else {                                                           \
-        if (v->index < midx)                                         \
-            midx = v->index;                                         \
-        if (v->index > (midx + madx))                                \
-            madx = v->index - midx;                                  \
-    }
-
-    STempVertex *tv = points.data();
-
-    float k = INVERT(m_Radius);
-
-    SMatrixMapPoint *mp = g_MatrixMap->PointGet(mr.left, mr.top);
-    int addmp = g_MatrixMap->m_Size.x - (mr.right - mr.left);
-
-    m_RealDisp.x = mr.left * GLOBAL_SCALE;
-    m_RealDisp.y = mr.top * GLOBAL_SCALE;
-
-    D3DXVECTOR3 mypos;
-    mypos.x = m_Pos.x - m_RealDisp.x;
-    mypos.y = m_Pos.y - m_RealDisp.y;
-    mypos.z = m_Pos.z;
-
-    for (y = mr.top; y <= mr.bottom; ++y) {
-        for (x = mr.left; x <= mr.right; ++x, ++tv, ++mp) {
-            tv->p.x = GLOBAL_SCALE * (x - mr.left);
-            tv->p.y = GLOBAL_SCALE * (y - mr.top);
-            if (x >= 0 && x <= g_MatrixMap->m_Size.x && y >= 0 && y <= g_MatrixMap->m_Size.y) {
-                tv->mp = mp;
-                tv->p.z = mp->z + POINTLIGHT_ALTITUDE;
-                if (tv->p.z < WATER_LEVEL)
-                    tv->p.z = WATER_LEVEL;
-            }
-            else {
-                tv->p.z = WATER_LEVEL;
-                tv->mp = NULL;
-            }
-
-            D3DXVECTOR3 dd((mypos - tv->p) * k);
-
-            // if (tv->mp && D3DXVec3Dot(&dd, &mp->n) < 0)
-            //{
-            //    tv->outside = true;
-            //    tv->lum = 0;
-
-            //} else
-            {
-                tv->lum = (1.0f - (D3DXVec3LengthSq(&dd)));
-
-                if (tv->lum < 0) {
-                    tv->outside = true;
-                    tv->lum = 0;
-                }
-                else
-                    tv->outside = false;
-            }
-            tv->index = -1;
-        }
-        mp += addmp;
-    }
-
-    m_NumVerts = 0;
-    int idxscnt = 0;
-
-    bool strip_in_progress = false;
-
-    tv = points.data();
-
-    SPointLightVertexV *verts = vertices.data();
-    WORD *idxs = indices.data();
-
-    int cidx = 0;
-    int midx = da_size;
-    int madx = 0;
-    for (y = 0; y < (da_size_y - 1); ++y) {
-        for (x = 0; x < (da_size_x - 1); ++x, ++tv) {
-            if (tv->outside && (tv + 1)->outside && (tv + da_size_x)->outside && (tv + da_size_x + 1)->outside) {
-                strip_in_progress = false;
-                continue;
-            }
-
-            STempVertex *tv0 = tv + da_size_x;
-            STempVertex *tv1 = tv;
-            STempVertex *tv2 = tv + da_size_x + 1;
-            STempVertex *tv3 = tv + 1;
-
-            SMapPointLight light;
-
-            ADDVERT(tv0);
-            ADDVERT(tv1);
-            ADDVERT(tv2);
-            ADDVERT(tv3);
-
-            if (strip_in_progress) {
-                *(DWORD *)idxs = tv2->index | (tv3->index << 16);
-                idxscnt += 2;
-                idxs += 2;
-            }
-            else {
-                if (idxscnt > 0) {
-                    *(DWORD *)idxs = *(idxs - 1) | (tv0->index << 16);
-                    idxscnt += 2;
-                    idxs += 2;
-                }
-
-                *(DWORD *)(idxs + 0) = tv0->index | (tv1->index << 16);
-                *(DWORD *)(idxs + 2) = tv2->index | (tv3->index << 16);
-
-                idxs += 4;
-                idxscnt += 4;
-                strip_in_progress = true;
-            }
-        }
-        strip_in_progress = false;
-        ++tv;
-    }
-
-    if (m_NumVerts == 0) {
-        return;
-    }
-    m_NumTris = idxscnt - 2;
-
-    int sz = (m_NumVerts) * sizeof(SPointLightVertexV);
-    int szi = idxscnt * sizeof(WORD);
-
-    if (m_DX == NULL) {
-        m_DX = SPL_VBIB::GetCreate(sz, szi, POINTLIGHT_FVF_V);
-    }
-
-    //#ifdef _DEBUG
-    //    for (int ii=0;ii<m_NumVerts;++ii)
-    //    {
-    //
-    //        D3DXVECTOR3 p(m_RealDisp.x + vertices.data()[ii].p.x, m_RealDisp.y+vertices.data()[ii].p.y, vertices.data()[ii].p.z);
-    //        CHelper::Create(1,0)->Line(p, D3DXVECTOR3(0,0,10) + p);
-    //
-    //
-    //    }
-    //#endif
-
-    void *buf;
-
-    buf = m_DX->LockVB(sz);
-    if (buf == NULL) {
-        m_DX->DX_Free();
-        return;
-    }
-
-    memcpy(buf, vertices.data(), sz);
-    m_DX->UnLockVB();
-
-    buf = m_DX->LockIB(szi);
-    if (buf == NULL) {
-        m_DX->DX_Free();
-        return;
-    }
-
-    memcpy(buf, indices.data(), szi);
-    m_DX->UnLockIB();
-
-#undef ADDVERT
-#undef STRIPS
 }
 
 void CMatrixEffectPointLight::UpdateData(void) {
@@ -599,10 +268,10 @@ void CMatrixEffectPointLight::UpdateData(void) {
 
     // RemoveColorData();
     if (g_Config.m_VertexLight) {
-        BuildLandV();
+        BuildLand<SPointLightVertexV>();
     }
     else {
-        BuildLand();
+        BuildLand<SPointLightVertex>();
     }
     AddColorData();
     g_MatrixMap->MarkNeedRecalcTerainColor();

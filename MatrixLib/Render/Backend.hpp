@@ -33,6 +33,7 @@ struct DrawState {
     std::array<Sampler, MaxStages> samplers{};
     std::array<Stage, MaxStages> stages{};
     MaterialPlan plan{};
+    std::span<const PropInstance> props;
     std::array<D3DMATRIX, TransformCount> matrix{};
     D3DMATERIAL9 material{};
     D3DLIGHT9 light{};
@@ -53,6 +54,7 @@ struct Batch {
     const void* indices;
     D3DFORMAT indexFormat;
     UINT vertexCount{}; // Explicit size of an indexed draw's transient vertex array.
+    const D3DXVECTOR4* shadow{};
 };
 
 struct Frame {
@@ -67,7 +69,7 @@ uint32_t generation() noexcept;
 bool hardware() noexcept;
 bool inverted() noexcept;
 void resetBackend() noexcept;
-void flush();
+void flush(bool endScene = false);
 void clear(DWORD flags, DWORD color, float z, DWORD stencil);
 void enqueue(const DrawState& state, const Batch& draw);
 void uploadTarget(Image& image);

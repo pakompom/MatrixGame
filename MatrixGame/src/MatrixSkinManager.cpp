@@ -1518,6 +1518,11 @@ void SMatrixSkin::Prepare2Ordinal(void) {
     m_SetupTex = obj_ord_tex2;
 }
 
+bool SMatrixSkin::CanInstance() const {
+    // Only the single-pass TintedLit branch has one UV and a per-object tint.
+    return m_SetupStages == obj_ord4 && !m_TexGloss && !m_TexMask;
+}
+
 void SMatrixSkin::Prepare(GSParam gsp) {
     m_SetupClear = obj_clear;
     m_SetupTexShadow = obj_shadow;

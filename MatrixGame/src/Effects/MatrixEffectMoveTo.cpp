@@ -42,10 +42,6 @@ void SPointMoveTo::Change(CMatrixEffectMoveto *host, int i, float k) {
     m._43 = lz + MOVETO_Z * z;
 }
 
-void SPointMoveTo::Draw(const CMatrixEffectMoveto *host) const {
-    CMatrixEffectBillboard::Draw(m, 0xFFFFFFFF, host->m_Tex, false);
-}
-
 CTextureManaged *CMatrixEffectMoveto::m_Tex;
 int CMatrixEffectMoveto::m_RefCnt;
 
@@ -63,8 +59,6 @@ CMatrixEffectMoveto::CMatrixEffectMoveto(const D3DXVECTOR3 &pos) : CMatrixEffect
     }
     ++m_RefCnt;
 
-    CMatrixEffectBillboard::CreateGeometry();
-
     ELIST_ADD(EFFECT_MOVETO);
 }
 
@@ -75,7 +69,6 @@ CMatrixEffectMoveto::~CMatrixEffectMoveto() {
         m_Tex->RefDecUnload();
         m_Tex = NULL;
     }
-    CMatrixEffectBillboard::ReleaseGeometry();
 }
 
 void CMatrixEffectMoveto::Takt(float step) {
@@ -100,12 +93,10 @@ void CMatrixEffectMoveto::Draw(void) const
 {
     DTRACE();
 
-    if (!IS_VB(CMatrixEffectBillboard::m_VB))
-        return;
-
-    for (int i = 0; i < 6; ++i) {
-        m_Pts[i].Draw(this);
-    }
+    CMatrixEffectBillboard::Batch batch{m_Tex};
+    for (const auto &point : m_Pts)
+        batch.Add(point.m, 0xFFFFFFFF);
+    batch.Draw();
 }
 
 void CMatrixEffectMoveto::Release(void) {
@@ -115,6 +106,5 @@ void CMatrixEffectMoveto::Release(void) {
 }
 
 void CMatrixEffectMoveto::BeforeDraw(void) {
-    CMatrixEffectBillboard::PrepareDX();
     m_Tex->Preload();
 }

@@ -4,16 +4,24 @@
 // Refer to the LICENSE file included
 
 #pragma once
+#include <type_traits>
+#include <vector>
 
 class CMatrixMapObject;
 class MapReader;
 
 class CMatrixShadowProj : public CVOShadowProj {
-    int m_DrawFrame;
+    DWORD m_DrawFrame;
     CMatrixMapStatic *m_Owner;
+    D3DXVECTOR3 m_BoundsMin{}, m_BoundsMax{};
 
 public:
-    bool AlreadyDraw(void);
+    bool ShouldDraw();
+    void UpdateBounds();
+#ifdef MATRIX_HOSTED
+    bool HasStaticGeometry() const { return m_preVB.Page() >= 0; }
+    static void DrawStencil(std::vector<CMatrixShadowProj *> &shadows);
+#endif
     void ReadGeometry(MapReader &raw);
 
     CMatrixMapStatic *GetOwner(void) { return m_Owner; }
@@ -38,21 +46,44 @@ public:
 
 void ShadowProjBuildGeom(CVOShadowProj &sp, CVectorObjectAnim &obj, int noframe, const D3DXMATRIX &objma,
                          const D3DXMATRIX &iobjma, D3DXVECTOR3 &light, int mapradius, bool join_to_group);
-void ShadowProjBuildGeomList(CVOShadowProj &sp, int cnt, CVectorObjectAnim **obj, const int *noframe,
-                             const D3DXMATRIX *wm, const D3DXMATRIX &objma, const D3DXMATRIX &iobjma,
-                             D3DXVECTOR3 &light, int mapradius, bool join_to_group);
+void ShadowProjBuildTexture(CVOShadowProj &sp, CVectorObjectAnim &obj, const D3DXMATRIX &inverse,
+                            int texsize, bool doclip, CMatrixMapObject *special);
 
-void ShadowProjBuildTexture(CMatrixMapObject *mo, CVOShadowProj &sp, CVectorObjectAnim &obj, int noframe,
-                            const D3DXMATRIX &iobjma, int texsize, bool doclip);
-void ShadowProjBuildTexture(CVOShadowProj &sp, CVectorObjectAnim &obj, int noframe, const D3DXMATRIX &iobjma,
-                            D3DXVECTOR3 &light, int texsize, bool doclip);
-void ShadowProjBuildTextureList(CVOShadowProj &sp, int cnt, CVectorObjectAnim **obj, CTexture *tex, int *noframe,
-                                D3DXMATRIX *wm, const D3DXMATRIX &objma, const D3DXMATRIX &iobjma, D3DXVECTOR3 &light,
-                                int texsize);
+void ShadowProjBuildUnits(CVOShadowProj &shadow, int count, CVectorObjectAnim **models, const int *frames,
+                          const D3DXMATRIX *local, const SObjectCore &core, DWORD request, int textureSize, bool grouped);
 
-void ShadowProjBuildFull(CVOShadowProj &sp, CVectorObjectAnim &obj, int noframe, const D3DXMATRIX &objma,
-                         const D3DXMATRIX &iobjma, D3DXVECTOR3 &light, int mapradius, int texsize, bool doclip,
-                         bool render_texture, bool join_to_group);
-void ShadowProjBuildFullList(CVOShadowProj &sp, int cnt, CVectorObjectAnim **obj, CTexture *tex, int *noframe,
-                             D3DXMATRIX *wm, const D3DXMATRIX &objma, const D3DXMATRIX &iobjma, D3DXVECTOR3 &light,
-                             int mapradius, int texsize /*,wchar * texid*/, bool join_to_group);
+// Robots render their own receivers. Cannons register theirs with the map groups.
+// Gather the same pose once even when both geometry and texture need refreshing.
+template<class Shadow, class Unit, size_t N>
+void UpdateUnitShadow(Shadow *&shadow, const Unit (&units)[N], int count, const SObjectCore &core,
+                      EShadowType type, DWORD request, int textureSize) {
+    constexpr bool grouped = std::is_same_v<Shadow, CMatrixShadowProj>;
+    if (request & MR_ShadowProjGeom) {
+        if (type != SHADOW_PROJ_DYNAMIC) {
+            if (shadow) HDelete(Shadow, shadow, g_MatrixHeap);
+            shadow = nullptr;
+            return;
+        }
+        if (!shadow) {
+            if constexpr (grouped)
+                shadow = HNew(g_MatrixHeap) Shadow(g_MatrixHeap, core.m_Object);
+            else
+                shadow = HNew(g_MatrixHeap) Shadow(g_MatrixHeap);
+        }
+    }
+    if (!shadow) return;
+    CVectorObjectAnim *models[N];
+    int frames[N];
+    D3DXMATRIX local[N];
+    for (int i = 0; i < count; ++i) {
+        models[i] = units[i].m_Graph;
+        ASSERT(models[i] && models[i]->VO());
+        frames[i] = models[i]->GetVOFrame();
+        local[i] = units[i].m_Matrix * core.m_IMatrix;
+    }
+    ShadowProjBuildUnits(*shadow, count, models, frames, local, core, request, textureSize, grouped);
+    if (!shadow->IsProjected()) {
+        HDelete(Shadow, shadow, g_MatrixHeap);
+        shadow = nullptr;
+    }
+}

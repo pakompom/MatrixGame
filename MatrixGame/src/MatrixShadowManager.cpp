@@ -8,6 +8,7 @@
 #include "MatrixMap.hpp"
 #include "MapReader.hpp"
 #include "MatrixShadowManager.hpp"
+#include "TerrainStrip.hpp"
 #include "MatrixObject.hpp"
 
 CMatrixShadowProj::~CMatrixShadowProj() {
@@ -21,17 +22,34 @@ CMatrixShadowProj::~CMatrixShadowProj() {
     }
 }
 
-bool CMatrixShadowProj::AlreadyDraw(void) {
-    if (m_DrawFrame == g_MatrixMap->GetCurrentFrame())
-        return true;
-    m_DrawFrame = g_MatrixMap->GetCurrentFrame();
-    return false;
+bool CMatrixShadowProj::ShouldDraw() {
+    const auto frame = g_MatrixMap->GetCurrentFrame();
+    if (m_DrawFrame == frame) return false;
+    m_DrawFrame = frame;
+    // Keep an untextured receiver eligible so the group requests its texture.
+    return !GetTexture() || (m_VertCnt && g_MatrixMap->m_Camera.IsBoxVisible(m_BoundsMin, m_BoundsMax));
+}
+
+void CMatrixShadowProj::UpdateBounds() {
+    if (!m_VertCnt) return;
+    m_BoundsMin = m_BoundsMax = m_preVB.verts[0].v;
+    for (int i = 1; i < m_VertCnt; ++i)
+        AddSphereToBox(m_BoundsMin, m_BoundsMax, m_preVB.verts[i].v, 0);
+    const D3DXVECTOR3 offset(m_DX, m_DY, 0);
+    m_BoundsMin += offset;
+    m_BoundsMax += offset;
 }
 
 void CMatrixShadowProj::ReadGeometry(MapReader &raw) {
     const auto minp = raw.read<CPoint>();
     m_DX = minp.x * GLOBAL_SCALE;
     m_DY = minp.y * GLOBAL_SCALE;
+
+#ifdef MATRIX_HOSTED
+    // Immutable receivers share the identity transform when batched.
+    const D3DXVECTOR3 offset(m_DX, m_DY, 0);
+    m_DX = m_DY = 0;
+#endif
 
     struct Point {
         WORD x, y;
@@ -59,20 +77,73 @@ void CMatrixShadowProj::ReadGeometry(MapReader &raw) {
         D3DXVECTOR3 N;
         g_MatrixMap->GetNormal(&N, (point.x) * GLOBAL_SCALE, (point.y) * GLOBAL_SCALE);
         m_preVB.verts[i].v += N * 0.1f;
-
+#ifdef MATRIX_HOSTED
+        m_preVB.verts[i].v += offset;
+#endif
         m_preVB.verts[i].tu = point.tu;
         m_preVB.verts[i].tv = point.tv;
     }
 
-    // m_preIB.inds = (WORD *)HAlloc(m_preIB.size, m_Heap);
+    UpdateBounds();
     m_preIB.inds = (WORD *)(((BYTE *)m_preVB.verts) + m_preVB.size);
     std::memcpy(m_preIB.inds, raw.take(m_preIB.size), m_preIB.size);
 
     m_TriCnt = m_preIB.size / sizeof(WORD) - 2;
+    for (int i = 0; i < m_TriCnt + 2; ++i)
+        if (m_preIB.inds[i] >= m_VertCnt)
+            throw std::runtime_error("Invalid shadow vertex index");
 
-    m_VB->AddSource(&m_preVB);
-    m_IB->AddSource(&m_preIB);
+    RegisterGeometry();
 }
+
+#ifdef MATRIX_HOSTED
+void CMatrixShadowProj::DrawStencil(std::vector<CMatrixShadowProj *> &shadows) {
+    // All passing fragments replace the same stencil bit. There are no
+    // color or depth writes, so masks can be grouped in any order.
+    if (shadows.empty()) return;
+    std::sort(shadows.begin(), shadows.end(), [](auto *a, auto *b) {
+        if (a->GetTexture() != b->GetTexture())
+            return std::less<CBaseTexture *>{}(a->GetTexture(), b->GetTexture());
+        if (a->m_preVB.Page() != b->m_preVB.Page()) return a->m_preVB.Page() < b->m_preVB.Page();
+        return a->m_preVB.Base() < b->m_preVB.Base();
+    });
+    ASSERT_DX(g_D3DD->SetTransform(D3DTS_WORLD, &g_MatrixMap->GetIdentityMatrix()));
+    std::vector<WORD> indices;
+    for (size_t i = 0; i < shadows.size();) {
+        auto *first = shadows[i];
+        const int base = first->m_preVB.Base();
+        size_t end = i + 1;
+        while (end < shadows.size()) {
+            auto *next = shadows[end];
+            if (next->GetTexture() != first->GetTexture() || next->m_preVB.Page() != first->m_preVB.Page() ||
+                next->m_preVB.Base() - base + next->m_VertCnt > UINT16_MAX)
+                break;
+            ++end;
+        }
+        if (end == i + 1) {
+            first->Render();
+            ++i;
+            continue;
+        }
+        indices.clear();
+        for (; i < end; ++i) {
+            auto *s = shadows[i];
+            if (s->m_preVB.Prepare(m_VB)) continue;
+            const int offset = s->m_preVB.Base() - base;
+            for (int j = 0; j < s->m_TriCnt; ++j) {
+                const auto *v = s->m_preIB.inds + j;
+                if (v[0] == v[1] || v[0] == v[2] || v[1] == v[2]) continue;
+                indices.push_back(WORD(offset + v[j & 1]));
+                indices.push_back(WORD(offset + v[1 - (j & 1)]));
+                indices.push_back(WORD(offset + v[2]));
+            }
+        }
+        if (indices.empty() || first->m_preVB.Select(m_VB) < 0) continue;
+        first->BindTexture();
+        ASSERT_DX(g_D3DD->DrawTransientIndices(D3DPT_TRIANGLELIST, base, UINT(indices.size() / 3), indices.data()));
+    }
+}
+#endif
 
 static void ShadowProjBuildGeomInt(CVOShadowProj &sp, const SProjData &pd, const D3DXMATRIX &objma, int mapradius,
                                    bool join_to_group) {
@@ -84,8 +155,10 @@ static void ShadowProjBuildGeomInt(CVOShadowProj &sp, const SProjData &pd, const
     int mey = std::min(g_MatrixMap->m_Size.y, msy + mapradius * 2);
     msx = std::max(0, msx);
     msy = std::max(0, msy);
-    if (msx >= mex || msy >= mey)
+    if (msx >= mex || msy >= mey) {
+        sp.Prepare(0, 0, nullptr, 0, nullptr, 0);
         return;
+    }
 
     D3DXVECTOR3 vpos((pd.vx + pd.vy) * 0.5f + pd.vpos), vx, vy, vz;
 
@@ -111,166 +184,45 @@ static void ShadowProjBuildGeomInt(CVOShadowProj &sp, const SProjData &pd, const
     mView._32 *= _sy;
     mView._42 *= _sy;
 
-    typedef struct {
-        D3DXVECTOR3 p;
-        float tu, tv;
-        bool outside;
-        int index;
-    } STempVertex;
-
-    int x, y;
-    SMatrixMapUnit *un;
-
-    const int da_size_x = (mex - msx + 1);
-    const int da_size_y = (mey - msy + 1);
-    const int da_size = da_size_y * da_size_x;
-
-    // A disconnected strip may add two degenerate indices before a quad.
-    std::vector<STempVertex> points(da_size);
-    std::vector<SVOShadowProjVertex> vertices(da_size);
-    std::vector<WORD> indices(static_cast<std::size_t>(da_size) * 6);
-
-    STempVertex *tv = points.data();
-
-    float dx, dy;
-
-    dx = GLOBAL_SCALE * float(msx);
-    dy = GLOBAL_SCALE * float(msy);
-
-    bool prj_off = true;
-    for (y = msy; y <= mey; ++y) {
-        for (x = msx; x <= mex; ++x, ++tv) {
-            tv->p.x = GLOBAL_SCALE * float(x - msx);
-            tv->p.y = GLOBAL_SCALE * float(y - msy);
-            tv->p.z = g_MatrixMap->PointGet(x, y)->z + SHADOW_ALTITUDE;
-
-            float tx = tv->p.x + dx;
-            float ty = tv->p.y + dy;
-
-            tv->tu = (mView._11 * tx + mView._21 * ty + mView._31 * tv->p.z + mView._41) + 0.5f;
-            tv->tv = (mView._12 * tx + mView._22 * ty + mView._32 * tv->p.z + mView._42) + 0.5f;
-
-            tv->outside = (tv->tu < 0 || tv->tu >= 1.0f || tv->tv < 0 || tv->tv >= 1.0f);
-            prj_off &= tv->outside;
-            tv->index = -1;
+    struct Sample : TerrainSample {
+        SVOShadowProjVertex vertex;
+    };
+    const int width = mex - msx + 1;
+    const float dx = GLOBAL_SCALE * msx, dy = GLOBAL_SCALE * msy;
+    std::vector<Sample> grid(width * (mey - msy + 1));
+    for (int y = msy; y <= mey; ++y) {
+        for (int x = msx; x <= mex; ++x) {
+            auto &sample = grid[(y - msy) * width + x - msx];
+            auto &v = sample.vertex;
+            v.v = {GLOBAL_SCALE * (x - msx), GLOBAL_SCALE * (y - msy), g_MatrixMap->PointGet(x, y)->z + SHADOW_ALTITUDE};
+            const float tx = v.v.x + dx, ty = v.v.y + dy;
+            v.tu = (mView._11 * tx + mView._21 * ty + mView._31 * v.v.z + mView._41) + 0.5f;
+            v.tv = (mView._12 * tx + mView._22 * ty + mView._32 * v.v.z + mView._42) + 0.5f;
+            sample.outside = v.tu < 0 || v.tu >= 1 || v.tv < 0 || v.tv >= 1;
         }
     }
 
-    if (prj_off) {
-        sp.Prepare(0, 0, 0, 0, 0, 0);
-        return;
-    }
-
-    int stripscnt = 0;
-    int vertscnt = 0;
-    int idxscnt = 0;
-
-    bool strip_in_progress = false;
-
-    tv = points.data();
-
-    SVOShadowProjVertex *verts = vertices.data();
-    WORD *idxs = indices.data();
-
-    CMatrixMapGroup *pg = NULL;
-
-    int cidx = 0;
-    for (y = 0; y < (da_size_y - 1); ++y) {
-        for (x = 0; x < (da_size_x - 1); ++x, ++tv) {
-            if (tv->outside && (tv + 1)->outside && (tv + da_size_x)->outside && (tv + da_size_x + 1)->outside) {
-                strip_in_progress = false;
-                continue;
-            }
-            un = g_MatrixMap->UnitGet(x + msx, y + msy);
-            if (!un->IsLand()) {
-                strip_in_progress = false;
-                continue;
-            }
-
-            if (join_to_group) {
-                int gx = (x + msx) / MAP_GROUP_SIZE;
-                int gy = (y + msy) / MAP_GROUP_SIZE;
-                CMatrixMapGroup *g = g_MatrixMap->GetGroupByIndexTest(gx, gy);
-                if (g != pg) {
-                    pg = g;
-                    if (g) {
-                        g->AddShadow((CMatrixShadowProj *)&sp);
-                    }
-                }
-            }
-
-            STempVertex *tv0 = tv + da_size_x;
-            STempVertex *tv1 = tv;
-            STempVertex *tv2 = tv + da_size_x + 1;
-            STempVertex *tv3 = tv + 1;
-
-            if (tv0->index < 0) {
-                tv0->index = cidx++;
-                verts->v = tv0->p;
-                verts->tu = tv0->tu;
-                verts->tv = tv0->tv;
-                ++verts;
-                ++vertscnt;
-            }
-            if (tv1->index < 0) {
-                tv1->index = cidx++;
-                verts->v = tv1->p;
-                verts->tu = tv1->tu;
-                verts->tv = tv1->tv;
-                ++verts;
-                ++vertscnt;
-            }
-
-            if (tv2->index < 0) {
-                tv2->index = cidx++;
-                verts->v = tv2->p;
-                verts->tu = tv2->tu;
-                verts->tv = tv2->tv;
-                ++verts;
-                ++vertscnt;
-            }
-
-            if (tv3->index < 0) {
-                tv3->index = cidx++;
-                verts->v = tv3->p;
-                verts->tu = tv3->tu;
-                verts->tv = tv3->tv;
-                ++verts;
-                ++vertscnt;
-            }
-
-            if (strip_in_progress) {
-                *idxs++ = (WORD)tv2->index;
-                *idxs++ = (WORD)tv3->index;
-                idxscnt += 2;
-            }
-            else {
-                if (idxscnt > 0) {
-                    *(DWORD *)idxs = *(idxs - 1) | (tv0->index << 16);
-                    idxscnt += 2;
-                    idxs += 2;
-                }
-
-                *(DWORD *)(idxs + 0) = tv0->index | (tv1->index << 16);
-                *(DWORD *)(idxs + 2) = tv2->index | (tv3->index << 16);
-
-                idxs += 4;
-
-                idxscnt += 4;
-
-                strip_in_progress = true;
-            }
+    auto *receiver = join_to_group ? static_cast<CMatrixShadowProj *>(&sp) : nullptr;
+    CMatrixMapGroup *previous = nullptr;
+    auto include = [&](int x, int y) {
+        x += msx;
+        y += msy;
+        if (!g_MatrixMap->UnitGet(x, y)->IsLand())
+            return false;
+        if (receiver) {
+            auto *group = g_MatrixMap->GetGroupByIndexTest(x / MAP_GROUP_SIZE, y / MAP_GROUP_SIZE);
+            if (group && group != previous)
+                group->AddShadow(receiver);
+            previous = group;
         }
-        strip_in_progress = false;
-        ++tv;
-    }
-
-    // DM("size", CStr(vertscnt));
-    sp.Prepare(dx, dy, vertices.data(), vertscnt, indices.data(), idxscnt);
-
-    // sp.Prepare();
-
-#undef STRIPS
+        return true;
+    };
+    std::vector<SVOShadowProjVertex> vertices;
+    vertices.reserve(grid.size());
+    auto emit = [&](const Sample &sample) { vertices.push_back(sample.vertex); };
+    auto indices = BuildTerrainStrip(grid, width, emit, include);
+    sp.Prepare(dx, dy, vertices.data(), int(vertices.size()), indices.data(), int(indices.size()));
+    if (receiver) receiver->UpdateBounds();
 }
 
 void ShadowProjBuildGeom(CVOShadowProj &sp, CVectorObjectAnim &obj, int noframe, const D3DXMATRIX &objma,
@@ -287,224 +239,61 @@ void ShadowProjBuildGeom(CVOShadowProj &sp, CVectorObjectAnim &obj, int noframe,
     ShadowProjBuildGeomInt(sp, pd, objma, mapradius, join_to_group);
 }
 
-void ShadowProjBuildGeomList(CVOShadowProj &sp, int cnt, CVectorObjectAnim **obj, const int *noframe,
-                             const D3DXMATRIX *wm, const D3DXMATRIX &objma, const D3DXMATRIX &iobjma,
-                             D3DXVECTOR3 &light, int mapradius, bool join_to_group) {
-    DTRACE();
-
+void ShadowProjBuildUnits(CVOShadowProj &shadow, int count, CVectorObjectAnim **models, const int *frames,
+                          const D3DXMATRIX *local, const SObjectCore &core, DWORD request, int textureSize, bool grouped) {
+    D3DXVECTOR3 light;
+    D3DXVec3TransformNormal(&light, &g_MatrixMap->m_LightMain, &core.m_IMatrix);
     SProjData pd;
-    D3DXVECTOR3 lv;
-
-    D3DXVec3TransformNormal(&lv, &light, &iobjma);
-    CVectorObject::CalcShadowProjMatrix(cnt, obj, noframe, wm, pd, lv, 6.0f);
-    ShadowProjBuildGeomInt(sp, pd, objma, mapradius, join_to_group);
+    CVectorObject::CalcShadowProjMatrix(count, models, frames, local, pd, light, 6.0f);
+    if (request & MR_ShadowProjGeom)
+        ShadowProjBuildGeomInt(shadow, pd, core.m_Matrix, int(100 / GLOBAL_SCALE), grouped);
+    if ((request & MR_ShadowProjTex) && shadow.IsProjected()) {
+        shadow.DestroyTexture();
+        CTexture *target = CACHE_CREATE_TEXTURE();
+        CVectorObject::CalcShadowTexture(count, models, frames, local, pd, textureSize, nullptr, target);
+        shadow.SetTexture(target);
+    }
 }
 
-void ShadowProjBuildFull(CVOShadowProj &sp, CVectorObjectAnim &obj, int noframe, const D3DXMATRIX &objma,
-                         const D3DXMATRIX &iobjma, D3DXVECTOR3 &light, int mapradius, int texsize, bool doclip,
-                         bool render_texture, bool join_to_group) {
+void ShadowProjBuildTexture(CVOShadowProj &sp, CVectorObjectAnim &obj, const D3DXMATRIX &inverse,
+                            int texsize, bool doclip, CMatrixMapObject *special) {
     DTRACE();
-
-    SProjData pd;
-    D3DXVECTOR3 lv;
-
-    D3DXVec3TransformNormal(&lv, &light, &iobjma);
-
-    obj.CalcShadowProjMatrix(noframe, pd, lv, 6.0f);
-
-    ShadowProjBuildGeomInt(sp, pd, objma, mapradius, join_to_group);
-    if (!sp.IsProjected())
-        return;
-
-    if (!render_texture)
-        return;
-
-    sp.DestroyTexture();
-
-    CTextureManaged *tex;
-    CMatrixShadowCliper *clipper = NULL;
     CMatrixShadowCliper clip(&sp);
-
-    if (doclip) {
-        if (sp.IsProjected()) {
-            D3DXMATRIX m = g_MatrixMap->GetIdentityMatrix();
-            m._41 = sp.GetDX();
-            m._42 = sp.GetDY();
-
-            *clip.WorldMatrix() = m * iobjma;
-            clipper = &clip;
-        }
+    CVOShadowCliper *clipper = nullptr;
+    if (doclip && sp.IsProjected()) {
+        auto world = g_MatrixMap->GetIdentityMatrix();
+        world._41 = sp.GetDX();
+        world._42 = sp.GetDY();
+        *clip.WorldMatrix() = world * inverse;
+        clipper = &clip;
     }
 
-    CVectorObjectAnim *pobj = &obj;
-    if (obj.VO()->GetFramesCnt() > 1) {
-        CTexture *tex = CACHE_CREATE_TEXTURE();
-        CVectorObject::CalcShadowTexture(1, &pobj, &noframe, NULL, pd, texsize, clipper, tex);
-        tex->RefInc();
-        sp.SetTexture(tex);
+    auto *model = &obj;
+    const int frame = obj.GetVOFrame();
+    const bool animated = obj.VO()->GetFramesCnt() > 1;
+    // Animated casters keep a writable target. Static casters share the
+    // managed texture returned by the renderer.
+    if (!animated) sp.DestroyTexture();
+    auto *target = sp.GetTexture();
+    if (animated && !target) target = CACHE_CREATE_TEXTURE();
+
+    CTextureManaged *result;
+    if (special) {
+        special->SetupMatricesForShadowTextureCalc();
+        result = CVectorObject::CalcShadowTextureWOMat(1, &model, &frame, nullptr, texsize, clipper, target);
+    } else {
+        D3DXVECTOR3 light;
+        D3DXVec3TransformNormal(&light, &g_MatrixMap->m_LightMain, &inverse);
+        SProjData pd;
+        obj.CalcShadowProjMatrix(frame, pd, light, 6.0f);
+        result = CVectorObject::CalcShadowTexture(1, &model, &frame, nullptr, pd, texsize, clipper, target);
     }
-    else {
-        tex = CVectorObject::CalcShadowTexture(1, &pobj, &noframe, NULL, pd, texsize, clipper);
-        tex->RefInc();
-        sp.SetTexture(tex);
-    }
-}
-
-void ShadowProjBuildTexture(CVOShadowProj &sp, CVectorObjectAnim &obj, int noframe, const D3DXMATRIX &iobjma,
-                            D3DXVECTOR3 &light, int texsize, bool doclip) {
-    DTRACE();
-
-    SProjData pd;
-    D3DXVECTOR3 lv;
-
-    D3DXVec3TransformNormal(&lv, &light, &iobjma);
-
-    obj.CalcShadowProjMatrix(noframe, pd, lv, 6.0f);
-
-    if (obj.VO()->GetFramesCnt() <= 1) {
-        sp.DestroyTexture();
-    }
-
-    CMatrixShadowCliper *clipper = NULL;
-    CMatrixShadowCliper clip(&sp);
-
-    if (doclip) {
-        if (sp.IsProjected()) {
-            D3DXMATRIX m = g_MatrixMap->GetIdentityMatrix();
-            m._41 = sp.GetDX();
-            m._42 = sp.GetDY();
-
-            *clip.WorldMatrix() = m * iobjma;
-            clipper = &clip;
-        }
-    }
-
-    CVectorObjectAnim *pobj = &obj;
-    if (obj.VO()->GetFramesCnt() > 1) {
-        if (sp.GetTexture()) {
-            // CTexture *tex = CACHE_CREATE_TEXTURE();
-            CVectorObject::CalcShadowTexture(1, &pobj, &noframe, NULL, pd, texsize, clipper, sp.GetTexture());
-            // sp.SetTexture(tex);
-        }
-        else {
-            CTexture *tex = CACHE_CREATE_TEXTURE();
-            CVectorObject::CalcShadowTexture(1, &pobj, &noframe, NULL, pd, texsize, clipper, tex);
-            tex->RefInc();
-            sp.SetTexture(tex);
-        }
-    }
-    else {
-        CTextureManaged *tex = CVectorObject::CalcShadowTexture(1, &pobj, &noframe, NULL, pd, texsize, clipper);
-        tex->RefInc();
-        sp.SetTexture(tex);
+    if (!sp.GetTexture()) {
+        CBaseTexture *texture = animated ? target : result;
+        if (texture) texture->RefInc();
+        sp.SetTexture(texture);
     }
 }
-
-void ShadowProjBuildTexture(CMatrixMapObject *mo, CVOShadowProj &sp, CVectorObjectAnim &obj, int noframe,
-                            const D3DXMATRIX &iobjma, int texsize, bool doclip) {
-    DTRACE();
-
-    if (obj.VO()->GetFramesCnt() <= 1) {
-        sp.DestroyTexture();
-    }
-
-    CMatrixShadowCliper *clipper = NULL;
-    CMatrixShadowCliper clip(&sp);
-
-    if (doclip) {
-        if (sp.IsProjected()) {
-            D3DXMATRIX m = g_MatrixMap->GetIdentityMatrix();
-            m._41 = sp.GetDX();
-            m._42 = sp.GetDY();
-
-            *clip.WorldMatrix() = m * iobjma;
-            clipper = &clip;
-        }
-    }
-
-    mo->SetupMatricesForShadowTextureCalc();
-
-    CVectorObjectAnim *pobj = &obj;
-    if (obj.VO()->GetFramesCnt() > 1) {
-        if (sp.GetTexture()) {
-            // CTexture *tex = CACHE_CREATE_TEXTURE();
-            CVectorObject::CalcShadowTextureWOMat(1, &pobj, &noframe, NULL, texsize, clipper, sp.GetTexture());
-            // sp.SetTexture(tex);
-        }
-        else {
-            CTexture *tex = CACHE_CREATE_TEXTURE();
-            CVectorObject::CalcShadowTextureWOMat(1, &pobj, &noframe, NULL, texsize, clipper, tex);
-            if (tex)
-                tex->RefInc();
-            sp.SetTexture(tex);
-        }
-    }
-    else {
-        CTextureManaged *tex = CVectorObject::CalcShadowTextureWOMat(1, &pobj, &noframe, NULL, texsize, clipper);
-        if (tex)
-            tex->RefInc();
-        sp.SetTexture(tex);
-    }
-}
-
-void ShadowProjBuildTextureList(
-    CVOShadowProj &sp,
-    int cnt,
-    CVectorObjectAnim **obj,
-    CTexture *tex,
-    int *noframe,
-    D3DXMATRIX *wm,
-    [[maybe_unused]] const D3DXMATRIX &objma,
-    const D3DXMATRIX &iobjma,
-    D3DXVECTOR3 &light,
-    int texsize)
-{
-    DTRACE();
-
-    SProjData pd;
-    D3DXVECTOR3 lv;
-
-    D3DXVec3TransformNormal(&lv, &light, &iobjma);
-    //(*obj)->CalcShadowProjMatrix(cnt,obj,noframe,wm,pd,lv,6.0f);
-    CVectorObject::CalcShadowProjMatrix(cnt, obj, noframe, wm, pd, lv, 6.0f);
-
-    sp.DestroyTexture();
-
-    if (!tex) {
-        tex = CACHE_CREATE_TEXTURE();
-    }
-    CVectorObject::CalcShadowTexture(cnt, obj, noframe, wm, pd, texsize, NULL, tex);
-    sp.SetTexture(tex);
-}
-
-void ShadowProjBuildFullList(CVOShadowProj &sp, int cnt, CVectorObjectAnim **obj, CTexture *tex, const int *noframe,
-                             const D3DXMATRIX *wm, const D3DXMATRIX &objma, const D3DXMATRIX &iobjma,
-                             D3DXVECTOR3 &light, int mapradius, int texsize, bool join_to_group) {
-    DTRACE();
-
-    SProjData pd;
-    D3DXVECTOR3 lv;
-
-    D3DXVec3TransformNormal(&lv, &light, &iobjma);
-    //(*obj)->CalcShadowProjMatrix(cnt,obj,noframe,wm,pd,lv,6.0f);
-    CVectorObject::CalcShadowProjMatrix(cnt, obj, noframe, wm, pd, lv, 6.0f);
-
-    ShadowProjBuildGeomInt(sp, pd, objma, mapradius, join_to_group);
-    if (!sp.IsProjected())
-        return;
-
-    sp.DestroyTexture();
-
-    if (!tex) {
-        tex = CACHE_CREATE_TEXTURE();
-    }
-    CVectorObject::CalcShadowTexture(cnt, obj, noframe, wm, pd, texsize, NULL, tex);
-    sp.SetTexture(tex);
-}
-
-////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
 
 void CMatrixShadowCliper::BeforeRender(void) {
     DTRACE();

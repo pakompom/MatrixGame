@@ -12,7 +12,6 @@ struct SPointMoveTo {
 
     void Init(CMatrixEffectMoveto *host, int i);
     void Change(CMatrixEffectMoveto *host, int i, float k);
-    void Draw(const CMatrixEffectMoveto *host) const;
 };
 
 class CMatrixEffectMoveto : public CMatrixEffect {

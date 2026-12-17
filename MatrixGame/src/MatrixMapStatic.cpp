@@ -12,8 +12,11 @@
 #include "MatrixSkinManager.hpp"
 #include "MatrixFlyer.hpp"
 #include "MatrixObjectCannon.hpp"
+#include <span>
 #ifdef MATRIX_HOSTED
 #include "Image.hpp"
+#include <algorithm>
+#include <tuple>
 #endif
 
 
@@ -663,12 +666,71 @@ void CMatrixMapStatic::SortEndGraphicTakt(int step) {
     }
 }
 
+#ifdef MATRIX_HOSTED
+namespace {
+struct Scenery {
+    CMatrixMapObject *object;
+    // The world matrix and terrain tint vary per instance. All other inputs must match.
+    std::tuple<const SMatrixSkin *, CVectorObject *, int, float, DWORD> key;
+};
+
+void DrawScenery(std::vector<Scenery> &props) {
+    std::ranges::stable_sort(props, {}, &Scenery::key);
+    D3DMATRIX view;
+    ASSERT_DX(g_D3DD->GetTransform(D3DTS_VIEW, &view));
+
+    static std::vector<Matrix::Render::PropInstance> instances;
+    for (size_t first = 0, end; first < props.size(); first = end) {
+        end = first + 1;
+        while (end < props.size() && props[end].key == props[first].key)
+            ++end;
+        auto *object = props[first].object;
+        if (end == first + 1) {
+            object->Draw();
+            continue;
+        }
+
+        instances.resize(end - first);
+        for (size_t i = first; i < end; ++i) {
+            const auto *prop = props[i].object;
+            auto &instance = instances[i - first];
+            D3DXMatrixMultiply(&instance.worldView, &prop->GetMatrix(), &view);
+            instance.color = prop->GetTerrainColor();
+        }
+        Matrix::Render::PropBatch batch(instances);
+        object->Draw();
+    }
+}
+}  // namespace
+#endif
+
 void CMatrixMapStatic::SortEndDraw(void) {
     DTRACE();
-
-    for (int i = objects_left; i < objects_rite; ++i) {
-        objects[i]->Draw();
+    std::span<CMatrixMapStatic *const> sorted(objects + objects_left, objects_rite - objects_left);
+#ifdef MATRIX_HOSTED
+    // Batch solid and cutout scenery before submitting the other objects in their original order.
+    if (g_D3DD->OpaqueModelPass()) {
+        static std::vector<Scenery> props;
+        static std::vector<CMatrixMapStatic *> rest;
+        props.clear();
+        rest.clear();
+        for (auto *object : sorted) {
+            if (object->GetObjectType() == OBJECT_TYPE_MAPOBJECT) {
+                auto *prop = static_cast<CMatrixMapObject *>(object);
+                if (const auto *skin = prop->InstanceSkin()) {
+                    props.push_back({prop, {skin, prop->m_Graph->VO(), prop->m_Graph->GetVOFrame(),
+                                            prop->m_TexBias, prop->m_ObjectState & OBJECT_STATE_NORMALIZENORMALS}});
+                    continue;
+                }
+            }
+            rest.push_back(object);
+        }
+        DrawScenery(props);
+        sorted = rest;
     }
+#endif
+    for (auto *object : sorted)
+        object->Draw();
 }
 
 void CMatrixMapStatic::SortEndBeforeDraw(void) {

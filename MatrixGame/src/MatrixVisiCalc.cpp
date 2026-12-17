@@ -424,304 +424,132 @@ void CMatrixMap::CalcVis(void) {
 
 // runtime
 
-#define NPOS 4
+namespace {
+constexpr float GroupWidth = MAP_GROUP_SIZE * GLOBAL_SCALE;
 
-struct CMatrixMap::SCalcVisRuntime {
+struct ViewFootprint {
     D3DXVECTOR2 pos[4];
-    PCMatrixMapGroup *mapGroup;
-    int i, j;
+
+    bool overlaps(const D3DXVECTOR2 &lo, const D3DXVECTOR2 &hi) const {
+        // The signed edge test is linear in x and y. Only the corner
+        // maximizing its cross product can rescue a tile from rejection.
+        for (int k = 0, prev = 3; k < 4; prev = k++) {
+            const auto &a = pos[prev], &b = pos[k];
+            const D3DXVECTOR2 corner(b.y > a.y ? lo.x : hi.x, b.x > a.x ? hi.y : lo.y);
+            if (!PointLineCatch(a, b, corner)) return false;
+        }
+        return true;
+    }
+
+    bool visible(CMatrixMapGroup &group) const {
+        for (const auto &p : pos)
+            if (group.IsPointIn(p)) return true;
+        return overlaps(group.GetPos0(), group.GetPos1()) && group.IsInFrustum();
+    }
 };
 
 // DrawWater scales the animated grid in all three axes. Testing a flat
 // plane drops edge tiles whose crests still cover pixels or MSAA samples.
-static bool waterVisible(const CMatrixCamera& camera, D3DXVECTOR3 mins, D3DXVECTOR3 maxs) {
-    constexpr float height = CMatrixWater::WaveAmplitude * (GLOBAL_SCALE * MAP_GROUP_SIZE / WATER_SIZE);
-    mins.z -= height;
-    maxs.z += height;
-    return camera.IsInFrustum(mins, maxs);
+bool waterVisible(const CMatrixCamera &camera, const D3DXVECTOR2 &lo) {
+    constexpr float height = CMatrixWater::WaveAmplitude * (GroupWidth / WATER_SIZE);
+    return camera.IsInFrustum({lo.x, lo.y, WATER_LEVEL - height},
+                              {lo.x + GroupWidth, lo.y + GroupWidth, WATER_LEVEL + height});
+}
 }
 
-void CMatrixMap::CheckCandidate(SCalcVisRuntime &visRuntime, CMatrixMapGroup *mapGroup) {
-    int i0 = NPOS - 1;
-    int i1 = 0;
-
-    if (mapGroup->IsPointIn(visRuntime.pos[0]))
-        goto visible;
-    if (mapGroup->IsPointIn(visRuntime.pos[1]))
-        goto visible;
-    if (mapGroup->IsPointIn(visRuntime.pos[2]))
-        goto visible;
-#if NPOS == 4
-    if (mapGroup->IsPointIn(visRuntime.pos[3]))
-        goto visible;
-#endif
-
-    while (i1 < NPOS) {
-        if (PointLineCatch(visRuntime.pos[i0], visRuntime.pos[i1], mapGroup->GetPos0())) {
-            goto checknext;
-        }
-        if (PointLineCatch(visRuntime.pos[i0], visRuntime.pos[i1], mapGroup->GetPos1())) {
-            goto checknext;
-        }
-        if (PointLineCatch(visRuntime.pos[i0], visRuntime.pos[i1],
-                           D3DXVECTOR2(mapGroup->GetPos0().x, mapGroup->GetPos1().y))) {
-            goto checknext;
-        }
-        if (PointLineCatch(visRuntime.pos[i0], visRuntime.pos[i1],
-                           D3DXVECTOR2(mapGroup->GetPos1().x, mapGroup->GetPos0().y))) {
-            goto checknext;
-        }
-        goto invisible;
-    checknext:
-        i0 = i1++;
-    }
-
-    // last check : frustum
-    if (mapGroup->IsInFrustum()) {
-    visible:
-        // cmg->SetVisible(true);
-        (*visRuntime.mapGroup) = mapGroup;
-        ++m_VisibleGroupsCount;
-        ++visRuntime.mapGroup;
-    }
-    else {
-    invisible:
-        // cmg->SetVisible(false);
-        // so, map group is invisible.
-        // if it is an edge of whole map, it's water can be visible
-        if ((visRuntime.i == (m_GroupSize.x - 1)) || (visRuntime.j == (m_GroupSize.y - 1))) {
-            D3DXVECTOR3 mins(mapGroup->GetPos0().x, mapGroup->GetPos0().y, WATER_LEVEL);
-            D3DXVECTOR3 maxs(mins.x + float(MAP_GROUP_SIZE * GLOBAL_SCALE),
-                             mins.y + float(MAP_GROUP_SIZE * GLOBAL_SCALE), WATER_LEVEL);
-            if (waterVisible(m_Camera, mins, maxs)) {
-                m_VisWater.push_back(mapGroup->GetPos0());
-            }
-        }
-    }
-}
-
-// visibility
 void CMatrixMap::CalcMapGroupVisibility(void) {
     DTRACE();
 
-    SCalcVisRuntime visRuntime;
+    const auto &eye = m_Camera.GetFrustumCenter();
+    const auto top = m_Camera.GetFrustumLT() + m_Camera.GetFrustumRT();
+    const D3DXVECTOR2 horizontal(top.x, top.y);
+    const float slope = std::abs(top.z) / D3DXVec2Length(&horizontal);
+    const bool sky = top.z > 0 || slope < eye.z * INVERT(MAX_VIEW_DISTANCE);
+    INITFLAG(m_Flags, MMFLAG_SKY_ON, sky);
+    INITFLAG(m_Flags, MMFLAG_FOG_ON, top.z > 0 || slope < eye.z * INVERT(MAX_VIEW_DISTANCE * FOG_NEAR_K));
 
-    D3DXVECTOR3 topForward(m_Camera.GetFrustumLT() + m_Camera.GetFrustumRT());
-    float cameraDirection2d = D3DXVec2Length((D3DXVECTOR2 *)&topForward);
-    float k_cam = (float)fabs(topForward.z) / cameraDirection2d;
-    float k_etalon = m_Camera.GetFrustumCenter().z * INVERT(MAX_VIEW_DISTANCE);
-    float k_etalon_fog = m_Camera.GetFrustumCenter().z * INVERT(MAX_VIEW_DISTANCE * FOG_NEAR_K);
-    // float dist_naklon = (float)sqrt(dist + m_Camera.GetFrustumCenter().z * m_Camera.GetFrustumCenter().z);
+    // Project the four view rays onto the lowest terrain plane. Only the
+    // top edge needs a distance cap when the horizon is in view.
+    const auto project = [&](const D3DXVECTOR3 &ray, bool capped) {
+        float distance = capped && ray.z >= -0.001 ? MAX_VIEW_DISTANCE : (m_minz - eye.z) / ray.z;
+        if (capped) distance = std::min(distance, MAX_VIEW_DISTANCE);
+        return D3DXVECTOR2(eye.x + ray.x * distance, eye.y + ray.y * distance);
+    };
+    ViewFootprint view{{project(m_Camera.GetFrustumLT(), sky), project(m_Camera.GetFrustumRT(), sky),
+                        project(m_Camera.GetFrustumRB(), false), project(m_Camera.GetFrustumLB(), false)}};
+    if (sky) {
+        D3DXVECTOR2 extra;
+        const auto edge = view.pos[1] - view.pos[0];
+        D3DXVec2Normalize(&extra, &edge);
+        extra *= GroupWidth;
+        view.pos[0] -= extra;
+        view.pos[1] += extra;
 
-    if (topForward.z > 0 || k_cam < k_etalon_fog) {
-        SETFLAG(m_Flags, MMFLAG_FOG_ON);
-    }
-    else {
-        RESETFLAG(m_Flags, MMFLAG_FOG_ON);
-    }
-
-    if (k_cam < k_etalon || topForward.z > 0) {
-        // float d2 = dist * 2;
-        float k;
-        // right top <- left top
-        if (m_Camera.GetFrustumLT().z >= (-0.001)) {
-            k = MAX_VIEW_DISTANCE;
-        }
-        else {
-            k = (m_minz - m_Camera.GetFrustumCenter().z) / m_Camera.GetFrustumLT().z;
-            if (k > MAX_VIEW_DISTANCE)
-                k = MAX_VIEW_DISTANCE;
-        }
-        visRuntime.pos[0].x = m_Camera.GetFrustumCenter().x + m_Camera.GetFrustumLT().x * k;
-        visRuntime.pos[0].y = m_Camera.GetFrustumCenter().y + m_Camera.GetFrustumLT().y * k;
-
-        if (m_Camera.GetFrustumRT().z >= (-0.001)) {
-            k = MAX_VIEW_DISTANCE;
-        }
-        else {
-            k = (m_minz - m_Camera.GetFrustumCenter().z) / m_Camera.GetFrustumRT().z;
-            if (k > MAX_VIEW_DISTANCE)
-                k = MAX_VIEW_DISTANCE;
-        }
-        visRuntime.pos[1].x = m_Camera.GetFrustumCenter().x + m_Camera.GetFrustumRT().x * k;
-        visRuntime.pos[1].y = m_Camera.GetFrustumCenter().y + m_Camera.GetFrustumRT().y * k;
-
-        D3DXVECTOR2 ex;
-        auto tmp = visRuntime.pos[1] - visRuntime.pos[0];
-        D3DXVec2Normalize(&ex, &tmp);
-        ex *= GLOBAL_SCALE * MAP_GROUP_SIZE;
-        visRuntime.pos[0] -= ex;
-        visRuntime.pos[1] += ex;
-
-        k = (m_minz - m_Camera.GetFrustumCenter().z) / m_Camera.GetFrustumRB().z;
-        visRuntime.pos[2].x = m_Camera.GetFrustumCenter().x + m_Camera.GetFrustumRB().x * k;
-        visRuntime.pos[2].y = m_Camera.GetFrustumCenter().y + m_Camera.GetFrustumRB().y * k;
-
-        k = (m_minz - m_Camera.GetFrustumCenter().z) / m_Camera.GetFrustumLB().z;
-        visRuntime.pos[3].x = m_Camera.GetFrustumCenter().x + m_Camera.GetFrustumLB().x * k;
-        visRuntime.pos[3].y = m_Camera.GetFrustumCenter().y + m_Camera.GetFrustumLB().y * k;
-
-        D3DXVECTOR2 disp(*(D3DXVECTOR2 *)&m_Camera.GetFrustumCenter() - (visRuntime.pos[2] + visRuntime.pos[3]) * 0.5f);
-        visRuntime.pos[2] += disp;
-        visRuntime.pos[3] += disp;
-
-        // enable fog
-        SETFLAG(m_Flags, MMFLAG_SKY_ON);
-
-        {
-            D3DXVECTOR3 projection(m_Camera.GetDir());
-            projection.z = 0;
-            float len = D3DXVec3Length(&projection);
-            if (len < 0.0001) {
-                m_SkyHeight = -100;
-            }
-            else {
-                projection *= (1.0f / len);
-                projection = m_Camera.GetFrustumCenter() + projection * MAX_VIEW_DISTANCE;
-                projection.z -= m_Camera.GetFrustumCenter().z * 1.5f;
-
-                D3DXVECTOR2 ptr = m_Camera.Project(projection, GetIdentityMatrix());
-                m_SkyHeight = ptr.y;
-            }
+        auto projection = m_Camera.GetDir();
+        projection.z = 0;
+        const float length = D3DXVec3Length(&projection);
+        if (length < 0.0001) {
+            m_SkyHeight = -100;
+        } else {
+            projection *= 1.0f / length;
+            projection = eye + projection * MAX_VIEW_DISTANCE;
+            projection.z -= eye.z * 1.5f;
+            m_SkyHeight = m_Camera.Project(projection, GetIdentityMatrix()).y;
         }
     }
-    else {
-        RESETFLAG(m_Flags, MMFLAG_SKY_ON);
-
-        float k;
-
-        // right top <- left top
-        k = (m_minz - m_Camera.GetFrustumCenter().z) / m_Camera.GetFrustumLT().z;
-        visRuntime.pos[0].x = m_Camera.GetFrustumCenter().x + m_Camera.GetFrustumLT().x * k;
-        visRuntime.pos[0].y = m_Camera.GetFrustumCenter().y + m_Camera.GetFrustumLT().y * k;
-
-        k = (m_minz - m_Camera.GetFrustumCenter().z) / m_Camera.GetFrustumRT().z;
-        visRuntime.pos[1].x = m_Camera.GetFrustumCenter().x + m_Camera.GetFrustumRT().x * k;
-        visRuntime.pos[1].y = m_Camera.GetFrustumCenter().y + m_Camera.GetFrustumRT().y * k;
-
-        k = (m_minz - m_Camera.GetFrustumCenter().z) / m_Camera.GetFrustumRB().z;
-        visRuntime.pos[2].x = m_Camera.GetFrustumCenter().x + m_Camera.GetFrustumRB().x * k;
-        visRuntime.pos[2].y = m_Camera.GetFrustumCenter().y + m_Camera.GetFrustumRB().y * k;
-
-        k = (m_minz - m_Camera.GetFrustumCenter().z) / m_Camera.GetFrustumLB().z;
-        visRuntime.pos[3].x = m_Camera.GetFrustumCenter().x + m_Camera.GetFrustumLB().x * k;
-        visRuntime.pos[3].y = m_Camera.GetFrustumCenter().y + m_Camera.GetFrustumLB().y * k;
-
-        if (m_Camera.GetFrustPlaneB().norm.z > 0) {
-            D3DXVECTOR2 disp(*(D3DXVECTOR2 *)&m_Camera.GetFrustumCenter() -
-                             (visRuntime.pos[2] + visRuntime.pos[3]) * 0.5f);
-            visRuntime.pos[2] += disp;
-            visRuntime.pos[3] += disp;
-        }
+    if (sky || m_Camera.GetFrustPlaneB().norm.z > 0) {
+        const auto shift = D3DXVECTOR2(eye.x, eye.y) - (view.pos[2] + view.pos[3]) * 0.5f;
+        view.pos[2] += shift;
+        view.pos[3] += shift;
     }
 
-    bool no_info_about_visibility = true;
-
-    visRuntime.mapGroup = m_VisibleGroups;
     m_VisibleGroupsCount = 0;
-
-    if (m_GroupVis != NULL) {
-        const D3DXVECTOR3 &cameraPoint = m_Camera.GetFrustumCenter();
-        int gx = TruncDouble(cameraPoint.x * (1.0 / (GLOBAL_SCALE * MAP_GROUP_SIZE)));
-        int gy = TruncDouble(cameraPoint.y * (1.0 / (GLOBAL_SCALE * MAP_GROUP_SIZE)));
-
-        if (gx >= 0 && gx < m_GroupSize.x && gy >= 0 && gy < m_GroupSize.y) {
-            SGroupVisibility *visibilityGroup = m_GroupVis + gx + gy * m_GroupSize.x;
-
-            int level = TruncFloat((cameraPoint.z - visibilityGroup->z_from) / GLOBAL_SCALE);
-
-            if (level >= 0 && level < visibilityGroup->levels_cnt) {
-                int n = visibilityGroup->levels[level];
-
-                for (int i = 0; i < n; ++i) {
-                    PCMatrixMapGroup g = visibilityGroup->vis[i];
-
-                    visRuntime.i = Float2Int(g->GetPos0().x) / int(MAP_GROUP_SIZE * GLOBAL_SCALE);
-                    visRuntime.j = Float2Int(g->GetPos0().y) / int(MAP_GROUP_SIZE * GLOBAL_SCALE);
-
-                    CheckCandidate(visRuntime, g);
-                }
-
-                no_info_about_visibility = false;
-            }
-        }
-    }
-
-    float minx = visRuntime.pos[0].x;
-    float maxx = visRuntime.pos[0].x;
-    float miny = visRuntime.pos[0].y;
-    float maxy = visRuntime.pos[0].y;
-    for (int k = 1; k < NPOS; ++k) {
-        if (visRuntime.pos[k].x < minx)
-            minx = visRuntime.pos[k].x;
-        if (visRuntime.pos[k].x > maxx)
-            maxx = visRuntime.pos[k].x;
-        if (visRuntime.pos[k].y < miny)
-            miny = visRuntime.pos[k].y;
-        if (visRuntime.pos[k].y > maxy)
-            maxy = visRuntime.pos[k].y;
-    }
-
-    int iminx = (int)floor(minx * (1.0 / (MAP_GROUP_SIZE * GLOBAL_SCALE))) - 1;
-    int imaxx = (int)(maxx * (1.0 / (MAP_GROUP_SIZE * GLOBAL_SCALE))) + 1;
-    int iminy = (int)floor(miny * (1.0 / (MAP_GROUP_SIZE * GLOBAL_SCALE))) - 1;
-    int imaxy = (int)(maxy * (1.0 / (MAP_GROUP_SIZE * GLOBAL_SCALE))) + 1;
-
     m_VisWater.clear();
-
-    // DM("TIME", "TIME_STEP1 " + CStr(iminx) + " " + CStr(iminy)+ " " + CStr(imaxx)+ " " + CStr(imaxy));
-
-    for (visRuntime.j = iminy; visRuntime.j <= imaxy /*m_GroupSize.y*/; ++visRuntime.j) {
-        for (visRuntime.i = iminx; visRuntime.i <= imaxx /*m_GroupSize.x*/; ++visRuntime.i) {
-            bool is_map = (visRuntime.i >= 0) && (visRuntime.i < m_GroupSize.x) && (visRuntime.j >= 0) &&
-                          (visRuntime.j < m_GroupSize.y);
-            if (is_map) {
-                // calculate visibility of map group
-                CMatrixMapGroup *cmg = m_Group[visRuntime.j * m_GroupSize.x + visRuntime.i];
-
-                if (cmg == NULL) {
-                    goto water_calc;
+    bool precomputed = false;
+    if (m_GroupVis) {
+        const int gx = TruncDouble(eye.x * (1.0 / GroupWidth));
+        const int gy = TruncDouble(eye.y * (1.0 / GroupWidth));
+        if (gx >= 0 && gx < m_GroupSize.x && gy >= 0 && gy < m_GroupSize.y) {
+            const auto &table = m_GroupVis[gx + gy * m_GroupSize.x];
+            const int level = TruncFloat((eye.z - table.z_from) / GLOBAL_SCALE);
+            if (level >= 0 && level < table.levels_cnt) {
+                for (int i = 0; i < table.levels[level]; ++i) {
+                    auto *group = table.vis[i];
+                    if (view.visible(*group)) m_VisibleGroups[m_VisibleGroupsCount++] = group;
                 }
-                else {
-                    if (no_info_about_visibility)
-                        CheckCandidate(visRuntime, cmg);
-                }
-            }
-            else {
-                // calculate visibility of free water
-            water_calc:
-                D3DXVECTOR3 p0(float(visRuntime.i * (MAP_GROUP_SIZE * GLOBAL_SCALE)),
-                               float(visRuntime.j * (MAP_GROUP_SIZE * GLOBAL_SCALE)), WATER_LEVEL);
-                D3DXVECTOR3 p1(p0.x + float(MAP_GROUP_SIZE * GLOBAL_SCALE), p0.y + float(MAP_GROUP_SIZE * GLOBAL_SCALE),
-                               WATER_LEVEL);
-
-                int i0 = NPOS - 1;
-                int i1 = 0;
-                while (i1 < NPOS) {
-                    if (PointLineCatch(visRuntime.pos[i0], visRuntime.pos[i1], *(D3DXVECTOR2 *)&p0)) {
-                        goto checknext_w;
-                    }
-                    if (PointLineCatch(visRuntime.pos[i0], visRuntime.pos[i1], *(D3DXVECTOR2 *)&p1)) {
-                        goto checknext_w;
-                    }
-                    if (PointLineCatch(visRuntime.pos[i0], visRuntime.pos[i1], D3DXVECTOR2(p0.x, p1.y))) {
-                        goto checknext_w;
-                    }
-                    if (PointLineCatch(visRuntime.pos[i0], visRuntime.pos[i1], D3DXVECTOR2(p1.x, p0.y))) {
-                        goto checknext_w;
-                    }
-                    goto invisible_w;
-                checknext_w:
-                    i0 = i1++;
-                }
-
-                if (waterVisible(m_Camera, p0, p1)) {
-                    m_VisWater.push_back(*(D3DXVECTOR2 *)&p0);
-                }
-            invisible_w:;
+                precomputed = true;
             }
         }
     }
 
-    // DM("TIME", "TIME_END");
+    auto lo = view.pos[0], hi = view.pos[0];
+    for (const auto &p : view.pos) {
+        lo.x = std::min(lo.x, p.x);
+        lo.y = std::min(lo.y, p.y);
+        hi.x = std::max(hi.x, p.x);
+        hi.y = std::max(hi.y, p.y);
+    }
+    const int left = int(std::floor(lo.x * (1.0 / GroupWidth))) - 1;
+    const int right = int(hi.x * (1.0 / GroupWidth)) + 1;
+    const int bottom = int(std::floor(lo.y * (1.0 / GroupWidth))) - 1;
+    const int topRow = int(hi.y * (1.0 / GroupWidth)) + 1;
+    for (int y = bottom; y <= topRow; ++y) {
+        for (int x = left; x <= right; ++x) {
+            const bool inside = x >= 0 && x < m_GroupSize.x && y >= 0 && y < m_GroupSize.y;
+            auto *group = inside ? m_Group[y * m_GroupSize.x + x] : nullptr;
+            if (group) {
+                if (precomputed) continue;
+                if (view.visible(*group)) {
+                    m_VisibleGroups[m_VisibleGroupsCount++] = group;
+                } else if (x == m_GroupSize.x - 1 || y == m_GroupSize.y - 1) {
+                    // Water may extend past a partial last row or column of terrain.
+                    if (waterVisible(m_Camera, group->GetPos0())) m_VisWater.push_back(group->GetPos0());
+                }
+            } else {
+                const D3DXVECTOR2 pos(x * GroupWidth, y * GroupWidth);
+                if (view.overlaps(pos, {pos.x + GroupWidth, pos.y + GroupWidth}) && waterVisible(m_Camera, pos))
+                    m_VisWater.push_back(pos);
+            }
+        }
+    }
 }

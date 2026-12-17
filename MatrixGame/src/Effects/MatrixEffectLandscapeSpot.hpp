@@ -4,6 +4,7 @@
 // Refer to the LICENSE file included
 
 #pragma once
+#include <vector>
 
 class CMatrixEffectLandscapeSpot;
 
@@ -14,10 +15,9 @@ void SpotTaktMoveTo(CMatrixEffectLandscapeSpot *spot, float takt);
 void SpotTaktPointlight(CMatrixEffectLandscapeSpot *spot, float takt);
 void SpotTaktVoronka(CMatrixEffectLandscapeSpot *spot, float takt);
 
-#define LANDSCAPESPOT_FVF (D3DFVF_XYZ | D3DFVF_DIFFUSE | D3DFVF_TEX1)
+#define LANDSCAPESPOT_FVF (D3DFVF_XYZ | D3DFVF_TEX1)
 typedef struct {
     D3DXVECTOR3 p;  // Vertex position
-    DWORD color;    // Vertex color
     float tu, tv;   // Vertex texture coordinates
 } SLandscapeSpotVertex;
 
@@ -34,23 +34,19 @@ class CMatrixEffectLandscapeSpot : public CMatrixEffect {
     D3D_VB m_VB;
     D3D_IB m_IB;
 
-    float m_DX;
-    float m_DY;
+    D3DXVECTOR3 m_BoundsMin{}, m_BoundsMax{};
 
     SSpotProperties *m_Props;
     CTextureManaged *m_Texture;
 
     float m_LifeTime;
 
-    int m_CntVerts;
-    int m_CntTris;
-
-    BYTE *m_IndsPre;
-    BYTE *m_VertsPre;
+    std::vector<SLandscapeSpotVertex> m_Vertices;
+    std::vector<WORD> m_Indices;
 
     DWORD m_Color;
 
-    void BuildLand(const D3DXVECTOR2 &pos, float angle, float scalex, float scaley, float addz, bool scale_by_normal);
+    void BuildLand(const D3DXVECTOR2 &pos, float angle, float scale);
 
     CMatrixEffectLandscapeSpot(const D3DXVECTOR2 &pos, float angle, float scale, ESpotType type = SPOT_CONSTANT);
     virtual ~CMatrixEffectLandscapeSpot();

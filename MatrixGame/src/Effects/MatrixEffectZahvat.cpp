@@ -29,7 +29,6 @@ CMatrixEffectZahvat::CMatrixEffectZahvat(const D3DXVECTOR3 &pos, float radius, f
         new(&m_BBoards[i]) CMatrixEffectBillboard(
                 pos + D3DXVECTOR3(c * radius, s * radius, 0), ZAHVAT_SPOT_SIZE, ZAHVAT_SPOT_SIZE, ZAHVAT_SPOT_GRAY1,
                 ZAHVAT_SPOT_GRAY2, ZAHVAT_FLASH_PERIOD, 0, TEXTURE_PATH_ZAHVAT, D3DXVECTOR3(1, 0, 0));
-        m_BBoards[i].m_Intense = false;
         angle += da;
     }
 
@@ -66,13 +65,11 @@ void CMatrixEffectZahvat::Draw() const
 {
     DTRACE();
 
-    for (int i = 0; i < m_Count; ++i)
-        m_BBoards[i].Draw();
+    CMatrixEffectBillboard::DrawGroup(m_BBoards, m_Count);
 }
 
 void CMatrixEffectZahvat::Takt(float) {
     DTRACE();
-    // for (int i=0;i<m_Count; ++i) m_BBoards[i].Takt2(step);
 }
 void CMatrixEffectZahvat::Release(void) {
     DTRACE();

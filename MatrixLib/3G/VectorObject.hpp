@@ -12,6 +12,8 @@
 #include "d3dx9tex.h"
 #endif
 
+#include <cstdint>
+#include <vector>
 #include "Cache.hpp"
 #include "D3DControl.hpp"
 #include "BigVB.hpp"
@@ -203,6 +205,9 @@ struct SVOUnion {
     int m_VerCnt;  // used for draw indexed primitives
     int m_TriCnt;
     int m_TriStart;
+
+    // Optimized meshes encode an index offset in place of the minimum vertex.
+    int64_t FirstIndex() const { return m_IBase < 0 ? -int64_t(m_IBase) : int64_t(m_TriStart) * 3; }
 };
 
 struct SVOKadr {
@@ -218,11 +223,6 @@ struct SVOKadr {
 
     int m_VerCnt;    // used in pick
     int m_VerStart;  // used in pick
-};
-
-struct SVOFrameRuntime {
-    int m_EdgeVertexIndexMin;
-    int m_EdgeVertexIndexCount;
 };
 
 struct SVOAnimation {
@@ -250,6 +250,21 @@ struct SVONormal {
         };
         DWORD all;
     };
+};
+
+struct SVOShadowFrame {
+    struct Normal {
+        int16_t x, y, z;
+        explicit Normal(const SVONormal &n)
+            : x((n.s & 1) ? -n.x : n.x), y((n.s & 2) ? -n.y : n.y), z((n.s & 4) ? -n.z : n.z) {}
+    };
+    struct Edge { int v0, v1, n0, n1; };
+    std::vector<Normal> normals;
+    std::vector<Edge> edges;
+    int firstVertex{}, vertexCount{};
+
+    // Each ray needs two indices. Reserve 0xffff for primitive restart.
+    bool CanUseShadowRays() const { return vertexCount <= UINT16_MAX / 2; }
 };
 
 struct SVOKadrEdge {
@@ -292,6 +307,7 @@ struct SVOGeometry {
     //};
     // int             m_IdxCnt;
     SBigIBSource m_Idxs;
+    int m_OpaqueOffset;  // Optional cache-ordered copy, in indices.
     // int             m_IdxStride;    // 2 or 4
 
     DWORD *m_UnionsIdx;  // idxs for frames
@@ -301,14 +317,9 @@ struct SVOGeometry {
     SVOSurface *m_Surfaces;
     int m_SurfacesCnt;
 
-    SVOKadrEdge *m_Edges;
-    int m_EdgesCnt;
-
     SVOFrameIndex *m_FramesIdx;  // idx for animations
     SVOKadr *m_Frames;
     int m_FramesCnt;
-
-    SVOFrameRuntime *m_FramesRuntime;
 
     SVOAnimation *m_Animations;
     int m_AnimationsCnt;
@@ -327,7 +338,12 @@ class CVectorObject : public CCacheData {
     static CBigVB<SVOVertex> *m_VB;
     static CBigIB *m_IB;
 
-    SVOGeometry m_Geometry;
+    SVOGeometry m_Geometry{};
+    std::vector<SVOShadowFrame> m_ShadowFrames;
+#ifdef MATRIX_HOSTED
+    D3D_VB m_ShadowRays{};
+    void BindShadowRays();
+#endif
     SVOGeometrySimple *m_GeometrySimple;
 
     CBlockPar m_Props;
@@ -444,6 +460,11 @@ public:
             LoadSpecial(flags, sg, gsp);
     };
 
+    const SSkin *SingleSkin(const SSkin *fallback) const {
+        if (m_Geometry.m_SurfacesCnt != 1) return nullptr;
+        const auto *s = m_Geometry.m_Surfaces[0].skin;
+        return s ? s : fallback;
+    }
     bool IsNoSkin(int surf) { return m_Geometry.m_Surfaces[surf].skin == NULL; }
 
     virtual bool IsLoaded(void) { return (m_Geometry.m_Vertices.verts != NULL); }
@@ -511,6 +532,7 @@ public:
     void Clear(void);
 
     CVectorObject *VO(void) { return m_VO; }
+    bool HasLights() const { return m_LightsCnt > 0; }
     const SSkin *GetSkin(void) const { return m_Skin; }
     void SetSkin(const SSkin *s) { m_Skin = s; }
 

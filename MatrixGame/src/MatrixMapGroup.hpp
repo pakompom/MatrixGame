@@ -5,6 +5,9 @@
 
 #pragma once
 
+#include <bit>
+#include <span>
+#include <vector>
 #include "MatrixWater.hpp"
 #include "CReminder.hpp"
 
@@ -91,55 +94,41 @@ struct SObjectCore;
  * It also includes inshore waves! They are rendered in chunks as well.
  */
 class CMatrixMapGroup : public CMain {
-    // must be at begining of class!!!!!!!!
-    // Effectively releases resources after some seconds of not using them by calling DX_Free()
+    // Release GPU pages after a period of inactivity.
     SRemindCore m_RemindCore;
-
-    // static CBigVB<SMapZVertex>              *m_BigVB_Z;
     static CBigVB<SMatrixMapVertexBottom> *m_BigVB_bottom;
     static CBigIB *m_BigIB_bottom;
-    // SBigVBSource<SMapZVertex>               m_VertsSource_Z;
     SBigVBSource<SMatrixMapVertexBottom> m_VertsSource_bottom;
     SBigIBSource m_IdxsSource_bottom;
-    SBottomGeometry *m_BottomGeometry;
-    int m_BottomGeometryCount;
+    std::vector<SBottomGeometry> m_BottomGeometry;
 
-    int m_PosX, m_PosY;
-    D3DXVECTOR2 p0, p1;
-    D3DXMATRIX m_Matrix;
+    D3DXVECTOR2 p0{}, p1{};
+    D3DXMATRIX m_Matrix{};
 
-    float m_maxz, m_minz;     // maximum and minimum height
-    float m_maxz_obj;         // with objects (except robots and flyers)
-    float m_maxz_obj_robots;  // same as m_maxz_obj, but with robots
+    float m_maxz{}, m_minz{};
+    float m_maxz_obj{};         // with objects (except robots and flyers)
+    float m_maxz_obj_robots{};  // same as m_maxz_obj, but with robots
 
-    DWORD m_Flags;
+    DWORD m_Flags{};
 
-    CTextureManaged *m_WaterAlpha;
+    CTextureManaged *m_WaterAlpha{};
+#ifdef MATRIX_HOSTED
+    CMatrixWater::Cells m_WaterCells{};
+#endif
 
-    SInshorewave *m_Inshorewaves;
-    int m_InshorewavesCnt;
-    int m_InshoreTime;
-    SPreInshorewave *m_PreInshorewaves;
-    int m_PreInshorewavesCnt;
+    std::vector<SInshorewave> m_Inshorewaves;
+    std::vector<SPreInshorewave> m_PreInshorewaves;
 
-    CMatrixMapStatic **m_Objects;
-    int m_ObjectsAllocated;
-    int m_ObjectsContained;
+    std::vector<CMatrixMapStatic *> m_Objects;
+    std::uint64_t m_NonScenerySlots{};
+    void UpdateObjectSlot(int i);
 
-    CTerSurface **m_Surfaces;
-    int m_SurfacesCnt;
+    std::vector<CTerSurface *> m_Surfaces;
+    std::vector<CMatrixShadowProj *> m_Shadows;
 
-    CMatrixShadowProj **m_Shadows;
-    int m_ShadowsCnt;
+    float m_CamDistSq{};  // squared camera distance, updated in GraphicTakt
 
-    float m_CamDistSq;  // квадрат растояния до камеры. вычисляется только в графическом такте.
-
-    SObjectCore *m_RenderShadowObject;
-
-    D3DXVECTOR3 *m_VertsTrace;
-    int *m_IdxsTrace;
-    int m_IdxsTraceCnt;
-    int m_VertsTraceCnt;
+    SObjectCore *m_RenderShadowObject{};
 
 public:
 #ifdef _DEBUG
@@ -147,7 +136,6 @@ public:
 #endif
 
     static void StaticInit(void) {
-        // m_BigVB_Z = NULL;
         m_BigVB_bottom = NULL;
         m_BigIB_bottom = NULL;
     }
@@ -155,8 +143,14 @@ public:
     CMatrixMapGroup();
     ~CMatrixMapGroup();
 
-    CMatrixMapStatic *GetObject(int i) const;
-    int ObjectsCnt(void) const;
+    CMatrixMapStatic *GetObject(int i) const { return m_Objects[i]; }
+    int ObjectsCnt() const { return int(m_Objects.size()); }
+    // Unit-only queries skip scenery without changing the order seen by
+    // callbacks. Densely populated groups scan the tail normally.
+    int NextObjectSlot(int start, bool includeScenery) const {
+        if (includeScenery || start >= 64) return start;
+        return std::countr_zero(m_NonScenerySlots & (~std::uint64_t{} << start));
+    }
 
     // bool IsVisible(void) const {return FLAG(m_Flags, GRPFLAG_VISIBLE);}
     // void SetVisible(bool vis) {INITFLAG(m_Flags, GRPFLAG_VISIBLE, vis);}
@@ -164,6 +158,9 @@ public:
     bool HasWater(void) const { return FLAG(m_Flags, GRPFLAG_HASWATER); }
     // bool HasFlyer(void) const {return FLAG(m_Flags, GRPFLAG_HASFLYER);}
     CTextureManaged *GetWaterAlpha(void) { return m_WaterAlpha; }
+#ifdef MATRIX_HOSTED
+    const CMatrixWater::Cells &GetWaterCells() const { return m_WaterCells; }
+#endif
 
     bool IsBaseOn(void) const { return FLAG(m_Flags, GRPFLAG_HASBASE); }
 
@@ -200,17 +197,15 @@ public:
     CMatrixMapStatic *FindObjectAny(DWORD mask, const D3DXVECTOR3 &pos, float maxdist, float scale_radius, int &i);
     CMatrixMapStatic *FindObjectAny(DWORD mask, const D3DXVECTOR2 &pos, float maxdist, float scale_radius, int &i);
 
-    void Clear(void);
-
     void BuildBottom(int x, int y, MapReader &rawbottom);
     void BuildWater(int x, int y);
     void InitInshoreWaves(int n, const float *xx, const float *yy, const float *nxx, const float *nyy);
 
     void RemoveShadow(const CMatrixShadowProj *s);
     void AddShadow(CMatrixShadowProj *s);
-    void DrawShadowProj(void);
+    void DrawShadowProj(std::vector<CMatrixShadowProj *> *stencil = nullptr);
 
-    void AddSurface(CTerSurface *surf);
+    void AddSurface(CTerSurface *surf) { m_Surfaces.push_back(surf); }
 
     static void MarkAllBuffersNoNeed(void);
 
@@ -224,6 +219,9 @@ public:
      * @brief Draws the bottom layer terrain.
      */
     void Draw(void);
+#ifdef MATRIX_HOSTED
+    static void DrawVisible(std::span<CMatrixMapGroup *const> groups);
+#endif
     // void DrawZ(void);
 
     void DX_Free(void) {
@@ -243,8 +241,6 @@ public:
      */
     void GraphicTakt(int step);
     void PauseTakt(int step);
-
-    bool Pick(const D3DXVECTOR3 &pos, const D3DXVECTOR3 &dir, float &t);
 
 #ifdef _DEBUG
     void DrawBBox(void);

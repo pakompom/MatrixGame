@@ -8,6 +8,8 @@
 
 #include "VectorObject.hpp"
 #include <array>
+#include <unordered_map>
+#include <climits>
 #include <vector>
 #include "ShadowStencil.hpp"
 #include "CStorage.hpp"
@@ -40,8 +42,6 @@ CVectorObject::CVectorObject(void)
     DTRACE();
     m_Type = CacheClass::VO;
 
-    memset(&m_Geometry, 0, sizeof(SVOGeometry));
-
     if (m_VB == NULL) {
         m_VB = CBigVB<SVOVertex>::NewBigVB(g_CacheHeap);
         m_IB = CBigIB::NewBigIB(g_CacheHeap);
@@ -60,6 +60,10 @@ CVectorObject::~CVectorObject() {
 }
 
 void CVectorObject::Unload() {
+#ifdef MATRIX_HOSTED
+    if (m_ShadowRays) DESTROY_VB(m_ShadowRays);
+#endif
+    m_ShadowFrames.clear();
     DTRACE();
 
     if (m_GeometrySimple) {
@@ -109,14 +113,8 @@ void CVectorObject::Unload() {
         if (m_Geometry.m_Unions != NULL) {
             HFree(m_Geometry.m_Unions, g_CacheHeap);
         }
-        if (m_Geometry.m_Edges != NULL) {
-            HFree(m_Geometry.m_Edges, g_CacheHeap);
-        }
         if (m_Geometry.m_Frames != NULL) {
             HFree(m_Geometry.m_Frames, g_CacheHeap);
-        }
-        if (m_Geometry.m_FramesRuntime != NULL) {
-            HFree(m_Geometry.m_FramesRuntime, g_CacheHeap);
         }
 
         for (int i = 0; i < m_Geometry.m_SurfacesCnt; ++i) {
@@ -136,8 +134,125 @@ void CVectorObject::Unload() {
             HFree(m_Geometry.m_AllMatrixs, g_CacheHeap);
         }
 
-        memset(&m_Geometry, 0, sizeof(SVOGeometry));
+        m_Geometry = {};
     }
+}
+
+static void drawRange(const SVOUnion &range, int vbase, int ibase) {
+    ASSERT_DX(g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, range.m_Base + vbase,
+                                          std::max(0, range.m_VerMinIndex), range.m_VerCnt,
+                                          UINT(range.FirstIndex()) + ibase, range.m_TriCnt));
+}
+
+#ifdef MATRIX_HOSTED
+// Walk triangles incident to the most recently emitted vertices. A single
+// visit per index keeps this linear even on disconnected meshes.
+static void orderMesh(const WORD *indices, int count, WORD *out) {
+    std::vector<int> head(*std::max_element(indices, indices + count) + 1, -1), next(count);
+    for (int i = count - 1; i >= 0; --i) {
+        auto &h = head[indices[i]];
+        next[i] = h;
+        h = i;
+    }
+    std::vector<BYTE> used(count / 3);
+    std::vector<WORD> pending;
+    for (int tri = 0; tri < count / 3; ++tri) {
+        if (used[tri]) continue;
+        pending.push_back(indices[tri * 3]);
+        while (!pending.empty()) {
+            const auto v = pending.back();
+            pending.pop_back();
+            for (int j = head[v]; j >= 0; j = next[j]) {
+                const int t = j / 3;
+                if (used[t]) continue;
+                used[t] = 1;
+                for (int k = 0; k < 3; ++k) {
+                    const auto idx = indices[3 * t + k];
+                    *out++ = idx;
+                    if (head[idx] >= 0) pending.push_back(idx);
+                }
+            }
+            head[v] = -1;
+        }
+    }
+}
+
+// One VO can reuse a draw range in several animation frames. Optimize each
+// disjoint range once and preserve the original order for every other pass.
+static void orderOpaqueIndices(SVOGeometry &g) {
+    const int bytes = g.m_Idxs.size;
+    if (bytes > BIB_MAX_SIZE / 2 || bytes % sizeof(WORD)) return;
+    const int count = bytes / sizeof(WORD);
+    constexpr int minTriangles = 16;
+    std::vector<std::pair<int, int>> ranges;
+    for (int i = 0; i < g.m_UnionsCnt; ++i) {
+        const auto &u = g.m_Unions[i];
+        const auto first = u.FirstIndex();
+        const auto end = first + int64_t(u.m_TriCnt) * 3;
+        if (first >= 0 && end > first && end <= count)
+            ranges.emplace_back(int(first), int(end));
+    }
+    std::sort(ranges.begin(), ranges.end());
+    ranges.erase(std::unique(ranges.begin(), ranges.end()), ranges.end());
+
+    int prevEnd = 0;
+    for (size_t i = 0; i < ranges.size(); ++i) {
+        const auto [first, end] = ranges[i];
+        const bool overlap = first < prevEnd || (i + 1 < ranges.size() && end > ranges[i + 1].first);
+        prevEnd = std::max(prevEnd, end);
+        if (overlap || end - first < 3 * minTriangles) continue;
+        if (!g.m_OpaqueOffset) {
+            g.m_OpaqueOffset = count;
+            g.m_Idxs.size = 2 * bytes;
+            g.m_Idxs.inds = (WORD *)HAllocEx(g.m_Idxs.inds, g.m_Idxs.size, g_CacheHeap);
+            memcpy(g.m_Idxs.inds + count, g.m_Idxs.inds, bytes);
+        }
+        auto *indices = g.m_Idxs.inds + first;
+        orderMesh(indices, end - first, indices + g.m_OpaqueOffset);
+    }
+}
+
+#endif
+
+// Expand the disk records once. A light change now classifies each distinct face
+// normal once, even when several edges share it.
+static void loadShadowFrame(SVOShadowFrame &frame, const BYTE *edges, int count, int vertexBytes) {
+    std::unordered_map<DWORD, int> normals;
+    normals.reserve(count / 2);
+    auto face = [&](const SVONormal &n) {
+        const auto [it, added] = normals.try_emplace(n.all, int(frame.normals.size()));
+        if (added) frame.normals.emplace_back(n);
+        return it->second;
+    };
+    auto vertex = [vertexBytes](int offset) {
+        constexpr int stride = sizeof(SVOVertex);
+        if (offset < 0 || offset > vertexBytes - stride || offset % stride) ERROR_E;
+        return offset / stride;
+    };
+
+    frame.edges.reserve(count);
+    int lo = INT_MAX, hi = 0;
+    for (int j = 0; j < count; ++j) {
+        SVOKadrEdge e;
+        memcpy(&e, edges + j * sizeof(e), sizeof(e));
+        const int a = vertex(e.v00), b = vertex(e.v01);
+        frame.edges.push_back({a, b, face(e.n0), face(e.n1)});
+        lo = std::min({lo, a, b});
+        hi = std::max({hi, a, b});
+    }
+    frame.firstVertex = lo;
+    frame.vertexCount = hi - lo + 1;
+
+    // Group incident edges for post-transform reuse. Stencil operations wrap.
+    std::vector<int> first(frame.vertexCount);
+    for (int j = count - 1; j >= 0; --j) {
+        const auto &edge = frame.edges[j];
+        first[edge.v0 - lo] = first[edge.v1 - lo] = j;
+    }
+    auto rank = [&](const auto &edge) { return std::min(first[edge.v0 - lo], first[edge.v1 - lo]); };
+    std::stable_sort(frame.edges.begin(), frame.edges.end(), [&](const auto &a, const auto &b) {
+        return rank(a) < rank(b);
+    });
 }
 
 void CVectorObject::LoadSpecial(EObjectLoad olf, SKIN_GET sg, DWORD gsp) {
@@ -289,42 +404,17 @@ void CVectorObject::LoadSpecial(EObjectLoad olf, SKIN_GET sg, DWORD gsp) {
         // edges
         sz = c2->GetArrayLength(0);
         if (sz > 0) {
-            m_Geometry.m_EdgesCnt = sz / sizeof(SVOKadrEdge);
-            m_Geometry.m_Edges = (SVOKadrEdge *)HAlloc(sz, g_CacheHeap);
-            memcpy(m_Geometry.m_Edges, c2->GetFirst<BYTE>(0), sz);
-
-            // int ic;
-            // if (propkey && (ic=propkey->FindAsWStr(L"MaxEdgeToVertexIndex")) > 0)
-            //{
-            //    m_Geometry.m_MaxEdgeToVertexIndex = propval->GetAsWStr(ic).GetInt();
-            //} else
-            {
-                m_Geometry.m_FramesRuntime =
-                        (SVOFrameRuntime *)HAlloc(sizeof(SVOFrameRuntime) * m_Geometry.m_FramesCnt, g_CacheHeap);
-                for (int i = 0; i < m_Geometry.m_FramesCnt; ++i) {
-                    SVOKadr *k = m_Geometry.m_Frames + i;
-                    SVOFrameRuntime *fr = m_Geometry.m_FramesRuntime + i;
-                    fr->m_EdgeVertexIndexMin = 10000000;
-                    fr->m_EdgeVertexIndexCount = 0;
-
-                    for (int e = 0; e < k->m_EdgeCnt; ++e) {
-                        SVOKadrEdge *ee = m_Geometry.m_Edges + e + k->m_EdgeStart;
-                        if (ee->v00 > fr->m_EdgeVertexIndexCount)
-                            fr->m_EdgeVertexIndexCount = ee->v00;
-                        if (ee->v01 > fr->m_EdgeVertexIndexCount)
-                            fr->m_EdgeVertexIndexCount = ee->v01;
-
-                        if (ee->v00 < fr->m_EdgeVertexIndexMin)
-                            fr->m_EdgeVertexIndexMin = ee->v00;
-                        if (ee->v01 < fr->m_EdgeVertexIndexMin)
-                            fr->m_EdgeVertexIndexMin = ee->v01;
-                    }
-
-                    if (k->m_EdgeCnt == 0) continue;
-                    fr->m_EdgeVertexIndexCount =
-                            1 + (fr->m_EdgeVertexIndexCount - fr->m_EdgeVertexIndexMin) / sizeof(SVOVertex);
-                    fr->m_EdgeVertexIndexMin /= sizeof(SVOVertex);
-                }
+            if (sz % sizeof(SVOKadrEdge)) ERROR_E;
+            const int count = sz / sizeof(SVOKadrEdge);
+            const auto *edges = c2->GetFirst<BYTE>(0);
+            m_ShadowFrames.resize(m_Geometry.m_FramesCnt);
+            for (int i = 0; i < m_Geometry.m_FramesCnt; ++i) {
+                const auto &k = m_Geometry.m_Frames[i];
+                if (!k.m_EdgeCnt) continue;
+                if (k.m_EdgeStart < 0 || k.m_EdgeCnt < 0 || k.m_EdgeStart > count - k.m_EdgeCnt)
+                    ERROR_E;
+                loadShadowFrame(m_ShadowFrames[i], edges + k.m_EdgeStart * sizeof(SVOKadrEdge), k.m_EdgeCnt,
+                                m_Geometry.m_Vertices.size);
             }
         }
 
@@ -361,7 +451,9 @@ void CVectorObject::LoadSpecial(EObjectLoad olf, SKIN_GET sg, DWORD gsp) {
             m_Geometry.m_Idxs.size = sz;
             m_Geometry.m_Idxs.inds = (WORD *)HAlloc(sz, g_CacheHeap);
             memcpy(m_Geometry.m_Idxs.inds, c->GetFirst<BYTE>(0), sz);
-
+#ifdef MATRIX_HOSTED
+            orderOpaqueIndices(m_Geometry);
+#endif
             m_IB->AddSource(&m_Geometry.m_Idxs);
 
             // TODO : restore triangles
@@ -1343,14 +1435,7 @@ CTextureManaged *CVectorObject::CalcShadowTextureWOMat(int cnt, CVectorObjectAni
                         skin->m_SetupTexShadow(skin);
                     }
 
-                    if (gr->m_IBase < 0) {
-                        g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, gr->m_Base + vbase, 0, gr->m_VerCnt,
-                                                     -gr->m_IBase + ibase, gr->m_TriCnt);
-                    }
-                    else {
-                        g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, gr->m_Base + vbase, gr->m_VerMinIndex,
-                                                     gr->m_VerCnt, gr->m_TriStart * 3 + ibase, gr->m_TriCnt);
-                    }
+                    drawRange(*gr, vbase, ibase);
                 }
             }
         }
@@ -1533,8 +1618,8 @@ void CVectorObject::Draw(int noframe, uintptr_t user_param, const SSkin *ds) {
     int vbase = m_Geometry.m_Vertices.Select(m_VB);
     if (vbase < 0)
         return;
-    int ibase = m_Geometry.m_Idxs.Select(m_IB);
-    if (ibase < 0)
+    const int original = m_Geometry.m_Idxs.Select(m_IB);
+    if (original < 0)
         return;
 
     int pass = -1;
@@ -1564,6 +1649,11 @@ void CVectorObject::Draw(int noframe, uintptr_t user_param, const SSkin *ds) {
 
             again |= (nextpass[surf] = ss->m_SetupStages(ss, user_param, pass));
             ss->m_SetupTex(ss, user_param, pass);
+            int ibase = original;
+#ifdef MATRIX_HOSTED
+            if (m_Geometry.m_OpaqueOffset && g_D3DD->OpaqueModelPass())
+                ibase += m_Geometry.m_OpaqueOffset;
+#endif
 
             SVOKadr *k = m_Geometry.m_Frames + noframe;
             for (int i = 0; i < k->m_UnionCnt; ++i) {
@@ -1571,35 +1661,15 @@ void CVectorObject::Draw(int noframe, uintptr_t user_param, const SSkin *ds) {
                 if (gr->m_Surface != surf)
                     continue;
 
-#ifdef _DEBUG
-
-                HRESULT res;
-                if (gr->m_IBase < 0) {
-                    res = g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, gr->m_Base + vbase, 0, gr->m_VerCnt,
-                                                       -gr->m_IBase + ibase, gr->m_TriCnt);
-                }
-                else {
-                    res = g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, gr->m_Base + vbase, gr->m_VerMinIndex,
-                                                       gr->m_VerCnt, gr->m_TriStart * 3 + ibase, gr->m_TriCnt);
-                }
-
-                if (D3D_OK != res) {
-                    debugbreak();
-                }
-
-#else
-                // g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLELIST,gr->m_Base +
-                // vbase,gr->m_VerMinIndex,gr->m_VerCnt,gr->m_TriStart * 3 + ibase, gr->m_TriCnt);
-                if (gr->m_IBase < 0) {
-                    g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, gr->m_Base + vbase, 0, gr->m_VerCnt,
-                                                 -gr->m_IBase + ibase, gr->m_TriCnt);
-                }
-                else {
-                    g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, gr->m_Base + vbase, gr->m_VerMinIndex,
-                                                 gr->m_VerCnt, gr->m_TriStart * 3 + ibase, gr->m_TriCnt);
-                }
-
+#ifdef MATRIX_HOSTED
+                // A sole nonempty range guarantees the mask covers exactly
+                // the preceding surface. Preserve setup and cleanup effects.
+                if (pass == 1 && !nextpass[surf] && m_Geometry.m_SurfacesCnt == 1 &&
+                    k->m_UnionCnt == 1 && gr->m_TriCnt > 0 && g_D3DD->MergeMaskPass())
+                    continue;
 #endif
+
+                drawRange(*gr, vbase, ibase);
             }
 
             ss->m_SetupClear(ss, user_param);
@@ -1974,20 +2044,11 @@ void CVectorObjectGroupUnit::RNeed(dword need) {
             }
         }
         else {
-            // if(m_Obj->VO()->EdgeExist())
-            {
-                if (!m_ShadowStencil)
-                    m_ShadowStencil = HNew(g_CacheHeap) CVOShadowStencil();
+            if (!m_ShadowStencil)
+                m_ShadowStencil = HNew(g_CacheHeap) CVOShadowStencil();
 
-                // m_ShadowStencil->Build(*(m_Obj->VO()),m_Obj->FrameVO(),m_Parent->m_ShadowStencilLight,m_MatrixWorld,m_Parent->m_ShadowStencilCutPlane);
-                // STENCIL
-                D3DXVECTOR3 light;
-                D3DXVec3TransformNormal(&light, &m_Parent->m_ShadowStencilLight, &m_IMatrixWorld);
-                // D3DXPLANE cutpl;
-                // D3DXPlaneTransform(&cutpl, &m_Parent->m_ShadowStencilCutPlane, &m_IMatrixWorld);
-                m_ShadowStencil->Build(*(m_Obj->VO()), m_Obj->GetVOFrame(), light,
-                                       (float)fabs(m_MatrixWorld._43 - m_Parent->m_GroundZ), false);
-            }
+            m_ShadowStencil->Build(*m_Obj, m_MatrixWorld, m_IMatrixWorld, m_Parent->m_ShadowStencilLight,
+                                   std::abs(m_MatrixWorld._43 - m_Parent->m_GroundZ));
         }
     }
 }

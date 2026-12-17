@@ -214,7 +214,6 @@ void CMatrixEffect::ReleasePoolDefaultResources(void) {
     CBillboard::Deinit();
 
     CMatrixEffectBigBoom::MarkAllBuffersNoNeed();
-    CMatrixEffectBillboard::MarkAllBuffersNoNeed();
     CMatrixEffectKonus::MarkAllBuffersNoNeed();
     CMatrixEffectLandscapeSpot::MarkAllBuffersNoNeed();
     CMatrixEffectPointLight::MarkAllBuffersNoNeed();
@@ -226,7 +225,6 @@ void CMatrixEffect::InitEffects(CBlockPar &bp_in) {
     // Static Init
 
     CMatrixEffectBigBoom::StaticInit();
-    CMatrixEffectBillboard::StaticInit();
     CMatrixEffectKonus::StaticInit();
     CMatrixEffectLandscapeSpot::StaticInit();
     CMatrixEffectMoveto::StaticInit();

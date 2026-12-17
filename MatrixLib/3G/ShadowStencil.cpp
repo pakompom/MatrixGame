@@ -4,346 +4,237 @@
 // Refer to the LICENSE file included
 
 #include "ShadowStencil.hpp"
-#include "VectorObject.hpp"
+#include <algorithm>
+#include <cmath>
 
-////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
-
-static const DWORD SVOShadowStencilVertex_FVF = D3DFVF_XYZ;
-
-CVOShadowStencil *CVOShadowStencil::m_First;
-CVOShadowStencil *CVOShadowStencil::m_Last;
-
-void CVOShadowStencil::BeforeRenderAll()
-{
-    ASSERT_DX(g_D3DD->SetFVF(SVOShadowStencilVertex_FVF));
+static SVONormal quantizeLight(const D3DXVECTOR3 &light) {
+    D3DXVECTOR3 n;
+    D3DXVec3Normalize(&n, &light);
+    SVONormal result;
+    result.s = (std::signbit(n.x) ? 1 : 0) | (std::signbit(n.y) ? 2 : 0) | (std::signbit(n.z) ? 4 : 0);
+    result.x = Float2Int(std::abs(n.x) * 255);
+    result.y = Float2Int(std::abs(n.y) * 255);
+    result.z = Float2Int(std::abs(n.z) * 255);
+    return result;
 }
 
-void CVOShadowStencil::MarkAllBuffersNoNeed()
-{
-    CVOShadowStencil *s = m_First;
-    for (; s; s = s->m_Next) {
-        s->m_DirtyDX = true;
-        if (s->m_VB)
-            DESTROY_VB(s->m_VB);
-        if (s->m_IB)
-            DESTROY_VB(s->m_IB);
+bool CVOShadowStencil::Frame::UpdateFacing(const SVOShadowFrame &mesh, SVONormal light, bool invert) {
+    // Translation or a different floor may change ray lengths alone.
+    bool changed = m_invert != invert || m_facing.size() != mesh.normals.size();
+    m_invert = invert;
+    if (m_light.all == light.all && !changed) return false;
+    m_light = light;
+    m_facing.resize(mesh.normals.size());
+    const SVOShadowFrame::Normal l(light);
+    for (size_t i = 0; i < mesh.normals.size(); ++i) {
+        const auto &n = mesh.normals[i];
+        const BYTE back = n.x * l.x + n.y * l.y + n.z * l.z < 0;
+        changed |= m_facing[i] != back;
+        m_facing[i] = back;
     }
+    return changed;
 }
 
-CVOShadowStencil::CVOShadowStencil()
-{
+void CVOShadowStencil::Build(CVectorObjectAnim &model, const D3DXMATRIX &world, const D3DXMATRIX &inverse,
+                             const D3DXVECTOR3 &light, float len, bool invert) {
     DTRACE();
+    auto &obj = *model.VO();
+    if (obj.m_ShadowFrames.empty()) {
+        // A replacement model without shadow geometry must not draw the old mesh.
+        m_Frames.clear();
+        m_FrameFor = -1;
+        m_vo = nullptr;
+        return;
+    }
+    const int frame = model.GetVOFrame();
+    if (frame < 0 || frame >= obj.GetFramesCnt()) ERROR_E;
+    if (m_vo != &obj || m_Frames.size() != obj.m_ShadowFrames.size()) {
+        m_Frames.clear();
+        m_Frames.resize(obj.m_ShadowFrames.size());
+        m_vo = &obj;
+    }
+#ifndef MATRIX_HOSTED
+    if (m_FrameFor != frame) m_DirtyDX = true;
+#endif
+    m_FrameFor = frame;
+    auto &fd = m_Frames[frame];
+    const auto &mesh = obj.m_ShadowFrames[frame];
+    const auto *k = obj.GetFrame(frame);
+    D3DXVECTOR3 vLight;
+    D3DXVec3TransformNormal(&vLight, &light, &inverse);
+    const auto quantized = quantizeLight(vLight);
+    len += k->m_Radius * 2 + k->m_GeoCenter.z;
+    D3DXVECTOR4 extent(0, 0, 0, len);
+    if (m_ClipLength && len > 0) {
+        D3DXVECTOR3 lo, hi;
+        obj.GetBound(frame, world, lo, hi);
+        const float reach = m_ClipLength(lo, hi, len);
+        const D3DXVECTOR3 axis(world._13, world._23, world._33);
+        const float drop = -D3DXVec3Dot(&vLight, &axis);
+        if (reach < len && drop > 0) {
+            // End all rays on the same conservative world-space floor. The
+            // local z axis is part of the cached shape when the caster tilts.
+            extent = {axis.x / drop, axis.y / drop, axis.z / drop, reach - (hi.z - world._43) / drop};
+        }
+    }
 
-    m_VB = NULL;
-    m_VBSize = 0;
+    const auto &last = fd.m_extent;
+    if (invert == fd.m_invert && quantized.all == fd.m_light.all) {
+        const D3DXVECTOR3 delta(last.x - extent.x, last.y - extent.y, last.z - extent.z);
+        const float shift = last.w - extent.w + D3DXVec3Dot(&delta, &k->m_GeoCenter);
+        if (std::abs(shift) + k->m_Radius * D3DXVec3Length(&delta) < 1.0f)
+            return;
+    }
 
-    m_IB = NULL;
-    m_IBSize = 0;
+#ifndef MATRIX_HOSTED
+    m_DirtyDX = true;
+#endif
+    fd.m_extent = extent;
+    const bool changed = fd.UpdateFacing(mesh, quantized, invert);
+    auto buildIndices = [&](auto vertex) {
+        fd.m_preInds.clear();
+        for (const auto &edge : mesh.edges) {
+            const bool flip = fd.m_facing[edge.n0];
+            if (flip == fd.m_facing[edge.n1]) continue;
+            const int b = vertex(edge.v0) | int(flip != invert);
+            const int a = vertex(edge.v1) | int(flip != invert);
+            // Original and extruded vertices are adjacent, so bit zero chooses
+            // which end of each silhouette edge starts the two triangles.
+            const WORD quad[] = {WORD(a), WORD(b), WORD(a ^ 1), WORD(b), WORD(b ^ 1), WORD(a ^ 1)};
+            fd.m_preInds.insert(fd.m_preInds.end(), quad, quad + 6);
+        }
+    };
+#ifdef MATRIX_HOSTED
+    // Each model stores both endpoints of every ray once. Changes to the
+    // light and clipping plane only require a new set of uniforms. Even a
+    // changed silhouette now uploads indices alone, without a vertex remap.
+    if (mesh.CanUseShadowRays()) {
+        fd.m_ray = {vLight.x, vLight.y, vLight.z, len};
+        if (changed) buildIndices([&](int i) { return (i - mesh.firstVertex) * 2; });
+        return;
+    }
+#endif
+    // D3D9 and meshes beyond the 16-bit vertex span extrude on the CPU.
+    auto extrude = [&](const D3DXVECTOR3 &p) {
+        const float t = p.x * extent.x + p.y * extent.y + p.z * extent.z + extent.w;
+        return p + vLight * std::min(len, std::max(t, 0.f));
+    };
+    // Same silhouette. Reproject only the far end of each shadow ray.
+    if (!changed) {
+        for (size_t i = 0; i < fd.m_preVerts.size(); i += 2)
+            fd.m_preVerts[i + 1] = extrude(fd.m_preVerts[i]);
+        return;
+    }
+    fd.m_preVerts.clear();
+    static thread_local std::vector<int> verts;
+    verts.assign(mesh.vertexCount, -1);
+    auto vertex = [&](int index) {
+        ASSERT(index >= mesh.firstVertex && index - mesh.firstVertex < mesh.vertexCount);
+        int &id = verts[index - mesh.firstVertex];
+        if (id < 0) {
+            if (fd.m_preVerts.size() > 65534) ERROR_E;  // Two vertices per ray, WORD indices.
+            id = int(fd.m_preVerts.size());
+            const auto &p = obj.m_Geometry.m_Vertices.verts[index].v;
+            fd.m_preVerts.push_back(p);
+            fd.m_preVerts.push_back(extrude(p));
+        }
+        return id;
+    };
 
-    m_DirtyDX = 1;
+    buildIndices(vertex);
+}
 
-    m_vo = NULL;
-
-    m_FrameFor = -1;
-    m_FramesCnt = 0;
-
+#ifdef MATRIX_HOSTED
+void CVectorObject::BindShadowRays() {
+    if (!m_ShadowRays) {
+        const auto &vertices = m_Geometry.m_Vertices;
+        const unsigned n = unsigned(vertices.size / sizeof(SVOVertex));
+        CREATE_VB(n * 2 * sizeof(D3DXVECTOR4), D3DFVF_XYZ, m_ShadowRays);
+        D3DXVECTOR4 *rays;
+        LOCK_VB(m_ShadowRays, &rays);
+        for (unsigned i = 0; i < n; ++i) {
+            const auto &v = vertices.verts[i].v;
+            rays[2 * i] = {v.x, v.y, v.z, 0};
+            rays[2 * i + 1] = {v.x, v.y, v.z, 1};
+        }
+        UNLOCK_VB(m_ShadowRays);
+    }
+    g_D3DD->SetStreamSource(0, GET_VB(m_ShadowRays), 0, sizeof(D3DXVECTOR4));
+}
+#else
+CVOShadowStencil::CVOShadowStencil() {
     LIST_ADD(this, m_First, m_Last, m_Prev, m_Next);
 }
 
 CVOShadowStencil::~CVOShadowStencil() {
-    DTRACE();
-
     DX_Free();
-
     LIST_DEL(this, m_First, m_Last, m_Prev, m_Next);
 }
 
-void CVOShadowStencil::Build(CVectorObject &obj, int frame, const D3DXVECTOR3 &vLight, float len, bool invert) {
-    DTRACE();
-
-    if (obj.m_Geometry.m_EdgesCnt == 0)
-        return;
-
-    bool dirty = false;
-
-    if (m_vo != &obj) {
-        // prepare frames
-
-        // all the info inside the frames will be rewritten now, so we don't bother destoying are recreating objects
-        m_FramesCnt = obj.GetFramesCnt();
-        m_Frames.resize(m_FramesCnt);
-        for (int i = 0; i < m_FramesCnt; ++i)
-        {
-            m_Frames[i].m_preVerts.reserve(256);
-            m_Frames[i].m_preVerts.clear();
-
-            m_Frames[i].m_preInds.reserve(256);
-            m_Frames[i].m_preInds.clear();
-
-            m_Frames[i].m_len = 0;
-            m_Frames[i].m_light.all = 0;
-        }
-
-        m_vo = &obj;
-        dirty = true;
-    }
-
-    SVONormal vlight;
-    {
-        D3DXVECTOR3 vlightf;
-        D3DXVec3Normalize(&vlightf, &vLight);
-
-        vlight.s = BYTE(((*(DWORD *)&vlightf.x) >> 31) | (((*(DWORD *)&vlightf.y) >> 30) & 2) |
-                        (((*(DWORD *)&vlightf.z) >> 29) & 4));
-        MAKE_ABS_FLOAT(vlightf.x);
-        MAKE_ABS_FLOAT(vlightf.y);
-        MAKE_ABS_FLOAT(vlightf.z);
-
-        // TODO : 255 * ...
-
-        vlight.x = Float2Int(vlightf.x * 255.0f);
-        vlight.y = Float2Int(vlightf.y * 255.0f);
-        vlight.z = Float2Int(vlightf.z * 255.0f);
-    }
-
-    SSSFrameData *fd = &m_Frames[frame];
-    SVOKadr *k = obj.m_Geometry.m_Frames + frame;
-
-    len += k->m_Radius * 2 + k->m_GeoCenter.z;
-
-    if (dirty || m_FrameFor != frame) {
-        // frame not match
-        m_DirtyDX = true;
-
-        m_FrameFor = frame;
-
-        if (!dirty && vlight.all == fd->m_light.all && fabs(len - fd->m_len) < 1.0)
-            return;
-    }
-    else {
-        // frame match
-        if (vlight.all == fd->m_light.all && fabs(len - fd->m_len) < 1.0)
-            return;
-    }
-    fd->m_len = len;
-    fd->m_light.all = vlight.all;
-    m_DirtyDX = true;
-
-#define MUL_X(v) (vlight.x * v)
-#define MUL_Y(v) (vlight.y * v)
-#define MUL_Z(v) (vlight.z * v)
-
-    D3DXVECTOR3 lenv(vLight * len);
-
-    fd->m_preVerts.reserve(k->m_EdgeCnt * 4);
-    fd->m_preVerts.clear();
-
-    fd->m_preInds.reserve(k->m_EdgeCnt * 4);
-    fd->m_preInds.clear();
-
-    // TAKT_BEGIN();
-
-    SVOKadrEdge *keb = obj.m_Geometry.m_Edges + k->m_EdgeStart;
-    SVOKadrEdge *kee = keb + k->m_EdgeCnt;
-
-    SVOFrameRuntime *frr = obj.m_Geometry.m_FramesRuntime + frame;
-
-    static thread_local std::vector<int> verts;
-    verts.assign(frr->m_EdgeVertexIndexCount, -1);
-    int verts_c = 0;
-
-    // struct SSPoly
-    //{
-    //    DWORD vert;
-
-    //    int   Get0(void) const {return vert & 32767;}
-    //    int   Get1(void) const {return (vert>>15) & 32767;}
-    //    bool  Flag(void) const {return (vert&0x80000000) != 0;}
-
-    //    void  Init(int v0, int v1, bool flag)
-    //    {
-    //        vert = v0 | (v1<<15) | (flag?0x80000000:0);
-    //    }
-
-    //} * polys = (SSPoly *)_alloca(4096 * sizeof(SSPoly));
-    // int polys_c = 0;
-
-    for (; keb < kee; ++keb) {
-        int nx1, ny1, nz1;
-        int nx2, ny2, nz2;
-
-        BYTE sign0 = keb->n0.s ^ vlight.s;
-        BYTE sign1 = keb->n1.s ^ vlight.s;
-
-        nx1 = (MUL_X(keb->n0.x) ^ ((sign0 & 1) ? 0xFFFFFFFF : 0)) + (sign0 & 1);
-        nx2 = (MUL_X(keb->n1.x) ^ ((sign1 & 1) ? 0xFFFFFFFF : 0)) + (sign1 & 1);
-
-        sign0 >>= 1;
-        sign1 >>= 1;
-
-        ny1 = (MUL_Y(keb->n0.y) ^ ((sign0 & 1) ? 0xFFFFFFFF : 0)) + (sign0 & 1);
-        ny2 = (MUL_Y(keb->n1.y) ^ ((sign1 & 1) ? 0xFFFFFFFF : 0)) + (sign1 & 1);
-
-        sign0 >>= 1;
-        sign1 >>= 1;
-
-        nz1 = (MUL_Z(keb->n0.z) ^ ((sign0 & 1) ? 0xFFFFFFFF : 0)) + (sign0 & 1);
-        nz2 = (MUL_Z(keb->n1.z) ^ ((sign1 & 1) ? 0xFFFFFFFF : 0)) + (sign1 & 1);
-
-        DWORD temp0 = (DWORD)(nx1 + ny1 + nz1);
-        DWORD temp1 = (DWORD)(nx2 + ny2 + nz2);
-        if (((temp0 ^ temp1) & (0x80000000)) == 0)
-            continue;
-
-        // int temp0 = (nx1 + ny1 + nz1);
-        // int temp1 = (nx2 + ny2 + nz2);
-        // if ((temp0 * temp1) < 0) continue;
-        // if (((temp0 ^ temp1) & (0x80000000))==0) continue;
-        // if (temp0 >= 1 && temp1 >= 1) continue;
-        // if (temp0 < 1 && temp1 < 1) continue;
-
-        int vi0 = keb->v00 / sizeof(SVOVertex) - frr->m_EdgeVertexIndexMin,
-            vi1 = keb->v01 / sizeof(SVOVertex) - frr->m_EdgeVertexIndexMin;
-#ifdef _DEBUG
-        if (vi0 >= frr->m_EdgeVertexIndexCount)
-            debugbreak();
-        if (vi1 >= frr->m_EdgeVertexIndexCount)
-            debugbreak();
-#endif
-        if (verts[vi0] < 0) {
-            verts[vi0] = verts_c;
-            vi0 = verts_c++;
-
-            const D3DXVECTOR3 *vv = &(((SVOVertex *)(((BYTE *)obj.m_Geometry.m_Vertices.verts) + keb->v00))->v);
-            D3DXVECTOR3 vv_(*vv + lenv);
-
-            fd->m_preVerts.emplace_back(*vv);
-            fd->m_preVerts.emplace_back(vv_);
-        }
-        else {
-            vi0 = verts[vi0];
-        }
-        if (verts[vi1] < 0) {
-            verts[vi1] = verts_c;
-            vi1 = verts_c++;
-
-            const D3DXVECTOR3 *vv = &(((SVOVertex *)(((BYTE *)obj.m_Geometry.m_Vertices.verts) + keb->v01))->v);
-            D3DXVECTOR3 vv_(*vv + lenv);
-
-            fd->m_preVerts.emplace_back(*vv);
-            fd->m_preVerts.emplace_back(vv_);
-        }
-        else {
-            vi1 = verts[vi1];
-        }
-
-        DWORD p0, p1, p2;
-
-        if (((temp0 & 0x80000000) == 0) ^ invert)
-        {
-            // 0: vi1 * 2
-            // 1: vi0 * 2
-            // 2: vi1 * 2 + 1
-            // 3: vi0 * 2 + 1
-
-            p0 = (vi1 * 2) | ((vi0 * 2) << 16);
-            p1 = (vi1 * 2 + 1) | ((vi0 * 2) << 16);
-            p2 = (vi0 * 2 + 1) | ((vi1 * 2 + 1) << 16);
-        }
-        else
-        {
-            // 0: vi1 * 2 + 1
-            // 1: vi0 * 2 + 1
-            // 2: vi1 * 2
-            // 3: vi0 * 2
-
-            p0 = (vi1 * 2 + 1) | ((vi0 * 2 + 1) << 16);
-            p1 = (vi1 * 2) | ((vi0 * 2 + 1) << 16);
-            p2 = (vi0 * 2) | ((vi1 * 2) << 16);
-        }
-
-        fd->m_preInds.emplace_back(0xFFFF & p0);
-        fd->m_preInds.emplace_back(0xFFFF & p0 >> 16);
-        fd->m_preInds.emplace_back(0xFFFF & p1);
-        fd->m_preInds.emplace_back(0xFFFF & p1 >> 16);
-        fd->m_preInds.emplace_back(0xFFFF & p2);
-        fd->m_preInds.emplace_back(0xFFFF & p2 >> 16);
-    }
+void CVOShadowStencil::MarkAllBuffersNoNeed() {
+    for (auto *s = m_First; s; s = s->m_Next) s->DX_Free();
 }
 
-void CVOShadowStencil::DX_Prepare(void) {
-    if (!m_DirtyDX)
-        return;
-    if (m_FrameFor < 0)
-        return;
+void CVOShadowStencil::DX_Free() {
+    if (m_VB) DESTROY_VB(m_VB);
+    if (m_IB) DESTROY_IB(m_IB);
+    m_DirtyDX = true;
+}
 
-    SSSFrameData *fd = &m_Frames[m_FrameFor];
+void CVOShadowStencil::BeforeRender() {
+    if (!m_DirtyDX || m_FrameFor < 0) return;
+    const auto &fd = m_Frames[m_FrameFor];
+    if (fd.m_preInds.empty()) return;
 
-    if (!IS_VB(m_VB) || fd->m_preVerts.size() > m_VBSize) {
-        if (IS_VB(m_VB)) {
-            DESTROY_VB(m_VB);
-        }
-        CREATE_VB_DYNAMIC(fd->m_preVerts.size() * sizeof(SVOShadowStencilVertex), SVOShadowStencilVertex_FVF, m_VB);
-        if (m_VB == NULL)
-            return;
-
-        m_VBSize = fd->m_preVerts.size();
+    if (!m_VB || fd.m_preVerts.size() > m_VBSize) {
+        if (m_VB) DESTROY_VB(m_VB);
+        m_VBSize = fd.m_preVerts.size();
+        CREATE_VB_DYNAMIC(m_VBSize * sizeof(D3DXVECTOR3), D3DFVF_XYZ, m_VB);
+        if (!m_VB) return;
+    }
+    if (!m_IB || fd.m_preInds.size() > m_IBSize) {
+        if (m_IB) DESTROY_IB(m_IB);
+        m_IBSize = fd.m_preInds.size();
+        CREATE_IBD16(m_IBSize * sizeof(WORD), m_IB);
+        if (!m_IB) return;
     }
 
-    if (!IS_IB(m_IB) || fd->m_preInds.size() > m_IBSize)
-    {
-        if (IS_VB(m_IB))
-        {
-            DESTROY_VB(m_IB);
-        }
-        CREATE_IBD16(fd->m_preInds.size() * sizeof(WORD), m_IB);
-        if (m_IB == NULL)
-            return;
+    D3DXVECTOR3 *vertices;
+    const auto vertexBytes = fd.m_preVerts.size() * sizeof(*vertices);
+    LOCKP_VB_DYNAMIC(m_VB, 0, vertexBytes, &vertices);
+    memcpy(vertices, fd.m_preVerts.data(), vertexBytes);
+    UNLOCK_VB(m_VB);
 
-        m_IBSize = fd->m_preInds.size();
-    }
-
-    {
-        SVOShadowStencilVertex *p;
-
-        LOCKP_VB_DYNAMIC(m_VB, 0, fd->m_preVerts.size() * sizeof(SVOShadowStencilVertex), &p);
-        memcpy(p, fd->m_preVerts.data(), fd->m_preVerts.size() * sizeof(SVOShadowStencilVertex));
-        UNLOCK_VB(m_VB);
-    }
-
-    {
-        WORD *p;
-
-        LOCKPD_IB(m_IB, 0, fd->m_preInds.size() * sizeof(WORD), &p);
-        memcpy(p, fd->m_preInds.data(), fd->m_preInds.size() * sizeof(WORD));
-        UNLOCK_IB(m_IB);
-    }
-
+    WORD *indices;
+    const auto indexBytes = fd.m_preInds.size() * sizeof(*indices);
+    LOCKPD_IB(m_IB, 0, indexBytes, &indices);
+    memcpy(indices, fd.m_preInds.data(), indexBytes);
+    UNLOCK_IB(m_IB);
     m_DirtyDX = false;
 }
+#endif
 
-void CVOShadowStencil::Render(const D3DXMATRIX &objma)
-{
+void CVOShadowStencil::Render(const D3DXMATRIX &world) {
     DTRACE();
-
-    if (m_DirtyDX)
-        DX_Prepare();
-
-    if (!IS_VB(m_VB))
+    if (m_FrameFor < 0) return;
+    const auto &fd = m_Frames[m_FrameFor];
+    if (fd.m_preInds.empty()) return;
+    ASSERT_DX(g_D3DD->SetTransform(D3DTS_WORLD, &world));
+#ifdef MATRIX_HOSTED
+    const auto &mesh = m_vo->m_ShadowFrames[m_FrameFor];
+    if (mesh.CanUseShadowRays()) {
+        m_vo->BindShadowRays();
+        g_D3DD->DrawShadowRays(mesh.firstVertex * 2, UINT(fd.m_preInds.size()), fd.m_preInds.data(),
+                               fd.m_ray, fd.m_extent);
         return;
-    if (!IS_IB(m_IB))
-        return;
-
-    ASSERT_DX(g_D3DD->SetTransform(D3DTS_WORLD, &objma));
-
-    g_D3DD->SetStreamSource(0, GET_VB(m_VB), 0, sizeof(SVOShadowStencilVertex));
+    }
+    ASSERT_DX(g_D3DD->DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST, 0, UINT(fd.m_preVerts.size()),
+        UINT(fd.m_preInds.size() / 3), fd.m_preInds.data(), D3DFMT_INDEX16, fd.m_preVerts.data(), sizeof(D3DXVECTOR3)));
+#else
+    BeforeRender();
+    if (m_DirtyDX) return;
+    g_D3DD->SetStreamSource(0, GET_VB(m_VB), 0, sizeof(D3DXVECTOR3));
     g_D3DD->SetIndices(GET_IB(m_IB));
-
-    SSSFrameData& fd = m_Frames[m_FrameFor];
-
-    int vcnt = fd.m_preVerts.size();
-    int tcnt = fd.m_preInds.size() / 3;
-    g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, vcnt, 0, tcnt);
+    g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, fd.m_preVerts.size(), 0, fd.m_preInds.size() / 3);
+#endif
 }

@@ -164,7 +164,7 @@ static void static_init(void) {
 #endif
     CVectorObject::StaticInit();
     CVOShadowProj::StaticInit();
-    CVOShadowStencil::StaticInit();
+    CVOShadowStencil::StaticInit(CMatrixMap::ClipShadow);
     CForm::StaticInit();
 
     // Game

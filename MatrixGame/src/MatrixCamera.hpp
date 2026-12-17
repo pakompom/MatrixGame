@@ -336,6 +336,12 @@ public:
     bool IsInFrustum(const D3DXVECTOR3 &p) const;                              // point in frustum
     bool IsInFrustum(const D3DXVECTOR3 &p, float radius) const;                // sphere in frustum
     bool IsInFrustum(const D3DXVECTOR3 &mins, const D3DXVECTOR3 &maxs) const;  // check that box is in frustum
+    bool IsBoxVisible(const D3DXVECTOR3 &mins, const D3DXVECTOR3 &maxs) const {
+        // Cover the half-pixel raster offset even at the far plane (60° FOV).
+        const float margin = MAX_VIEW_DISTANCE * _res_y_inversed;
+        const D3DXVECTOR3 guard(margin, margin, margin);
+        return IsInFrustum(mins - guard, maxs + guard);
+    }
     float GetFrustPlaneDist(EFrustumPlane plane, const D3DXVECTOR3 &pos, const D3DXVECTOR3 &dir);
     float GetFrustPlaneMinDist(const D3DXVECTOR3 &pos);
 

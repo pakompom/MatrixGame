@@ -5,14 +5,6 @@
 
 #pragma once
 
-// billboard
-
-#define BBOARD_FVF (D3DFVF_XYZ | D3DFVF_TEX1)
-struct SBBoardVertex {
-    D3DXVECTOR3 p;  // Vertex position
-    float tu, tv;   // Vertex texture coordinates
-};
-
 class CMatrixEffectBillboard : public CMatrixEffect {
 protected:
     CTextureManaged *m_Tex;
@@ -20,7 +12,6 @@ protected:
     DWORD m_Color1;
     DWORD m_Color2;
     float m_TTL;
-    float m_TTL2;
     float m_Delay;
     float _m_TTL;
     float m_Radius1;
@@ -30,9 +21,6 @@ protected:
     D3DXVECTOR3 m_Dir;
 
     ADD_TAKT m_AddTaktHandler;
-
-    static D3D_VB m_VB;
-    static int m_VB_ref;
 
     CMatrixEffectBillboard(void){};  // does nothing
     CMatrixEffectBillboard(const D3DXVECTOR3 &pos, float radius1, float radius2, DWORD c1, DWORD c2, float ttl,
@@ -46,27 +34,17 @@ protected:
         m_Color2 = color2;
         UpdateData();
     }
-    void Takt2(float step);
+    // A group shares one texture and one blend mode. Quads stay in submission order.
+    struct Batch {
+        CTextureManaged *texture;
+        bool started = false;
 
-    static void CreateGeometry(void);
-    static void ReleaseGeometry(void);
-
-    static bool PrepareDX(void);
-    static void StaticInit(void) {
-        m_VB = NULL;
-        m_VB_ref = 0;
-    }
-
-    static void MarkAllBuffersNoNeed(void) {
-        if (m_VB)
-            DESTROY_VB(m_VB);
-    }
+        void Add(const D3DXMATRIX &m, DWORD color);
+        void Draw(bool additive = false);
+    };
+    static void DrawGroup(const CMatrixEffectBillboard *group, int count);
 
 public:
-    static void Draw(const D3DXMATRIX &m, DWORD color, CTextureManaged *tex, bool intense);
-
-    DWORD m_Intense;
-
     void SetColor(DWORD color) { m_Color = color; }
 
     void SetPos(const D3DXVECTOR3 &pos) {
@@ -82,7 +60,6 @@ public:
 
     virtual void BeforeDraw(void) override {
         DTRACE();
-        PrepareDX();
         m_Tex->Preload();
     };
     virtual void Draw(void) const override;

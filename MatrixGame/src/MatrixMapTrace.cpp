@@ -95,21 +95,10 @@ CMatrixMap::EScanResult CMatrixMap::ScanLandscapeGroup(void *d, int gx, int gy, 
     if (mg->GetMaxZObjRobots() >= minz) {
         // trace objects
         if ((data->mask & (TRACE_OBJECT | TRACE_ROBOT | TRACE_BUILDING | TRACE_CANNON)) != 0) {
-            int n = mg->ObjectsCnt();
-
-            CMatrixMapStatic *o2 = NULL;
-
-            for (int i = 0; i < n; ++i) {
-                CMatrixMapStatic *o;
-                if (o2 == NULL) {
-                    o = mg->GetObject(i);
-                }
-                else {
-                    o = o2;
-                    o2 = NULL;
-                    --i;
-                }
-
+            const bool scenery = (data->mask & TRACE_OBJECT) != 0;
+            const int n = mg->ObjectsCnt();
+            for (int i = mg->NextObjectSlot(0, scenery); i < n; i = mg->NextObjectSlot(i + 1, scenery)) {
+                auto *o = mg->GetObject(i);
                 DWORD trace_sphere = TRACE_OBJECTSPHERE;
                 if (data->mask & TRACE_SKIP_INVISIBLE) {
                     if (o->IsTraceInvisible())
@@ -133,8 +122,15 @@ CMatrixMap::EScanResult CMatrixMap::ScanLandscapeGroup(void *d, int gx, int gy, 
                     hit = o->Pick(start, data->dir, &t);
                 }
 
-                if (hit && (t < data->last_t) && t < t1 && t > t0) {
-                    o->m_IntersectFlagTracer = g_MatrixMap->m_IntersectFlagTracer;
+                // Picking uses the entire ray, so a miss applies to every
+                // group sharing the object. A hit outside this group's
+                // interval may still be accepted in a later group.
+                if (!hit || !(t < data->last_t)) {
+                    if (o->GetGroupCnt() > 1) o->m_IntersectFlagTracer = m_IntersectFlagTracer;
+                    continue;
+                }
+                if (t < t1 && t > t0) {
+                    o->m_IntersectFlagTracer = m_IntersectFlagTracer;
                     data->last_t = t;
                     data->obj = o;
                     object_hit = true;
@@ -163,28 +159,6 @@ CMatrixMap::EScanResult CMatrixMap::ScanLandscapeGroup(void *d, int gx, int gy, 
     if (start.x > (m_Size.x * GLOBAL_SCALE) && data->gdx > 0) {
         return object_hit ? SR_FOUND : SR_BREAK;
     }
-
-    // so, scan can be intersect with current group...
-
-#ifdef EXPEREMENTAL_TRACER_IS_SLOWER_THEN_ORIGINAL
-    {  /////////////////////////////////////////////// experemental
-        float t = data->last_t;
-        bool hit = mg->Pick(start, data->dir, t);
-
-        if (hit && (t >= 0)) {
-            if (t < data->last_t) {
-                data->last_t = t;
-                data->out = start + (data->dir * t);
-                data->obj = NULL;
-                return SR_FOUND;
-            }
-            else {
-                return SR_BREAK;
-            }
-        }
-        return object_hit ? SR_FOUND : SR_NONE;
-    }  /////////////////////////////////////////////// experemental
-#endif
 
     int px0 = gx * MAP_GROUP_SIZE;
     int py0 = gy * MAP_GROUP_SIZE;
@@ -470,20 +444,10 @@ CMatrixMapStatic *CMatrixMap::Trace(D3DXVECTOR3 *result, const D3DXVECTOR3 &star
                 CMatrixMapGroup *mg = m_Group[gx + gy * m_GroupSize.x];
                 if (mg != NULL)
                     if (land || ((data.minz < mg->GetMaxZObjRobots()) && (data.maxz > mg->GetMinZ()))) {
-                        CMatrixMapStatic *o2 = NULL;
-                        // trace objects
-                        int n = mg->ObjectsCnt();
-                        for (int i = 0; i < n; ++i) {
-                            CMatrixMapStatic *o;
-                            if (o2 == NULL) {
-                                o = mg->GetObject(i);
-                            }
-                            else {
-                                o = o2;
-                                o2 = NULL;
-                                --i;
-                            }
-
+                        const bool scenery = (mask & TRACE_OBJECT) != 0;
+                        const int n = mg->ObjectsCnt();
+                        for (int i = mg->NextObjectSlot(0, scenery); i < n; i = mg->NextObjectSlot(i + 1, scenery)) {
+                            auto *o = mg->GetObject(i);
                             if (o == data.skip)
                                 continue;
                             if (!o->FitToMask(mask))

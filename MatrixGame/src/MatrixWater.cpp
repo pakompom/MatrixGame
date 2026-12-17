@@ -3,32 +3,27 @@
 // Licensed under GPLv2 or any later version
 // Refer to the LICENSE file included
 
+#include <algorithm>
+#include <bit>
 #include "MatrixWater.hpp"
+#include "MatrixSampleStateManager.hpp"
 #include "MatrixMap.hpp"
+#include "MatrixInstantDraw.hpp"
 #include <math.h>
 
 #include <random.hpp>
 
 CTextureManaged *SInshorewave::m_Tex;
-D3D_VB SInshorewave::m_VB;
-int SInshorewave::m_VB_ref;
+int SInshorewave::m_RefCount;
 
-void SInshorewave::Create(int index, const D3DXVECTOR2 &pos, const D3DXVECTOR2 &dir, SInshorewave &iw) {
+SInshorewave SInshorewave::Create(int index, const D3DXVECTOR2 &pos, const D3DXVECTOR2 &dir) {
     DTRACE();
-    D3DXVECTOR3 stop;
-    float len = 10 + FRND(5);
-
-    /*
-    if (TRACE_STOP_NONE == g_MatrixMap->Trace(&stop, D3DXVECTOR3(pos.x, pos.y, WATER_LEVEL),
-                                                    D3DXVECTOR3(pos.x, pos.y, WATER_LEVEL) + 100 * D3DXVECTOR3(dir.x,
-    dir.y, 0), TRACE_LANDSCAPE))
-    */
-    { stop = D3DXVECTOR3(pos.x, pos.y, WATER_LEVEL) + D3DXVECTOR3(dir.x, dir.y, 0) * len; }
-
+    const float len = 10 + FRND(5);
     float a = FSRND(0.2f);
     float sn = TableSin(a);
     float cs = TableCos(a);
 
+    SInshorewave iw;
     iw.pos = pos;
     iw.dir = D3DXVECTOR2(cs * dir.x - sn * dir.y, sn * dir.x + cs * dir.y);
     iw.len = len;
@@ -37,148 +32,64 @@ void SInshorewave::Create(int index, const D3DXVECTOR2 &pos, const D3DXVECTOR2 &
     iw.scale = 10;
     iw.m_Index = index;
 
-    if (m_VB_ref == 0) {
+    if (m_RefCount == 0) {
         m_Tex = (CTextureManaged *)g_Cache->Get(CacheClass::TextureManaged, g_MatrixData->BlockGet(PAR_SOURCE_WATER)
                                                                            ->BlockGet(g_MatrixMap->m_WaterName)
                                                                            ->ParGet(PAR_SOURCE_WATER_INSHORE).c_str());
         g_Cache->Up(m_Tex);
     }
-    ++m_VB_ref;
-}
-
-bool SInshorewave::PrepareVB(void) {
-    DTRACE();
-    if (IS_VB(m_VB))
-        return true;
-
-    SInshoreVertex *v;
-    CREATE_VB(4 * sizeof(SInshoreVertex), INSHORE_FVF, m_VB);
-
-    if (!IS_VB(m_VB))
-        return false;
-
-    LOCK_VB(m_VB, &v);
-
-    v[0].p.x = -1;
-    v[0].p.y = -1;
-    v[0].p.z = 0;
-    v[0].tu = 0;
-    v[0].tv = 0;
-
-    v[1].p.x = 1;
-    v[1].p.y = -1;
-    v[1].p.z = 0;
-    v[1].tu = 1;
-    v[1].tv = 0;
-
-    v[3].p.x = 1;
-    v[3].p.y = 1;
-    v[3].p.z = 0;
-    v[3].tu = 1;
-    v[3].tv = 1;
-
-    v[2].p.x = -1;
-    v[2].p.y = 1;
-    v[2].p.z = 0;
-    v[2].tu = 0;
-    v[2].tv = 1;
-
-    UNLOCK_VB(m_VB);
-
-    return true;
+    ++m_RefCount;
+    return iw;
 }
 
 void SInshorewave::Release(void) {
     DTRACE();
-    --m_VB_ref;
-    if (m_VB_ref <= 0) {
-        m_VB_ref = 0;
-        if (IS_VB(m_VB)) {
-            DESTROY_VB(m_VB);
-        }
+    if (--m_RefCount == 0) {
         m_Tex->Unload();
-        m_Tex = NULL;
+        m_Tex = nullptr;
     }
 }
 
 void SInshorewave::DrawBegin(void) {
     DTRACE();
-
-    if (!IS_VB(m_VB))
-        return;
-
-    ASSERT_DX(g_D3DD->SetFVF(INSHORE_FVF));
-
-    // if (m_Intense) g_D3DD->SetRenderState(D3DRS_DESTBLEND,  D3DBLEND_ONE  );
-
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE));
-
-    SetTextureStages(TextureStages::Tinted);
-
-    ASSERT_DX(g_D3DD->SetTexture(0, SInshorewave::m_Tex->Tex()));
-    g_D3DD->SetStreamSource(0, GET_VB(SInshorewave::m_VB), 0, sizeof(SInshoreVertex));
-
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ZWRITEENABLE, FALSE));
-
-    // g_D3DD->SetRenderState(D3DRS_CULLMODE, D3DCULL_NONE );
+    ASSERT_DX(g_D3DD->SetTransform(D3DTS_WORLD, &g_MatrixMap->GetIdentityMatrix()));
+    SetTextureStages(TextureStages::Sprite);
+    CInstDraw::BeginDraw(IDFVF_V3_C_UV);
 }
 
 void SInshorewave::DrawEnd(void) {
     DTRACE();
-
+    CInstDraw::ActualDraw();
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE));
     ASSERT_DX(g_D3DD->SetRenderState(D3DRS_ZWRITEENABLE, TRUE));
-
-    // g_D3DD->SetRenderState(D3DRS_CULLMODE, D3DCULL_CCW );
 }
 
-void SInshorewave::Draw(void) {
+void SInshorewave::Draw(void) const {
     DTRACE();
-
-    if (!IS_VB(m_VB))
-        return;
-
-    ///////
-    float xx = pos.x + (dir.x) * t * len;
-    float yy = pos.y + (dir.y) * t * len;
-
-    // CHelper::Create(1,0)->Line( D3DXVECTOR3(xx,yy,-10), D3DXVECTOR3(xx,yy,10) );
-    // return;
-
-    D3DXMATRIX m;
-
-    m._11 = dir.x * scale;
-    m._12 = dir.y * scale;
-    m._13 = 0;
-    m._14 = 0;
-    m._21 = -dir.y * scale;
-    m._22 = dir.x * scale;
-    m._23 = 0;
-    m._24 = 0;
-    m._31 = 0;
-    m._32 = 0;
-    m._33 = 1;
-    m._34 = 0;
-    m._41 = xx;
-    m._42 = yy;
-    m._43 = WATER_LEVEL;
-    m._44 = 1;
-
-    BYTE a = BYTE((KSCALE(t, 0, 0.6f) * 255) - (KSCALE(t, 0.6f, 1.0f) * 255));
-
-    ASSERT_DX(g_D3DD->SetTransform(D3DTS_WORLD, &m));
-
-    g_D3DD->SetRenderState(D3DRS_TEXTUREFACTOR, (g_MatrixMap->m_InshorewaveColor & 0x00FFFFFF) | (a << 24));
-    g_D3DD->DrawPrimitive(D3DPT_TRIANGLESTRIP, 0, 2);
+    // Bake the wave transform and tint into the quad to batch in draw order.
+    const float xx = pos.x + dir.x * t * len;
+    const float yy = pos.y + dir.y * t * len;
+    const BYTE a = BYTE((KSCALE(t, 0, 0.6f) * 255) - (KSCALE(t, 0.6f, 1.0f) * 255));
+    const DWORD color = (g_MatrixMap->m_InshorewaveColor & 0x00FFFFFF) | (DWORD(a) << 24);
+    const float x = dir.x * scale, y = dir.y * scale;
+    const SVert_V3_C_UV quad[] = {
+        {{}, {xx - x + y, yy - y - x, WATER_LEVEL}, color, 0, 0},
+        {{}, {xx + x + y, yy + y - x, WATER_LEVEL}, color, 1, 0},
+        {{}, {xx - x - y, yy - y + x, WATER_LEVEL}, color, 0, 1},
+        {{}, {xx + x - y, yy + y + x, WATER_LEVEL}, color, 1, 1},
+    };
+    CInstDraw::AddVerts(quad, m_Tex);
 }
 
-////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
-////////////////////////////////////////////////////////////////////////////////
+static constexpr int WaterVertexCount = (WATER_SIZE + 1) * (WATER_SIZE + 1);
+// Each strip joins the previous one with two degenerate indices.
+static constexpr int WaterIndexCount = 2 * (WATER_SIZE + 1) * WATER_SIZE + 2 * (WATER_SIZE - 1);
+
 CMatrixWater::CMatrixWater() : CMain() {
     DTRACE();
 
-    //	m_WaterVB=NULL;
     m_WaterTex1 = NULL;
     m_WaterTex2 = NULL;
 
@@ -224,33 +135,22 @@ void CMatrixWater::Init() {
     m_WaterTex2->Tex()->SetPriority(0xFFFFFFFF);
 #endif
 
-    const int pole = (WATER_SIZE + 1) * (WATER_SIZE + 1);
-    const int one_strip_idxs = (WATER_SIZE * 2 + 2);
-    const int all_idxs = one_strip_idxs * WATER_SIZE + (WATER_SIZE - 1) * 2;
-    const int pole_size = (WATER_SIZE) * (WATER_SIZE);
-
-    CREATE_VB_DYNAMIC(pole * sizeof(SMatrixMapWaterVertex), MATRIX_WATER_VERTEX_FORMAT, m_VB);
-    CREATE_IB16(all_idxs, m_IB);
-
-    // build indexes
+    CREATE_VB_DYNAMIC(WaterVertexCount * sizeof(SMatrixMapWaterVertex), MATRIX_WATER_VERTEX_FORMAT, m_VB);
+    CREATE_IB16(WaterIndexCount, m_IB);
 
     WORD *ibuf;
     LOCK_IB(m_IB, &ibuf);
     int k = 0;
-
-    for (int i = 0; i < WATER_SIZE; ++i) {
-        if (k > 0) {
-            ibuf[k + 0] = ibuf[k - 1];
-            ibuf[k + 1] = (i + 1) * (WATER_SIZE + 1);
-
-            k += 2;
+    for (int y = 0; y < WATER_SIZE; ++y) {
+        const int row = y * (WATER_SIZE + 1);
+        if (y != 0) {
+            ibuf[k] = ibuf[k - 1];
+            ++k;
+            ibuf[k++] = WORD(row + WATER_SIZE + 1);
         }
-
-        ibuf[k++] = (i + 1) * (WATER_SIZE + 1);
-        ibuf[k++] = i * (WATER_SIZE + 1);
-        for (int j = 0; j < WATER_SIZE; ++j) {
-            ibuf[k++] = (WORD)(j + (WATER_SIZE + 2)) + i * (WATER_SIZE + 1);
-            ibuf[k++] = (WORD)(j + 1) + i * (WATER_SIZE + 1);
+        for (int x = 0; x <= WATER_SIZE; ++x) {
+            ibuf[k++] = WORD(row + WATER_SIZE + 1 + x);
+            ibuf[k++] = WORD(row + x);
         }
     }
     UNLOCK_IB(m_IB);
@@ -261,7 +161,6 @@ void CMatrixWater::Init() {
 void CMatrixWater::BeforeDraw(void) {
     if (SInshorewave::m_Tex)
         SInshorewave::m_Tex->Preload();
-    SInshorewave::PrepareVB();
     m_WaterTex1->Preload();
     m_WaterTex2->Preload();
 }
@@ -271,20 +170,65 @@ void CMatrixWater::Draw(const D3DXMATRIX &m) {
 
     ASSERT_DX(g_D3DD->SetTransform(D3DTS_WORLD, &m));
 
-    // D3DXMATRIX tm;
-    // D3DXMatrixTranspose(&tm, &m);
-    // g_D3DD->SetVertexShaderConstantF(0, (float *)&tm, 4);
+    ASSERT_DX(g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLESTRIP, 0, 0, WaterVertexCount, 0, WaterIndexCount - 2));
+}
 
-    // for (int i = 0; i<WATER_SIZE; ++i)
-    //{
-    //    ASSERT_DX(g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLESTRIP,i*(WATER_SIZE+1),0,WATER_SIZE*2+2,0,WATER_SIZE*2));
-    //}
+void CMatrixWater::DrawVisible(const D3DXMATRIX &m, [[maybe_unused]] const CMatrixMapGroup *shore) {
+#ifndef MATRIX_HOSTED
+    Draw(m);
+#else
+    Cells rows;
+    if (shore && g_Sampler.m_AFDegree <= 1 && g_D3Dpp.MultiSampleType <= 1)
+        rows = shore->GetWaterCells();
+    else
+        rows.fill(UINT16_MAX);
 
-    const int pole = (WATER_SIZE + 1) * (WATER_SIZE + 1);
-    const int one_strip_idxs = (WATER_SIZE * 2 + 2);
-    const int all_idxs = one_strip_idxs * WATER_SIZE + (WATER_SIZE - 1) * 2;
+    // Along each row the maximum signed distance of a water cell from a
+    // frustum plane is linear. Clip whole spans, allowing for wave crests
+    // and the half-pixel raster offset at the far end of the frustum.
+    const auto &camera = g_MatrixMap->m_Camera;
+    const float margin = MAX_VIEW_DISTANCE / g_ScreenY;
+    const D3DXVECTOR3 origin(m._41, m._42, m._43);
+    for (const auto *plane : {&camera.GetFrustPlaneL(), &camera.GetFrustPlaneR(),
+                              &camera.GetFrustPlaneT(), &camera.GetFrustPlaneB()}) {
+        const float dx = m._11 * plane->norm.x, dy = m._22 * plane->norm.y;
+        const float start = plane->Distance(origin) + margin + std::abs(m._33 * plane->norm.z) * WaveAmplitude +
+                            std::max(dx, 0.f) + std::max(dy, 0.f);
+        const float width = dx * (WATER_SIZE - 1), height = dy * (WATER_SIZE - 1);
+        if (start + std::min(width, 0.f) + std::min(height, 0.f) >= 0.f) continue;
+        if (start + std::max(width, 0.f) + std::max(height, 0.f) < 0.f) return;
+        for (int y = 0; y < WATER_SIZE; ++y) {
+            const float left = start + dy * y, right = left + width;
+            // A crossing is at most WATER_SIZE - 1 steps away and implies dx != 0.
+            if (left < 0.f && right < 0.f) rows[y] = 0;
+            else if (left < 0.f) rows[y] &= WORD(unsigned(UINT16_MAX) << int(-left / dx));
+            else if (right < 0.f) rows[y] &= WORD(unsigned(UINT16_MAX) >> int(right / dx));
+        }
+    }
 
-    ASSERT_DX(g_D3DD->DrawIndexedPrimitive(D3DPT_TRIANGLESTRIP, 0, 0, pole, 0, all_idxs - 2));
+    if (std::all_of(rows.begin(), rows.end(), [](WORD row) { return row == UINT16_MAX; })) {
+        Draw(m);
+        return;
+    }
+    // Preserve the two triangles, diagonal and order of each surviving quad.
+    WORD indices[6 * WATER_SIZE * WATER_SIZE];
+    int count = 0;
+    for (int y = 0; y < WATER_SIZE; ++y) {
+        for (unsigned row = rows[y]; row; row &= row - 1) {
+            const int a = y * (WATER_SIZE + 1) + std::countr_zero(row);
+            const int b = a + WATER_SIZE + 1;
+            indices[count++] = b;
+            indices[count++] = a;
+            indices[count++] = b + 1;
+            indices[count++] = b + 1;
+            indices[count++] = a;
+            indices[count++] = a + 1;
+        }
+    }
+    if (!count) return;
+    ASSERT_DX(g_D3DD->SetTransform(D3DTS_WORLD, &m));
+    ASSERT_DX(g_D3DD->DrawTransientIndices(D3DPT_TRIANGLELIST, 0, count / 3, indices));
+#endif
 }
 
 void CMatrixWater::Takt(int)
@@ -304,98 +248,30 @@ void CMatrixWater::Takt(int)
     FillVB(k);
 }
 
-void CMatrixWater::FillVB(int k) {
+void CMatrixWater::FillVB(int step) {
     DTRACE();
-    // building vertexes
-    const int pole = (WATER_SIZE + 1) * (WATER_SIZE + 1);
-    const int one_strip_idxs = (WATER_SIZE * 2 + 2);
-    const int all_idxs = one_strip_idxs * WATER_SIZE + (WATER_SIZE - 1) * 2;
-    const int pole_size = (WATER_SIZE) * (WATER_SIZE);
+    m_angle += step;
+    for (int i = 0; i < WATER_SIZE * WATER_SIZE; ++i)
+        h[i] = WaveAmplitude * SinCosTable[(m_angle + f[i]) & (SIN_TABLE_SIZE - 1)];
 
-    m_angle += k;
-    for (int zzz = 0; zzz < pole_size; ++zzz) {
-        h[zzz] = WaveAmplitude * SinCosTable[(m_angle + f[zzz]) & (SIN_TABLE_SIZE - 1)];
-    }
-
-    int j;
-
-    SMatrixMapWaterVertex *vbuf;
-    LOCK_VB_DYNAMIC(m_VB, &vbuf);
-    // memcpy(pbuf,vbuf,pole*sizeof(SMatrixMapWaterVertex));
-
-    float _1watersize = 1.0f / (WATER_SIZE);
-    float u, v;
-    float au, av;
-
-    av = 0;
-    v = 0;
-
-    k = 0;
-    int k1 = 0;
-    for (j = 0; j < WATER_SIZE; ++j) {
-        u = 0;
-        au = 0;
-        float hh = h[k1];
-        for (int i = 0; i < WATER_SIZE; ++i, ++k) {
-            vbuf[k].v.x = (float)i;
-            vbuf[k].v.y = (float)j;
-            vbuf[k].v.z = h[k1++];
-            vbuf[k].tu = u;
-            vbuf[k].tv = v;
-            vbuf[k].au = au;
-            vbuf[k].av = av;
-            u += WATER_TEXTURE_SCALE;
-            au += _1watersize;
-        }
-        vbuf[k].v.x = (float)WATER_SIZE;
-        vbuf[k].v.y = (float)j;
-        vbuf[k].v.z = hh;
-        vbuf[k].tu = u;
-        vbuf[k].tv = v;
-        vbuf[k].au = au;
-        vbuf[k].av = av;
-        v += WATER_TEXTURE_SCALE;
-        av += _1watersize;
-        ++k;
-    }
-    u = 0;
-    au = 0;
-    for (int i = 0; i <= WATER_SIZE; ++i, ++k) {
-        vbuf[k].v.x = (float)i;
-        vbuf[k].v.y = (float)j;
-        vbuf[k].v.z = vbuf[i].v.z;
-        vbuf[k].tu = u;
-        vbuf[k].tv = v;
-        vbuf[k].au = au;
-        vbuf[k].av = av;
-        u += WATER_TEXTURE_SCALE;
-        au += _1watersize;
-    }
-
-    // calculate normals
-    for (int j = 0; j <= WATER_SIZE; ++j) {
-        for (int i = 0; i <= WATER_SIZE; ++i) {
-            int c = j * (WATER_SIZE + 1) + i;
-
-            int il = (i) ? (i - 1) : (WATER_SIZE - 1);
-            int ir = (i < WATER_SIZE) ? (i + 1) : (1);
-
-            int ju = (j) ? (j - 1) : (WATER_SIZE - 1);
-            int jd = (j < WATER_SIZE) ? (j + 1) : (1);
-
-            int cl = j * (WATER_SIZE + 1) + il;
-            int cr = j * (WATER_SIZE + 1) + ir;
-            int cu = ju * (WATER_SIZE + 1) + i;
-            int cd = jd * (WATER_SIZE + 1) + i;
-
-            vbuf[c].n = D3DXVECTOR3(vbuf[cl].v.z - vbuf[cr].v.z, vbuf[cu].v.z - vbuf[cd].v.z, 1);
-            D3DXVec3Normalize(&vbuf[c].n, &vbuf[c].n);
-
-            vbuf[c].n *= g_MatrixMap->m_WaterNormalLen;
-
-            // vbuf[c].n *= (GLOBAL_SCALE * (float)(MAP_GROUP_SIZE) / (float)(WATER_SIZE));
+    // Adjacent tiles share edge heights and normals, but their UVs run
+    // all the way to 1. Sample the periodic height field for both edges.
+    const auto height = [&](int x, int y) { return h[(y % WATER_SIZE) * WATER_SIZE + x % WATER_SIZE]; };
+    SMatrixMapWaterVertex *vertices;
+    LOCK_VB_DYNAMIC(m_VB, &vertices);
+    for (int y = 0; y <= WATER_SIZE; ++y) {
+        for (int x = 0; x <= WATER_SIZE; ++x) {
+            auto &vertex = vertices[y * (WATER_SIZE + 1) + x];
+            vertex.v = D3DXVECTOR3(float(x), float(y), height(x, y));
+            vertex.tu = float(x * WATER_TEXTURE_SCALE);
+            vertex.tv = float(y * WATER_TEXTURE_SCALE);
+            vertex.au = float(x) / WATER_SIZE;
+            vertex.av = float(y) / WATER_SIZE;
+            vertex.n = D3DXVECTOR3(height(x + WATER_SIZE - 1, y) - height(x + 1, y),
+                                   height(x, y + WATER_SIZE - 1) - height(x, y + 1), 1);
+            D3DXVec3Normalize(&vertex.n, &vertex.n);
+            vertex.n *= g_MatrixMap->m_WaterNormalLen;
         }
     }
-
     UNLOCK_VB(m_VB);
 }

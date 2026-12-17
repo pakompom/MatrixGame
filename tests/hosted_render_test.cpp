@@ -4,6 +4,7 @@
 #include "Battle.glsl.h"
 #include "MatrixInstantDraw.hpp"
 #include "MatrixRenderPipeline.hpp"
+#include "TerrainStrip.hpp"
 #include "Test.hpp"
 #include <cstring>
 #include <iostream>
@@ -11,6 +12,23 @@
 using namespace Matrix::Render;
 
 namespace {
+void terrainStrip() {
+    // Two separated quads, then a continuous row sharing their top edge.
+    // Each grid point must be emitted once, including its light contribution.
+    std::vector<TerrainSample> grid(12);
+    std::vector<int> emitted;
+    auto emit = [&](const TerrainSample& p) { emitted.push_back(int(&p - grid.data())); };
+    auto include = [](int x, int y) { return y == 0 ? x != 1 : x < 2; };
+    const auto indices = BuildTerrainStrip(grid, 4, emit, include);
+    CHECK(emitted == std::vector<int>({4,0,5,1, 6,2,7,3, 8,9,10}));
+    CHECK(indices == std::vector<WORD>({0,1,2,3, 3,4, 4,5,6,7, 7,8, 8,0,9,2,10,4}));
+
+    grid.assign(12, TerrainSample{-1, true});
+    emitted.clear();
+    CHECK(BuildTerrainStrip(grid, 4, emit, include).empty());
+    CHECK(emitted.empty());
+}
+
 void pixels() {
     CHECK(mipCount(8, 2, 0) == 4);
     CHECK(mipCount(1, 1, 10) == 1);
@@ -138,6 +156,65 @@ void materials() {
     SetColorOp(1, D3DTOP_MODULATE, D3DTA_TFACTOR | D3DTA_COMPLEMENT, D3DTA_CURRENT);
     CHECK(classify(state, 2).program == Program::Combiner);
 
+    // A skin can omit gloss, team paint or the animated backlight. Exercise
+    // both short and full chains, plus inherited state requiring the fallback.
+    SetColorOp(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
+    SetAlphaOpSelect(0, D3DTA_TEXTURE);
+    SetColorOp(1, D3DTOP_BLENDCURRENTALPHA, D3DTA_CURRENT, D3DTA_TEXTURE);
+    SetAlphaOpDisable(1);
+    SetColorOp(2, D3DTOP_MODULATE, D3DTA_CURRENT, D3DTA_DIFFUSE);
+    SetAlphaOpSelect(2, D3DTA_CURRENT);
+    frame().state.fvf = D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1;
+    plan = specialize(state, 3, false);
+    CHECK(plan.program == Program::Paint && plan.opacity == 7 && !plan.samples(2, 3));
+    CHECK(specialize(state, 3, true).program == Program::Combiner);
+    frame().state.textures[0] = std::make_shared<Image>();
+    frame().state.textures[2] = std::make_shared<Image>();
+    plan = specialize(state, 3, false);
+    CHECK(plan.layers == TeamPaint && plan.opacity == 1 && !plan.samples(2, 3));
+    SetAlphaOpSelect(2, D3DTA_TEXTURE);
+    plan = specialize(state, 3, false);
+    CHECK(plan.opacity == 3 && plan.samples(2, 3));
+    g_D3DD->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2);
+    CHECK(specialize(state, 3, false).program == Program::Skin);
+    g_D3DD->SetTextureStageState(0, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_DISABLE);
+    SetAlphaOpSelect(0, D3DTA_CURRENT);
+    CHECK(specialize(state, 3, false).program == Program::Combiner);
+    SetColorOpSelect(0, D3DTA_TEXTURE);
+    SetColorOp(1, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_CURRENT);
+    g_D3DD->SetTextureStageState(1, D3DTSS_RESULTARG, D3DTA_TEMP);
+    SetColorOp(2, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_TFACTOR);
+    SetAlphaOpSelect(2, D3DTA_TEXTURE);
+    SetColorOp(3, D3DTOP_BLENDCURRENTALPHA, D3DTA_CURRENT, D3DTA_TEXTURE);
+    SetAlphaOpDisable(3);
+    SetColorOp(4, D3DTOP_MODULATE, D3DTA_DIFFUSE, D3DTA_CURRENT);
+    SetAlphaOpSelect(4, D3DTA_TEXTURE);
+    SetColorOp(5, D3DTOP_BLENDCURRENTALPHA, D3DTA_TEXTURE, D3DTA_CURRENT);
+    SetAlphaOpSelect(5, D3DTA_CURRENT);
+    SetColorOp(6, D3DTOP_ADD, D3DTA_TEMP, D3DTA_CURRENT);
+    SetAlphaOpSelect(6, D3DTA_CURRENT);
+    frame().state.textures[4] = std::make_shared<Image>();
+    frame().state.textures[5] = std::make_shared<Image>();
+    g_D3DD->SetTextureStageState(5, D3DTSS_TEXCOORDINDEX, 0);
+    g_D3DD->SetTextureStageState(5, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2);
+    plan = specialize(state, 7, false);
+    CHECK(plan.program == Program::Backlit && plan.layers == (Gloss | TeamPaint | Backlight) && plan.opacity == 5);
+    frame().state.matrix[D3DTS_TEXTURE5]._11 = 2;
+    CHECK(specialize(state, 7, false).program == Program::Skin);
+    g_D3DD->SetTextureStageState(1, D3DTSS_RESULTARG, D3DTA_CURRENT);
+    CHECK(specialize(state, 7, false).program == Program::Combiner);
+    SetColorOp(0, D3DTOP_MODULATE, D3DTA_TEXTURE, D3DTA_DIFFUSE);
+    SetAlphaOpSelect(0, D3DTA_TEXTURE);
+    g_D3DD->SetTextureStageState(0, D3DTSS_RESULTARG, D3DTA_TEMP);
+    SetColorOpSelect(1, D3DTA_TEMP);
+    SetAlphaOpSelect(1, D3DTA_TEXTURE);
+    SetColorOp(2, D3DTOP_BLENDCURRENTALPHA, D3DTA_TEXTURE, D3DTA_CURRENT);
+    SetAlphaOpSelect(2, D3DTA_TEMP);
+    CHECK(classify(state, 3).surface == SurfaceMode::Glow);
+    SetAlphaOpSelect(2, D3DTA_CURRENT);
+    CHECK(classify(state, 3).program == Program::Combiner);
+    frame().state = saved;
+
     // The compact program must match exactly what a D3D9 caller can
     // observe, including a partial edit after switching between passes.
     for (auto mode : {TextureStages::Plain, TextureStages::Sprite, TextureStages::Tinted,
@@ -167,7 +244,38 @@ void materials() {
     terrain.m_TerSurf[SURF_TYPE](0, true);
     CHECK(state.plan.alpha == (TextureSample | Factor) && state.samplers[0][D3DSAMP_ADDRESSV] == D3DTADDRESS_WRAP);
     terrain.m_TerSurf[SURF_TYPE_MACRO](0, false);
+    plan = classify(state, 3);
+    CHECK(plan.surface == SurfaceMode::Macro && (plan.rgb & Factor) && (plan.alpha & Factor));
+    CHECK(plan.samples(1, 3) && !plan.samples(2, 3) && !plan.samples(3, 3));
+    terrain.m_TerSurf[SURF_TYPE_MACRO_WHITE](0, true);
+    plan = classify(state, 3);
+    CHECK(plan.surface == SurfaceMode::Macro && plan.alpha == TextureSample && plan.rgb == TextureSample);
+    terrain.m_TerBot[1](0);
+    plan = classify(state, 3);
+    CHECK(plan.surface == SurfaceMode::Macro && plan.alpha == Diffuse);
+    SetAlphaOpSelect(2, D3DTA_TEXTURE);
+    terrain.m_TerBot[1](0); // Inherits the previous stage's alpha.
+    plan = classify(state, 3);
+    CHECK(plan.surface == SurfaceMode::Macro && plan.opacity == 7 && !plan.samples(2, 3));
+    frame().state.textures[2] = std::make_shared<Image>();
+    plan = classify(state, 3);
+    CHECK(plan.opacity == 3 && plan.samples(2, 3));
+    frame().state.textures[2].reset();
+    SetAlphaOpSelect(2, D3DTA_TEXTURE | D3DTA_COMPLEMENT);
     CHECK(classify(state, 3).program == Program::Combiner);
+    terrain.m_TerSurf[SURF_TYPE_MACRO_GLOSS](0, false);
+    plan = classify(state, 6);
+    CHECK(plan.surface == SurfaceMode::MacroGloss && plan.samples(3, 6) && (plan.alpha & Factor));
+    terrain.m_TerSurf[SURF_TYPE_MACRO_GLOSS_WHITE](0, true);
+    plan = classify(state, 6);
+    CHECK(plan.surface == SurfaceMode::MacroGloss && plan.alpha == TextureSample);
+    SetColorOp(3, D3DTOP_BLENDTEXTUREALPHA, D3DTA_CURRENT, D3DTA_TEXTURE);
+    CHECK(classify(state, 6).program == Program::Combiner);
+    terrain.m_TerSurf[SURF_TYPE_GLOSS](0, false);
+    plan = classify(state, 5);
+    CHECK(plan.surface == SurfaceMode::TerrainGloss && !plan.samples(3, 5));
+    g_D3DD->SetTextureStageState(1, D3DTSS_RESULTARG, D3DTA_CURRENT);
+    CHECK(classify(state, 5).program == Program::Combiner);
 
     CRenderPipeline::SetMaskStages();
     CHECK(classify(state, 2).surface == SurfaceMode::Mask);
@@ -190,6 +298,109 @@ void materials() {
     g_D3DD->SetTextureStageState(1, D3DTSS_RESULTARG, D3DTA_TEMP);
     SetTextureStages(TextureStages::TintedLit);
     CHECK(classify(state, 2).program == Program::Combiner);
+    frame().state = saved;
+}
+
+void meshes(Device& device, Texture* image) {
+    const auto saved = frame().state;
+    struct Capture { mesh_model_t mesh; int instances; } capture{};
+    const auto& mesh = capture.mesh;
+    sg_trace_hooks hooks{};
+    hooks.user_data = &capture;
+    hooks.apply_uniforms = [](int slot, const sg_range* data, void* ctx) {
+        if (slot == UB_mesh_model && data->size == sizeof(mesh_model_t))
+            std::memcpy(&static_cast<Capture*>(ctx)->mesh, data->ptr, data->size);
+    };
+    hooks.draw = [](int, int, int count, void* ctx) { static_cast<Capture*>(ctx)->instances = count; };
+    auto previous = sg_install_trace_hooks(&hooks);
+    device.SetFVF(D3DFVF_XYZ | D3DFVF_NORMAL | D3DFVF_TEX1);
+    for (unsigned i = 0; i < 4; ++i) device.SetTexture(i, image);
+    auto& world = frame().state.matrix[D3DTS_WORLD];
+    world._11 = -2;
+    world._22 = 4;
+    world._33 = 8;
+    device.SetRenderState(D3DRS_NORMALIZENORMALS, TRUE);
+    device.SetRenderState(D3DRS_ALPHAFUNC, D3DCMP_GREATEREQUAL);
+    device.SetRenderState(D3DRS_ALPHAREF, 128);
+    float vertices[3][8]{};
+    auto draw = [&](bool test) {
+        device.SetRenderState(D3DRS_ALPHATESTENABLE, test);
+        CHECK(device.DrawPrimitiveUP(D3DPT_TRIANGLELIST, 1, vertices, sizeof(vertices[0])) == S_OK);
+        flush();
+    };
+    SetTextureStages(TextureStages::TintedLit);
+    {
+        PropInstance props[2]{};
+        PropBatch batch(props);
+        draw(false);
+        CHECK(capture.instances == 2);
+        draw(true);
+        CHECK(capture.instances == 2);
+    }
+    draw(true);
+    CHECK(capture.instances == 1);
+    CHECK(mesh.normalBasis[0][0] == -0.5f && mesh.normalBasis[1][1] == 0.25f && mesh.normalBasis[2][2] == 0.125f);
+    CHECK(mesh.lightDir[3] == 1);
+    draw(false);
+    device.SetTextureStageState(1, D3DTSS_TEXTURETRANSFORMFLAGS, D3DTTFF_COUNT2);
+    device.SetTextureStageState(1, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR);
+    CRenderPipeline::SetReflectionStages(true);
+    CHECK(specialize(frame().state, 5, true).program == Program::Mirror);
+    draw(true);
+    CHECK(mesh.reflection[0][0] == 1 && mesh.reflection[1][1] == 1);
+    draw(false);
+    Buffer *vb, *ib;
+    CHECK(device.CreateVertexBuffer(sizeof(vertices), 0, frame().state.fvf, D3DPOOL_DEFAULT, &vb, nullptr) == S_OK);
+    CHECK(device.CreateIndexBuffer(3 * sizeof(WORD), 0, D3DFMT_INDEX16, D3DPOOL_DEFAULT, &ib, nullptr) == S_OK);
+    device.SetStreamSource(0, vb, 0, sizeof(vertices[0]));
+    device.SetIndices(ib);
+    vb->Release();
+    ib->Release();
+    device.SetRenderState(D3DRS_SRCBLEND, D3DBLEND_SRCALPHA);
+    device.SetRenderState(D3DRS_DESTBLEND, D3DBLEND_INVSRCALPHA);
+    auto pair = [&](bool cutout) {
+        device.SetTextureStageState(1, D3DTSS_TEXCOORDINDEX, D3DTSS_TCI_CAMERASPACEREFLECTIONVECTOR);
+        CRenderPipeline::SetReflectionStages(true);
+        device.SetRenderState(D3DRS_ALPHATESTENABLE, cutout);
+        device.SetRenderState(D3DRS_ALPHABLENDENABLE, FALSE);
+        device.SetRenderState(D3DRS_ZWRITEENABLE, TRUE);
+        CHECK(device.DrawIndexedPrimitive(D3DPT_TRIANGLELIST, 0, 0, 3, 0, 1) == S_OK);
+        device.SetTextureStageState(1, D3DTSS_TEXCOORDINDEX, 0);
+        g_D3DD->SetTextureStageState(1, D3DTSS_RESULTARG, D3DTA_CURRENT);
+        CRenderPipeline::SetMaskStages();
+        device.SetRenderState(D3DRS_ALPHATESTENABLE, FALSE);
+        device.SetRenderState(D3DRS_ALPHABLENDENABLE, TRUE);
+        device.SetRenderState(D3DRS_ZWRITEENABLE, FALSE);
+        const auto viewport = frame().state.viewport;
+        frame().state.viewport.Width = 0;
+        CHECK(!device.MergeMaskPass());
+        frame().state.viewport = viewport;
+        CHECK(device.MergeMaskPass() == !cutout);
+        flush();
+        CHECK(!device.MergeMaskPass());
+    };
+    pair(true);
+    pair(false);
+
+    // Empty water passes can leave a layered material active. It must not
+    // intercept a stencil silhouette or turn off vertex extrusion.
+    device.SetSurfaceMode(SurfaceMode::Water);
+    device.SetRenderState(D3DRS_COLORWRITEENABLE, 0);
+    device.SetFVF(D3DFVF_XYZ);
+    frame().state.stride = sizeof(D3DXVECTOR4);
+    basic_t volume{};
+    hooks.draw = nullptr;
+    hooks.user_data = &volume;
+    hooks.apply_uniforms = [](int slot, const sg_range* data, void* ctx) {
+        CHECK(slot == UB_basic && data->size == sizeof(basic_t));
+        std::memcpy(ctx, data->ptr, sizeof(basic_t));
+    };
+    sg_install_trace_hooks(&hooks);
+    const WORD indices[]{0, 1, 2};
+    device.DrawShadowRays(0, 3, indices, {1, 0, -1, 42}, {0, 0, 1, 13});
+    flush();
+    CHECK(volume.lightDir[3] == 42 && volume.lightColor[3] == 13);
+    sg_install_trace_hooks(&previous);
     frame().state = saved;
 }
 
@@ -233,6 +444,10 @@ void geometry(Device& device) {
 
     bytes = 0;
     constexpr WORD indices[] = {0, 1, 2, 1, 3, 2};
+    CHECK(device.DrawTransientIndices(D3DPT_TRIANGLELIST, 4 * (groups - 1), 2, indices) == S_OK);
+    flush();
+    CHECK(bytes == sizeof(quad) + sizeof(indices));
+    bytes = 0;
     CHECK(device.DrawIndexedPrimitiveUP(D3DPT_TRIANGLELIST, 0, 4, 2, indices, D3DFMT_INDEX16,
                                         quad, sizeof(quad[0])) == S_OK);
     flush();
@@ -384,6 +599,7 @@ void render() {
     CHECK(image->LockRect(0, &lock, nullptr, 0) == S_OK);
     std::memset(lock.pBits, 255, 8 * lock.Pitch);
     CHECK(image->UnlockRect(0) == S_OK);
+    meshes(device, image);
 
     Texture* offscreen;
     CHECK(device.CreateTexture(8, 8, 1, D3DUSAGE_RENDERTARGET, D3DFMT_A4R4G4B4,
@@ -497,6 +713,7 @@ void render() {
 
 int main() {
     try {
+        terrainStrip();
         pixels();
         blockCompression();
         render();
