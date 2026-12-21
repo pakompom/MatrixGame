@@ -12,7 +12,7 @@ install the following packages.
 sudo pacman -S cmake ninja mingw-w64-gcc mingw-w64-headers mingw-w64-winpthreads mingw-w64-binutils mingw-w64-crt
 ```
 
-Run these commands from the repository root to build the standalone executable.
+Run these commands from the MatrixGame repository root to build the standalone executable.
 
 ```sh
 cmake -S . -B build/win32 -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/linux-toolchain.cmake -DCMAKE_BUILD_TYPE=Release -DMATRIXGAME_BUILD_DLL=OFF -DMATRIXGAME_PKG_SPACE_RANGERS=/path/to/game

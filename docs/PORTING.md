@@ -29,6 +29,7 @@ borrows the host's last frame for the transition.
 The [basic build](../README.md#building-the-portable-engine) runs without a
 display. The `native-*` presets also build the SDL3 window harness. Install
 SDL3 3.2+ or add `-DMATRIXGAME_BUILD_WINDOWING=OFF` when configuring.
+Run the commands below from the MatrixGame repository root.
 
 ```sh
 cmake --preset native-debug

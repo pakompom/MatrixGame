@@ -95,7 +95,7 @@ target_link_libraries(MatrixMathTest PRIVATE MatrixBase)
 add_test(NAME matrix-math COMMAND MatrixMathTest)
 if(MATRIXGAME_BUILD_HOSTED)
     add_library(MatrixTestGPU STATIC sokol_dummy.c)
-    target_include_directories(MatrixTestGPU PUBLIC ${PROJECT_SOURCE_DIR}/ThirdParty/sokol)
+    target_link_libraries(MatrixTestGPU PUBLIC MatrixRenderAPI)
     add_executable(MatrixHostedSessionTest hosted_session_test.cpp)
     target_include_directories(MatrixHostedSessionTest PRIVATE ${PROJECT_SOURCE_DIR}/MatrixGame/Audio)
     target_compile_definitions(MatrixHostedSessionTest PRIVATE ASSERT_OFF NOMINMAX WIN32_LEAN_AND_MEAN)
@@ -106,8 +106,7 @@ if(MATRIXGAME_BUILD_HOSTED)
             ${PROJECT_SOURCE_DIR}/MatrixLib/3G
             ${PROJECT_SOURCE_DIR}/MatrixLib/Base
             ${PROJECT_SOURCE_DIR}/MatrixLib/Bitmap
-            ${PROJECT_SOURCE_DIR}/MatrixLib/Render
-            ${PROJECT_SOURCE_DIR}/MatrixLib/Platform/include)
+            ${PROJECT_SOURCE_DIR}/MatrixLib/Render)
         target_link_libraries(${test} PRIVATE MatrixHosted MatrixTestGPU MatrixBuildOptions)
     endforeach()
     add_test(NAME hosted-render COMMAND MatrixHostedRenderTest)

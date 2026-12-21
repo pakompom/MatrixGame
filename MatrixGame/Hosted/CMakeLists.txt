@@ -3,6 +3,13 @@
 get_filename_component(root "${CMAKE_CURRENT_SOURCE_DIR}/../.." ABSOLUTE)
 set(game "${root}/MatrixGame")
 set(lib "${root}/MatrixLib")
+
+# The host and battle engine exchange Sokol handles through RenderTarget.h.
+# Both the real device and the test backend must use the same definitions.
+add_library(MatrixRenderAPI INTERFACE)
+target_include_directories(MatrixRenderAPI INTERFACE
+    "${lib}/Platform/include" "${root}/ThirdParty/sokol")
+
 file(GLOB sources CONFIGURE_DEPENDS
     "${game}/Hosted/*.cpp"
     "${game}/Audio/*.cpp"
@@ -38,8 +45,8 @@ if(CMAKE_CXX_COMPILER_ID MATCHES "Clang|GNU")
         target_compile_options(MatrixHosted PRIVATE -ftrivial-auto-var-init=zero)
     endif()
 endif()
-target_include_directories(MatrixHosted PUBLIC
-    "${game}/Hosted" "${lib}/Platform/include" "${root}/ThirdParty/sokol" PRIVATE
+target_link_libraries(MatrixHosted PUBLIC MatrixRenderAPI)
+target_include_directories(MatrixHosted PUBLIC "${game}/Hosted" PRIVATE
     "${game}" "${game}/src" "${game}/src/Interface" "${game}/src/Text"
     "${game}/Runtime" "${game}/Resources" "${game}/Input" "${game}/Audio"
     "${lib}/Base" "${lib}/Bitmap" "${lib}/3G" "${lib}/Render")
