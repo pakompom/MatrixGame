@@ -1,3 +1,4 @@
+// Modified by Space Rangers HD FPC contributors on 2026-09-16.
 // MatrixGame package reader. Disk fields are 32-bit little-endian on every host.
 #pragma once
 #include <MatrixPlatform/File.hpp>

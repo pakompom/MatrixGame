@@ -30,7 +30,7 @@ that pass before synchronous device work and return the context before
 surface changes or host drawing. On Android the SDL event thread also
 needs the context back before SDL saves it on pause. See the queue contract
 in the device record and the host implementation in
-[`sr_graphics.cpp`](../../gpu/sr_graphics.cpp).
+[`sr_graphics.cpp`](https://github.com/pakompom/SpaceRangersHD_FPC/blob/main/native/gpu/sr_graphics.cpp).
 
 ## Native tests
 

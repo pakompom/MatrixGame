@@ -80,7 +80,8 @@ folder containing the executable.
 
 ## Sources and license
 
-The engine is based on [murgesku/MatrixGame](https://github.com/murgesku/MatrixGame).
+This port derives from [vladislavrv/MatrixGame](https://github.com/vladislavrv/MatrixGame),
+a fork of [murgesku/MatrixGame](https://github.com/murgesku/MatrixGame).
 The [original source archive](https://snk-games.net/matrixgame.tar.gz) is also
 [mirrored on GitHub](https://github.com/twoweeks/MatrixGame).
 

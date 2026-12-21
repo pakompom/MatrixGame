@@ -1,3 +1,4 @@
+# Modified by Space Rangers HD FPC contributors on 2026-09-16, 2026-12-15.
 cmake_minimum_required(VERSION 3.24)
 # Keep compiler and dependency discovery on the same SDK. In particular,
 # Homebrew Clang may otherwise default to CommandLineTools while FindZLIB uses

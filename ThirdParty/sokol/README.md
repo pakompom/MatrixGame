@@ -8,7 +8,8 @@ application defines `SOKOL_IMPL`.
 
 The local `SG_PIXELFORMAT_RGB565` addition keeps the host's 16-bit artwork
 in native texture storage. Check sampling and filtering support before use.
-Keep this extension when updating the header and rebuild both sides together.
+Preserve the changes listed at the top of the header when updating Sokol.
+Rebuild both the host and the engine together.
 
 Shaders are generated with
 [sokol-shdc](https://github.com/floooh/sokol-tools-bin/tree/4f5b2796806875dcf0a5a5dfa9f9dab462726a5e).

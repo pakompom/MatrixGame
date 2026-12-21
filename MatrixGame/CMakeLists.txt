@@ -1,3 +1,4 @@
+# Modified by Space Rangers HD FPC contributors on 2026-09-16.
 add_library(MatrixGameInternal STATIC)
 
 macro(add_matrix_directory DIRECTORY)

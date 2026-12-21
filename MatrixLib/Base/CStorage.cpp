@@ -1,3 +1,4 @@
+// Modified by Space Rangers HD FPC contributors on 2026-09-16.
 // MatrixGame - SR2 Planetary battles engine
 // Licensed under GPLv2 or any later version; see LICENSE.
 #include "CStorage.hpp"

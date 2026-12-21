@@ -1,3 +1,4 @@
+// Modified by Space Rangers HD FPC contributors on 2026-09-16, 2026-12-15, 2026-12-18.
 // MatrixGame - SR2 Planetary battles engine
 // Copyright (C) 2012, Elemental Games, Katauri Interactive, CHK-Games
 // Licensed under GPLv2 or any later version

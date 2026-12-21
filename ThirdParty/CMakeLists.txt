@@ -1,3 +1,4 @@
+# Modified by Space Rangers HD FPC contributors on 2026-09-16.
 # Prefer installed packages. Windows builders may fetch pinned source releases.
 include(FetchContent)
 option(MATRIXGAME_FETCH_DEPS "Fetch missing zlib and libpng from pinned releases" ${WIN32})

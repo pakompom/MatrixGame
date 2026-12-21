@@ -1,3 +1,4 @@
+// Modified by Space Rangers HD FPC contributors on 2026-09-16, 2026-12-15.
 #pragma once
 
 #include <cstdint>

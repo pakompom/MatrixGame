@@ -1,3 +1,4 @@
+# Modified by Space Rangers HD FPC contributors on 2026-09-16.
 # - Find DirectX SDK installation
 # Find the DirectX 9 includes and library
 # This module defines

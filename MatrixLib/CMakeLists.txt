@@ -1,3 +1,4 @@
+# Modified by Space Rangers HD FPC contributors on 2026-09-16, 2026-12-15.
 add_library(MatrixLib STATIC)
 
 set(3G_SOURCES
